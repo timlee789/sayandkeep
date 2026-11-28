@@ -1,0 +1,319 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// One customer's story project.
+model Project {
+  id            String   @id @default(cuid())
+  code          String   @unique // C01, C02 ... (no personal data)
+  stage         Int      @default(1) // 1..6 (design v2/v3)
+  status        String   @default("telling") // telling | scope_review | plan_pending | ...
+  gatePlan      Boolean  @default(true) // Tim checks the plan before the customer sees it
+  gateDraft     Boolean  @default(true) // Tim checks the draft before the customer sees it
+  revisionsLeft Int      @default(2)
+  costCapUsd    Float    @default(15)
+  pilot         Boolean  @default(false) // counted on the pilot numbers page (week 6)
+  timMinutes    Int      @default(0) // Tim's own time on this project, typed by Tim
+  factErrors    Int? // facts the draft got wrong, counted by Tim
+  pilotNote     String   @default("")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  participants Participant[]
+  guide        ProjectGuide?
+  tellings     Telling[]
+  showings     Showing[]
+  scope        ScopeItem[]
+  messages     GuideMessage[]
+  events       Event[]
+  jobs         Job[]
+  plans        Plan[]
+  followUps    FollowUp[]
+  drafts       Draft[]
+  feedback     Feedback[]
+}
+
+model Participant {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id])
+  role      String // subject | buyer | helper
+  name      String
+  contact   String?
+  createdAt DateTime @default(now())
+
+  links    AccessLink[]
+  consents Consent[]
+  tellings Telling[]
+  showings Showing[]
+}
+
+/// Secret link. Only the hash of the token is stored.
+model AccessLink {
+  id            String      @id @default(cuid())
+  participantId String
+  participant   Participant @relation(fields: [participantId], references: [id])
+  tokenHash     String      @unique
+  expiresAt     DateTime?
+  revokedAt     DateTime?
+  lastUsedAt    DateTime?
+  createdAt     DateTime    @default(now())
+}
+
+model Consent {
+  id            String      @id @default(cuid())
+  participantId String
+  participant   Participant @relation(fields: [participantId], references: [id])
+  kind          String // recording | ai_processing
+  value         Boolean
+  docVersion    String
+  createdAt     DateTime    @default(now())
+}
+
+/// Story guide template per case type (design: 이야기 안내 틀 v2).
+model GuideTemplate {
+  id           String   @id @default(cuid())
+  name         String
+  caseType     String
+  lang         String   @default("ko")
+  version      Int      @default(1)
+  status       String   @default("active") // active | archived (never deleted)
+  opening      String
+  scopePrompts Json // { what, who, range, form, share } -> { ask, confirm }
+  cards        Json // string[] help cards, shown only when the customer asks
+  groupingHint String   @default("")
+  tone         String   @default("")
+  showHint     String   @default("")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([caseType, lang, version])
+}
+
+/// The project's own copy of a template. Editing it never changes the template.
+model ProjectGuide {
+  id              String   @id @default(cuid())
+  projectId       String   @unique
+  project         Project  @relation(fields: [projectId], references: [id])
+  templateId      String?
+  templateVersion Int?
+  opening         String
+  scopePrompts    Json
+  cards           Json
+  groupingHint    String   @default("")
+  tone            String   @default("")
+  showHint        String   @default("")
+  updatedAt       DateTime @updatedAt
+}
+
+/// One piece of free telling by the customer (text or voice).
+model Telling {
+  id            String      @id @default(cuid())
+  projectId     String
+  project       Project     @relation(fields: [projectId], references: [id])
+  participantId String
+  participant   Participant @relation(fields: [participantId], references: [id])
+  kind          String // text | voice
+  text          String? // typed text or transcript
+  audioPath     String?
+  audioMime     String?
+  durationSec   Int?
+  planItemId    String? // which story group this telling adds to (stage 3)
+  transcribed   Boolean     @default(false)
+  sttProvider   String? // which service turned the voice into text, or "tim" if edited by hand
+  excluded      Boolean     @default(false) // the customer asked to leave this out (stage 4)
+  createdAt     DateTime    @default(now())
+}
+
+/// Something the customer showed: photo, video, scanned letter...
+model Showing {
+  id            String      @id @default(cuid())
+  projectId     String
+  project       Project     @relation(fields: [projectId], references: [id])
+  participantId String
+  participant   Participant @relation(fields: [participantId], references: [id])
+  filePath      String
+  mime          String
+  originalName  String
+  sizeBytes     Int
+  note          String? // the customer's own words about it
+  planItemId    String? // which story group this belongs to (stage 3)
+  familyOk      Boolean?
+  publicOk      Boolean?
+  createdAt     DateTime    @default(now())
+}
+
+/// The five scope items the guide settles: what, who, range, form, share.
+model ScopeItem {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id])
+  key       String
+  value     String?
+  source    String   @default("") // heard | answered
+  confirmed Boolean  @default(false)
+  deferred  Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, key])
+}
+
+/// What the guide said to the customer.
+model GuideMessage {
+  id         String    @id @default(cuid())
+  projectId  String
+  project    Project   @relation(fields: [projectId], references: [id])
+  kind       String // ack | scope_ask | card
+  text       String
+  scopeKey   String?
+  proposed   String? // value the guide heard and wants confirmed
+  answeredAt DateTime?
+  createdAt  DateTime  @default(now())
+}
+
+model Event {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id])
+  type      String
+  detail    Json?
+  createdAt DateTime @default(now())
+}
+
+/// Every AI call is recorded: input, cost, failure.
+model Job {
+  id           String   @id @default(cuid())
+  projectId    String
+  project      Project  @relation(fields: [projectId], references: [id])
+  type         String
+  key          String   @unique // idempotency key
+  status       String // done | failed | fallback
+  model        String?
+  inputTokens  Int?
+  outputTokens Int?
+  audioSeconds Int?
+  error        String?
+  createdAt    DateTime @default(now())
+}
+
+/// Stage 2: "이렇게 만들겠습니다". Each change makes a new version; old ones are kept.
+model Plan {
+  id            String     @id @default(cuid())
+  projectId     String
+  project       Project    @relation(fields: [projectId], references: [id])
+  version       Int
+  status        String // generating | tim_review | customer_review | confirmed | superseded | failed
+  titles        Json // string[] title ideas
+  chosenTitle   String?
+  oneLine       String     @default("")
+  audience      String     @default("")
+  form          String     @default("")
+  changeRequest String? // the customer's words that asked for this version
+  timNote       String? // Tim's instruction for a regeneration
+  createdBy     String // ai | fallback | tim
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  items         PlanItem[]
+
+  @@unique([projectId, version])
+}
+
+/// One story group in the plan. Built only from what the customer told and showed.
+model PlanItem {
+  id             String  @id @default(cuid())
+  planId         String
+  plan           Plan    @relation(fields: [planId], references: [id])
+  order          Int
+  title          String
+  summary        String  @default("")
+  moreToHear     Json // string[] gentle invitations, not interview questions
+  niceToShow     Json // string[] materials that would help
+  sourceTellings Json // telling ids this group is built from
+  sourceShowings Json // showing ids
+  excluded       Boolean @default(false) // the customer took it out
+}
+
+/// Stage 4: things that would block making the video or book. At most 3 open at a time.
+model FollowUp {
+  id         String    @id @default(cuid())
+  projectId  String
+  project    Project   @relation(fields: [projectId], references: [id])
+  round      Int
+  key        String // same problem, same key: "usage", "sensitive:<tellingId>", "thin:<itemId>", "conflict:T1,T3" ...
+  kind       String // scope | usage | sensitive | thin | conflict | photo_note | tim
+  source     String // code | ai | tim
+  text       String // what the customer sees
+  choices    Json // string[] quick answers (may be empty: then a text box)
+  scopeKey   String?
+  planItemId String?
+  showingIds Json // string[] photos this is about
+  tellingId  String?
+  status     String // open | answered | skipped | dismissed | exception | withdrawn (asked again next round)
+  answer     String?
+  createdAt  DateTime  @default(now())
+  answeredAt DateTime?
+
+  @@index([projectId, status])
+}
+
+/// Stage 5–6: the written draft. Every change makes a new version; old ones are kept.
+model Draft {
+  id         String           @id @default(cuid())
+  projectId  String
+  project    Project          @relation(fields: [projectId], references: [id])
+  version    Int
+  status     String // generating | tim_review | customer_review | revising | approved | superseded | failed
+  title      String           @default("")
+  createdBy  String // ai | tim
+  attempts   Int              @default(0) // how many times the writer tried (automatic checks may send it back)
+  checks     Json // [{ name, ok, detail }] automatic check results (admin only)
+  timNote    String?
+  approvedAt DateTime?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  paragraphs DraftParagraph[]
+  comments   DraftComment[]
+
+  @@unique([projectId, version])
+}
+
+model DraftParagraph {
+  id          String  @id @default(cuid())
+  draftId     String
+  draft       Draft   @relation(fields: [draftId], references: [id])
+  order       Int
+  heading     String  @default("") // story group title shown above the first paragraph of a section
+  text        String
+  sources     Json // telling ids / follow-up ids this paragraph comes from (admin only)
+  showingIds  Json // photos meant to go with this paragraph
+  changed     Boolean @default(false) // changed since the previous version (shown in colour)
+  editedByTim Boolean @default(false)
+}
+
+/// The customer's comment on a paragraph (or on the whole draft).
+model DraftComment {
+  id          String   @id @default(cuid())
+  draftId     String
+  draft       Draft    @relation(fields: [draftId], references: [id])
+  paragraphId String?
+  text        String
+  kind        String? // wording | new_story | direction (sorted by AI or Tim)
+  status      String   @default("new") // new | applied | to_tim | done
+  createdAt   DateTime @default(now())
+}
+
+/// After approval: three short questions to the customer (week 6 pilot).
+model Feedback {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id])
+  ease      Int? // 1 어려웠어요 .. 3 쉬웠어요
+  hardest   String?
+  note      String?
+  createdAt DateTime @default(now())
+}

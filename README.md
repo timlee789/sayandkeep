@@ -1,36 +1,84 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# SayAndKeep web
 
-## Getting Started
+고객이 말하고 보여주면, 영상이나 책으로 남겨 드리는 서비스의 웹사이트.
+설계와 결정 기록은 Work 드라이브 `60_Vault/YouTubeStudioBiz` (홈: `00_홈.md`).
 
-First, run the development server:
+- 화면·흐름: `02_기획/DESIGN-인생기록-웹사이트-v2-2026-11-27.md`
+- 자동화 구조: `02_기획/DESIGN-인생기록-웹사이트-v3-자동화구현-2026-11-27.md`
+- 이야기 안내(자유 이야기 방식): `02_기획/DESIGN-이야기-안내-틀-v2-2026-11-27.md`
 
+## 지금 되는 것 (1주차)
+- 관리 화면 `/admin`: 새 이야기 만들기(고객 링크 발급), 이야기 보기, 고객별 안내 고치기, 이야기 안내 틀(버전) 관리, Tim 확인 스위치
+- 고객 화면 `/p/<링크>`: 동의 → 말하기(녹음) · 글로 쓰기 · 보여주기(사진·영상) → 범위 다섯 가지 확인 → "이렇게 이해했습니다" 확인
+- AI는 듣고 짧게 받아 주기만 한다. 범위 질문은 코드가 한 번에 하나만 낸다.
+
+## 2주차에 더한 것
+- 음성 → 글: Claude는 오디오를 받지 않으므로 별도 서비스(`STT_PROVIDER` = openai | elevenlabs)가 옮기고, Claude가 그 글을 듣는다. 서비스가 없거나 실패해도 녹음은 저장되고 고객은 막히지 않는다.
+- 관리 화면에서 옮긴 글 고치기, "다시 글로 옮기기"
+- 고객 화면: 목소리 아래 "글로 옮긴 것 보기", 안내 문장마다 "소리로 듣기"(휴대폰 기본 음성, 무료)
+- 서비스 비교: `npm run stt:compare -- 녹음1.m4a 녹음2.webm` → `stt-compare-*.md`
+
+## 3주차에 더한 것
+- 2단계 기획서: 1단계 요약을 확인하면 Claude가 뒤에서(`after()`) 기획서를 만든다 (`src/lib/plan.ts`). 고객이 한 말만 쓰고, 묶음 2~5개, "더 들으면 좋을 것"은 물음표 없는 권유.
+- Tim 확인: 관리 화면 이야기 상세의 "기획서" — 제목·묶음 고치기, 빼기, 순서, 묶음 추가, 고객에게 보내기, AI로 새 버전(지시 가능). 확인 스위치가 꺼져 있으면 바로 고객에게 간다. AI가 못 만들면 기본 초안을 Tim에게.
+- 고객 기획 확인: 제목 고르기, 묶음 빼기·다시 넣기·앞으로·뒤로, "방향을 바꾸고 싶어요"(새 버전), "이 이야기로 시작하기"
+- 3단계: 묶음마다 "이 이야기 더 들려주기"(말·글·사진이 그 묶음에 담김), "여기에 없는 이야기", "다 들려드렸어요"
+- 전사 서비스는 `STT_PROVIDER`가 비어 있으면 키가 있는 하나를 자동으로 쓴다.
+
+## 4주차에 더한 것
+- 4단계 점검 (`src/lib/check.ts`): "다 들려드렸어요"를 누르면 뒤에서 점검한다.
+  - 규칙(코드, 비용 0): 범위 중 무엇을·어떤 모습으로·어디에 보여 줄지가 안 정해짐, 사진·영상 사용 범위 미답, 민감한 이야기(듣는 사람이 표시한 것), 아무것도 없는 묶음, 열리지 않는 파일과 글로 못 옮긴 목소리(이 둘은 Tim에게만)
+  - 판단(Claude): 서로 다른 사실(연도·이름), 너무 짧은 중심 이야기, 설명이 없는 중심 사진
+  - 순서는 코드가 정하고 한 번에 3개까지. 같은 것을 두 번 물어도 안 되거나 3번째 점검이 지나면 Tim 확인 목록으로. AI·Tim이 낸 질문에 "잘 모르겠어요"면 바로 Tim 확인 목록으로.
+  - 막는 것이 없으면 5단계로 가고 바로 초안을 쓴다 (5주차).
+- 고객 4단계 화면 (`src/app/p/[token]/FollowUps.tsx`): 빠른 답 버튼, 짧게 적기, "잘 모르겠어요", 사진마다 넣어도 됨/누구나 봐도 됨/넣지 말기, 빈 묶음은 "더 들려줄게요"(3단계 그 묶음으로) / "이번에는 뺄게요"
+- 관리 화면 "빠진 것 확인과 보완 요청": 요청 목록과 답, Tim 확인 필요 목록(처리함), 묻지 않기, 지금 다시 점검하기, Tim이 직접 묻기(빠른 답 선택)
+- 시험 도구: `npm run clone -- C01` (이야기를 복사해 새 코드로, 원본은 그대로), `npm run show -- C03` (단계·점검 결과·요청 보기)
+
+## 첫 화면에서 시험하기
+- `http://localhost:3210/` — 서비스 소개(6단계)와, 관리자로 로그인했을 때만 보이는 "시험하기" 칸.
+- "새로 만들고 고객 화면 열기": 기본 안내 틀로 새 이야기를 만들고 같은 창에서 고객 화면을 연다.
+- 이야기마다 단계·누구 차례인지, "고객 화면 열기"(12시간 링크, 고객 링크는 그대로)와 "관리 화면".
+
+## 5주차에 더한 것
+- 작가 (`src/lib/draft.ts`): 4단계에 막는 것이 없으면 Claude가 바로 초안을 쓴다 (기획서 묶음 순서, 고객의 1인칭 말투, 고객이 한 말과 확인 답만, 정하지 못한 사실은 단정하지 않음, 분량 채우기 금지).
+- 자동 검사 5가지(코드): 문단마다 근거, 따옴표 인용이 원문과 같은지, 사진 사용 범위, 빼 달라고 한 이야기, 길이. 실패하면 이유를 붙여 다시 쓰게 하고(최대 2번 더), 그래도 실패하면 Tim에게.
+- Tim 확인(`gateDraft`): 관리 화면 "초안" — 검사 결과, 문단별 근거, 문단 고치기, 고객에게 보내기, AI로 다시 쓰기(지시), 3단계로 돌려보내기.
+- 고객 6단계 (`src/app/p/[token]/DraftStage.tsx`): 큰 글씨로 읽기, 문단마다 소리로 듣기, "여기 고칠 곳이 있어요", 전체 의견, "고칠 곳 N개 보내기", "이대로 좋아요" → 확인 → 승인(이후 고정).
+- 수정 분류: 의견마다 Claude가 문장 수정 / 새 이야기 / 방향 바꾸기로 나눈다. 문장 수정은 그 문단만 다시 써서 새 버전(바뀐 문단 노란색), 나머지는 Tim에게. 수정 횟수 상한(`revisionsLeft`, 기본 2)을 넘으면 Tim에게.
+- 시험 도구: `npm run draft -- C04 "지시"` (지금 초안 쓰기), `npm run show -- C04` (초안·의견까지 보기)
+- 로컬 `prisma dev` DB는 연결을 하나만 잘 받아서, 로컬에서는 연결 1개로 쓴다 (`src/lib/db.ts`).
+
+## 6주차에 더한 것 (시범 운영 준비)
+- 시범 숫자 화면 `/admin/pilot` (`src/lib/pilot.ts`): 자동 진행률, 시작~승인 날, Tim 시간, 비용(추정, `.env`의 `PRICE_*`로 고침), 고객:AI 글자 비율, 도움 카드, 범위 질문, 보완 요청, 수정, 멈춘 곳, 고객 한마디. CSV 내려받기 `/api/admin/pilot`.
+- 이야기 상세 "시범 운영 기록": 시범 표시, Tim 시간(분), 초안 사실 오류 수, 메모.
+- 승인 뒤 고객에게 "어떠셨어요?" (쉬웠어요/보통/어려웠어요 + 어려웠던 것 + 한마디).
+- Tim이 손댄 일은 모두 기록(이벤트)으로 남겨 자동 진행률을 센다.
+- 리허설로 고친 것: 민감한 부분은 그 부분만 묻고 그 부분만 뺀다(듣는 사람이 `sensitiveNote`·`sensitiveWords`를 돌려주고, 초안 검사가 그 낱말을 찾는다). 나머지 이야기는 살려 쓴다. "“책”(으)로" 문장 고침.
+
+## 아직 안 되는 것
+- 가족 휴대폰에서 시범하려면 인터넷 주소가 필요하다 (지금은 이 Mac의 localhost만; 휴대폰 녹음은 https에서만 됨)
+- 승인 뒤의 일: 결제(DEC-005: 승인 후, 영상 제작 전), 영상·책 만들기
+- 가족 링크(가족이 사진·이야기를 보태는 링크)
+- Typecast 목소리 (약관 확인 후)
+- 알림(문자·이메일), 결제, 공개 소개 화면
+- 운영 환경(Vercel, Neon, R2). 지금 파일은 `.data/uploads`에 저장
+
+## 실행
 ```bash
+npm run db      # 로컬 Postgres (prisma dev) 켜기
+npx prisma migrate dev
+npm run seed    # 기본 틀 ‘내 이야기’ 넣기 (처음 한 번)
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
+`.env`는 `.env.example`을 복사해 채운다. 관리 화면 비밀번호는 `.env`의 `ADMIN_PASSWORD`.
+`ANTHROPIC_API_KEY`가 없으면 AI 대신 기본 문장으로 답한다.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## 구조
+- `prisma/schema.prisma` — DB
+- `src/lib/guide.ts` — AI "듣는 사람" (받아 주는 말 + 이미 말한 범위 찾기)
+- `src/lib/flow.ts` — 말한 뒤 처리, 범위 질문 하나 고르기
+- `src/lib/scope.ts` — 범위 다섯 가지와 기본 문장
+- `src/app/p/[token]` — 고객 화면
+- `src/app/admin` — 관리 화면
+- `src/app/api` — 파일 올리기와 비공개 파일 보기

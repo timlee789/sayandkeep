@@ -1,0 +1,24 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { isAdmin } from "@/lib/access";
+import { logout } from "@/app/admin/actions";
+
+/** Wraps every admin screen: checks the login, then draws the top bar. */
+export default async function AdminShell({ children }: { children: React.ReactNode }) {
+  if (!(await isAdmin())) redirect("/admin/login");
+  return (
+    <div className="mx-auto w-full max-w-4xl flex-1 px-5 py-6 text-base">
+      <nav className="mb-6 flex items-center gap-5 border-b border-stone-200 pb-3">
+        <span className="font-bold text-teal-800">SayAndKeep 관리</span>
+        <Link href="/admin" className="hover:underline">이야기 목록</Link>
+        <Link href="/admin/templates" className="hover:underline">이야기 안내 틀</Link>
+        <Link href="/admin/pilot" className="hover:underline">시범 숫자</Link>
+        <Link href="/" className="hover:underline">첫 화면 · 시험하기</Link>
+        <form action={logout} className="ml-auto">
+          <button className="text-stone-500 hover:underline">나가기</button>
+        </form>
+      </nav>
+      {children}
+    </div>
+  );
+}

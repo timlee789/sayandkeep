@@ -1,26 +1,33 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --background: #faf7f2;
+  --foreground: #1c1917;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+  font-size: 20px;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+
+@layer components {
+  .btn-primary {
+    @apply flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl bg-teal-700 px-5 py-4 text-xl font-bold text-white transition hover:bg-teal-800 focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-teal-500 disabled:opacity-50;
+  }
+  .btn-secondary {
+    @apply flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl bg-stone-100 px-5 py-4 text-xl font-bold text-stone-900 ring-1 ring-stone-300 transition hover:bg-stone-200 focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-teal-500 disabled:opacity-50;
+  }
+  .link {
+    @apply rounded px-1 py-2 text-teal-800 underline underline-offset-4 disabled:opacity-50;
+  }
+  .card {
+    @apply rounded-3xl bg-white p-5 shadow-sm ring-1 ring-stone-200;
+  }
+  .field {
+    @apply w-full rounded-xl border border-stone-300 bg-white p-3 text-base focus:border-teal-700 focus:outline-none;
+  }
 }

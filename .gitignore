@@ -39,3 +39,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+/src/generated/prisma
+
+# local data
+/.data
+!.env.example
+
+# speech-to-text comparison results (contain customer words)
+stt-compare-*.md
