@@ -1,0 +1,468 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { z } from "zod";
+import { db } from "./db";
+import { claudeModel, describeError, hasClaudeCredentials } from "./ai";
+import { gather, MAX_RETRIES, norm, type CheckResult, type Material } from "./draft";
+
+/**
+ * Stage 6 (DEC-007, 영상 제작 준비 단계 설계 v1 §2): turn the confirmed story
+ * text into a video scenario — the narration script and a scene table. The
+ * narration is copied from the confirmed text (nothing new is written); each
+ * scene says what is heard, what is seen and how it could be shown. How each
+ * scene is really shown is decided with the customer in stage 7.
+ */
+
+export const METHODS = ["customer_media", "shoot", "ai_image", "ai_video", "title_card"] as const;
+export type Method = (typeof METHODS)[number];
+export const METHOD_LABEL: Record<Method, string> = {
+  customer_media: "보여 주신 사진·영상",
+  shoot: "새로 찍기",
+  ai_image: "AI 그림",
+  ai_video: "AI 짧은 영상",
+  title_card: "글자 화면",
+};
+export const SOUND_LABEL: Record<string, string> = {
+  narration: "내레이션",
+  original: "어르신 실제 목소리",
+  music: "음악만",
+};
+
+/** Korean narration speed for the length estimate (syllables per second, calm reading). */
+const SYLLABLES_PER_SEC = 4;
+const OVER_TARGET_SEC = 20;
+
+/** DEC-007: only customers who chose a book alone stop at stage 5. */
+export async function wantsVideo(projectId: string) {
+  const form = await db.scopeItem.findUnique({ where: { projectId_key: { projectId, key: "form" } } });
+  const v = form?.value ?? "";
+  const bookOnly = /책/.test(v) && !/영상|비디오|동영상|유튜브|youtube/i.test(v);
+  return !bookOnly;
+}
+
+const ScenarioSchema = z.object({
+  scenes: z.array(
+    z.object({
+      paragraphRefs: z.array(z.string()),
+      narration: z.string(),
+      sound: z.enum(["narration", "original", "music"]),
+      originalRef: z.string().nullable(),
+      originalQuote: z.string().nullable(),
+      visual: z.string(),
+      method: z.enum(METHODS),
+      showingRefs: z.array(z.string()),
+      durationSec: z.number(),
+    }),
+  ),
+});
+type ScenarioOut = z.infer<typeof ScenarioSchema>;
+
+const SYSTEM = `당신은 SayAndKeep의 영상 구성 작가입니다. 고객(주로 어르신)이 확정한 이야기 글로 짧은 영상의 시나리오를 만듭니다. 영상은 고객 본인이 대본을 읽어 녹음한 내레이션과 사진·영상 장면으로 만들어집니다.
+
+원칙
+- narration(들릴 말)은 확정된 이야기 글(story)의 문장을 그대로 옮깁니다. 문장을 고르거나 빼는 것은 되지만, 새 문장을 쓰거나 문장을 바꾸지 않습니다. 장면 하나에 1~3문장.
+- 고객이 실제로 녹음한 목소리(voice_recordings)에 장면에 딱 맞는 말이 있으면 sound를 "original"로 하고, originalRef(V1 …)와 그 녹음의 글에서 그대로 옮긴 originalQuote를 적을 수 있습니다. 진짜 목소리는 영상에서 가장 귀합니다. 영상 전체에서 1~3번이면 충분합니다. 이때 narration은 비워도 됩니다.
+- 여는 장면과 맺는 장면은 sound "music"과 글자 화면(title_card)을 쓸 수 있습니다 (제목, 연도·장소 소개). 이때 narration은 비웁니다.
+- visual(보일 것)은 한두 문장으로 구체적으로: 장소, 시간, 물건, 분위기. 고객 이야기에 있는 것만. 고객이 그대로 읽으므로 화면에 보이는 것만 적고, 제작 메모("연도는 넣지 않습니다" 같은 말)는 쓰지 않습니다.
+- method(보여 줄 방법 제안)는 이 순서로 고릅니다: 맞는 고객 자료(photos의 "사용 가능")가 있으면 customer_media와 showingRefs → 지금도 찍을 수 있는 것(장소, 가게, 물건, 손, 지금 모습)이면 shoot → 찍을 수 없는 과거 장면이나 분위기면 ai_image (움직임이 꼭 필요할 때만 ai_video) → 소개·쉼이면 title_card.
+- AI 장면(ai_image, ai_video)의 visual에는 실제 사람의 얼굴을 알아볼 수 있게 그리는 내용을 쓰지 않습니다. 사람은 뒷모습, 손, 멀리 있는 모습, 실루엣으로. 돌아가신 분은 그리지 않습니다.
+- 고객이 빼 달라고 한 내용(leave_out)은 들릴 말에도 보일 것에도 넣지 않습니다.
+- 고객이 정하지 못한 사실(unresolved, 예: 연도)은 글자 화면이나 보일 것에서도 단정하지 않습니다. 글자 화면에는 고객이 고른 제목(title)이나 확정 글에 있는 말만 씁니다.
+- durationSec은 그 장면의 길이(초). 내레이션은 1초에 4글자쯤으로 잡고 앞뒤로 1~2초 여유. 글자 화면·음악 장면은 3~5초.
+- 전체 길이는 target_seconds를 넘지 않게. 이야기가 짧으면 영상도 짧게 둡니다 (억지로 늘리지 않음).
+- paragraphRefs에는 그 장면의 근거 문단(P1 …)을 적습니다. 글자 화면도 근거 문단을 적습니다.
+- 외래어와 이모지를 쓰지 않습니다.`;
+
+type SceneRow = {
+  paragraphIds: string[];
+  narration: string;
+  sound: string;
+  originalTellingId: string | null;
+  originalQuote: string | null;
+  visual: string;
+  method: Method;
+  showingIds: string[];
+  durationSec: number;
+};
+
+async function material(projectId: string) {
+  const m = await gather(projectId);
+  const draft = await db.draft.findFirst({
+    where: { projectId, status: "approved" },
+    orderBy: { version: "desc" },
+    include: { paragraphs: { orderBy: { order: "asc" } } },
+  });
+  if (!draft) throw new Error("확정된 이야기 글이 없습니다.");
+  const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  const voices = await db.telling.findMany({
+    where: { projectId, kind: "voice", excluded: false, text: { not: null } },
+    orderBy: { createdAt: "asc" },
+  });
+  const p = draft.paragraphs.map((x, i) => ({ ref: `P${i + 1}`, id: x.id, heading: x.heading, text: x.text }));
+  const v = voices.map((x, i) => ({ ref: `V${i + 1}`, id: x.id, text: x.text! }));
+  return { m, draft, project, p, v };
+}
+type ScenarioMaterial = Awaited<ReturnType<typeof material>>;
+
+export const estimateSec = (narration: string) =>
+  narration.trim() ? Math.ceil(narration.replace(/\s/g, "").length / SYLLABLES_PER_SEC) + 2 : 0;
+
+/** Automatic checks (code only) — the same idea as the draft checks. */
+export function runScenarioChecks(
+  scenes: SceneRow[],
+  sm: Pick<ScenarioMaterial, "p" | "v"> & { m: Pick<Material, "s" | "leaveOut"> },
+  targetSec: number,
+  extraSources: string[] = [],
+): CheckResult[] {
+  const story = norm(sm.p.map((x) => x.text).join("\n") + "\n" + extraSources.join("\n"));
+  const sentences = (t: string) => t.split(/(?<=[.!?。])\s+|\n+/).map((x) => x.trim()).filter((x) => norm(x).length >= 4);
+  const notInStory = scenes.flatMap((s) => sentences(s.narration).filter((x) => !story.includes(norm(x))));
+  const badOriginal = scenes.filter((s) => {
+    if (s.sound !== "original") return false;
+    const v = sm.v.find((x) => x.id === s.originalTellingId);
+    return !v || !s.originalQuote || !norm(v.text).includes(norm(s.originalQuote));
+  });
+  const usable = new Set(sm.m.s.filter((x) => x.ok).map((x) => x.id));
+  const badPhotos = scenes.flatMap((s) => s.showingIds.filter((id) => !usable.has(id)));
+  const banned = sm.m.leaveOut.flatMap((x) => x.words).filter((w) => w.length >= 2);
+  const usedBanned = banned.filter((w) => scenes.some((s) => norm(`${s.narration}${s.visual}${s.originalQuote ?? ""}`).includes(norm(w))));
+  const noSource = scenes.filter((s) => s.paragraphIds.length === 0);
+  const total = scenes.reduce((n, s) => n + s.durationSec, 0);
+  return [
+    { name: "이야기 글에서만", ok: notInStory.length === 0, detail: notInStory.length ? `확정 글에 없는 문장: “${notInStory[0].slice(0, 40)}”` : "모든 내레이션이 확정 글의 문장" },
+    { name: "실제 목소리", ok: badOriginal.length === 0, detail: badOriginal.length ? `녹음에 없는 말을 실제 목소리로 씀 (장면 ${scenes.indexOf(badOriginal[0]) + 1})` : `${scenes.filter((s) => s.sound === "original").length}곳, 녹음과 일치` },
+    { name: "사진 사용 범위", ok: badPhotos.length === 0, detail: badPhotos.length ? `쓰면 안 되는 사진 ${badPhotos.length}장` : "범위 안" },
+    { name: "뺀 이야기", ok: usedBanned.length === 0, detail: usedBanned.length ? `빼 달라고 한 내용: “${usedBanned[0]}”` : "들어가지 않음" },
+    { name: "근거 문단", ok: noSource.length === 0, detail: noSource.length ? `근거 없는 장면 ${noSource.length}개` : "모든 장면에 근거" },
+    { name: "길이", ok: total > 0 && total <= targetSec + OVER_TARGET_SEC, detail: `${total}초 (기준 ${targetSec}초${total < targetSec / 2 ? ", 이야기가 짧아 짧은 영상" : ""})` },
+  ];
+}
+
+async function callWriter(projectId: string, sm: ScenarioMaterial, key: string, retry: string[], timNote?: string) {
+  const { m, p, v, project } = sm;
+  const content = [
+    `<title>${m.plan.chosenTitle ?? sm.draft.title}</title>`,
+    `<target_seconds>${project.targetSec}</target_seconds>`,
+    `<story>\n${p.map((x) => `[${x.ref}]${x.heading ? ` (${x.heading})` : ""} ${x.text}`).join("\n\n")}\n</story>`,
+    v.length ? `<voice_recordings>\n${v.map((x) => `[${x.ref}] ${x.text}`).join("\n\n")}\n</voice_recordings>` : "",
+    m.s.length ? `<photos>\n${m.s.map((x) => `[${x.ref}] ${x.text}`).join("\n")}\n</photos>` : "",
+    m.leaveOut.length ? `<leave_out>\n${m.leaveOut.map((x) => `- ${x.note}`).join("\n")}\n</leave_out>` : "",
+    m.unresolved.length ? `<unresolved>\n${m.unresolved.map((x) => `- ${x}`).join("\n")}\n</unresolved>` : "",
+    timNote ? `<tim_note>\n${timNote}\n</tim_note>` : "",
+    retry.length
+      ? `<previous_attempt_failed>\n지난 시나리오가 자동 검사를 통과하지 못했습니다. 아래를 고쳐서 다시 만들어 주세요.\n${retry.map((r) => `- ${r}`).join("\n")}\n</previous_attempt_failed>`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  try {
+    const res = await new Anthropic().beta.messages
+      .stream({
+        model: claudeModel(),
+        max_tokens: 32000,
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: "default",
+        thinking: { type: "adaptive" },
+        output_config: { effort: "high", format: betaZodOutputFormat(ScenarioSchema) },
+        system: SYSTEM,
+        messages: [{ role: "user", content }],
+      })
+      .finalMessage();
+    const out = res.parsed_output;
+    const ok = res.stop_reason !== "refusal" && Boolean(out?.scenes.length);
+    await db.job.create({
+      data: {
+        projectId,
+        type: "scenario",
+        key,
+        status: ok ? "done" : "fallback",
+        model: res.model,
+        inputTokens: res.usage.input_tokens,
+        outputTokens: res.usage.output_tokens,
+        error: ok ? null : `stop_reason=${res.stop_reason}`,
+      },
+    });
+    return ok ? out : null;
+  } catch (error) {
+    await db.job.create({
+      data: { projectId, type: "scenario", key, status: "failed", model: claudeModel(), error: describeError(error) },
+    });
+    return null;
+  }
+}
+
+function toScenes(out: ScenarioOut, sm: ScenarioMaterial): SceneRow[] {
+  const para = new Map(sm.p.map((x) => [x.ref, x.id]));
+  const voice = new Map(sm.v.map((x) => [x.ref, x.id]));
+  const pic = new Map(sm.m.s.map((x) => [x.ref, x.id]));
+  return out.scenes.map((s) => {
+    const narration = s.narration.trim();
+    const original = s.sound === "original" && s.originalRef ? (voice.get(s.originalRef) ?? null) : null;
+    const showingIds = s.showingRefs.map((r) => pic.get(r)).filter(Boolean) as string[];
+    const quoteSec = original && s.originalQuote ? estimateSec(s.originalQuote) : 0;
+    return {
+      paragraphIds: s.paragraphRefs.map((r) => para.get(r)).filter(Boolean) as string[],
+      narration,
+      sound: original ? "original" : s.sound === "original" ? "narration" : s.sound,
+      originalTellingId: original,
+      originalQuote: original ? (s.originalQuote?.trim() ?? null) : null,
+      visual: s.visual.trim(),
+      method: s.method === "customer_media" && !showingIds.length ? "shoot" : s.method,
+      showingIds,
+      // Never shorter than the words need.
+      durationSec: Math.max(Math.round(s.durationSec) || 0, estimateSec(narration), quoteSec, 3),
+    };
+  });
+}
+
+async function routeScenario(projectId: string, scenarioId: string, checksOk: boolean) {
+  const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  const toTim = project.gateScenario || !checksOk;
+  await db.$transaction([
+    db.scenario.updateMany({
+      where: { projectId, id: { not: scenarioId }, status: { in: ["tim_review", "customer_review"] } },
+      data: { status: "superseded" },
+    }),
+    db.scenario.update({ where: { id: scenarioId }, data: { status: toTim ? "tim_review" : "customer_review" } }),
+    db.project.update({
+      where: { id: projectId },
+      data: { stage: 6, status: toTim ? "scenario_tim_review" : "scenario_customer_review" },
+    }),
+    db.event.create({ data: { projectId, type: "scenario_ready", detail: { scenarioId, checksOk, to: toTim ? "tim" : "customer" } } }),
+  ]);
+}
+
+const sceneData = (s: SceneRow, order: number, changed = false) => ({
+  order,
+  durationSec: s.durationSec,
+  narration: s.narration,
+  sound: s.sound,
+  originalTellingId: s.originalTellingId,
+  originalQuote: s.originalQuote,
+  visual: s.visual,
+  method: s.method,
+  showingIds: s.showingIds,
+  paragraphIds: s.paragraphIds,
+  changed,
+});
+
+/** Make a new scenario version. Runs in the background. Never throws. */
+export async function generateScenario(projectId: string, opts: { timNote?: string } = {}) {
+  const last = await db.scenario.findFirst({ where: { projectId }, orderBy: { version: "desc" } });
+  const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  const approvedDraft = await db.draft.findFirst({ where: { projectId, status: "approved" }, orderBy: { version: "desc" } });
+  const scenario = await db.scenario.create({
+    data: {
+      projectId,
+      version: (last?.version ?? 0) + 1,
+      status: "generating",
+      draftId: approvedDraft?.id ?? "",
+      targetSec: project.targetSec,
+      createdBy: "ai",
+      checks: [],
+      timNote: opts.timNote,
+    },
+  });
+  await db.project.update({ where: { id: projectId }, data: { stage: 6, status: "scenario_generating" } });
+  try {
+    if (!hasClaudeCredentials()) throw new Error("Claude 키가 없어 시나리오를 만들 수 없습니다.");
+    const sm = await material(projectId);
+    let scenes: SceneRow[] = [];
+    let checks: CheckResult[] = [];
+    let reasons: string[] = [];
+    let attempts = 0;
+    for (; attempts <= MAX_RETRIES; attempts++) {
+      const out = await callWriter(projectId, sm, `scenario:${scenario.id}:${attempts}`, reasons, opts.timNote);
+      if (!out) continue;
+      scenes = toScenes(out, sm);
+      checks = runScenarioChecks(scenes, sm, project.targetSec);
+      reasons = checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`);
+      if (!reasons.length) break;
+    }
+    if (!scenes.length) throw new Error("시나리오를 만들지 못했습니다.");
+    await db.scenario.update({
+      where: { id: scenario.id },
+      data: {
+        attempts: Math.min(attempts + 1, MAX_RETRIES + 1),
+        checks,
+        scenes: { create: scenes.map((s, i) => sceneData(s, i)) },
+      },
+    });
+    await routeScenario(projectId, scenario.id, checks.every((c) => c.ok));
+  } catch (error) {
+    await db.scenario.update({
+      where: { id: scenario.id },
+      data: { status: "failed", checks: [{ name: "작성", ok: false, detail: describeError(error) }] },
+    });
+    await db.project.update({ where: { id: projectId }, data: { stage: 6, status: "scenario_failed" } });
+    await db.event.create({ data: { projectId, type: "scenario_failed", detail: { error: describeError(error) } } });
+  }
+}
+
+export async function currentScenario(projectId: string) {
+  return db.scenario.findFirst({
+    where: { projectId, status: { notIn: ["superseded", "failed"] } },
+    orderBy: { version: "desc" },
+    include: { scenes: { orderBy: { order: "asc" } }, comments: { orderBy: { createdAt: "asc" } } },
+  });
+}
+
+const rowOf = (s: {
+  paragraphIds: unknown;
+  narration: string;
+  sound: string;
+  originalTellingId: string | null;
+  originalQuote: string | null;
+  visual: string;
+  method: string;
+  showingIds: unknown;
+  durationSec: number;
+}): SceneRow => ({
+  paragraphIds: (s.paragraphIds as string[]) ?? [],
+  narration: s.narration,
+  sound: s.sound,
+  originalTellingId: s.originalTellingId,
+  originalQuote: s.originalQuote,
+  visual: s.visual,
+  method: s.method as Method,
+  showingIds: (s.showingIds as string[]) ?? [],
+  durationSec: s.durationSec,
+});
+
+/** Run the checks again (after Tim edits a scene). */
+export async function recheckScenario(projectId: string, scenarioId: string) {
+  const sm = await material(projectId);
+  const sc = await db.scenario.findUniqueOrThrow({
+    where: { id: scenarioId },
+    include: { scenes: { orderBy: { order: "asc" } }, comments: true },
+  });
+  const checks = runScenarioChecks(sc.scenes.map(rowOf), sm, sc.targetSec, sc.comments.map((c) => c.text));
+  await db.scenario.update({ where: { id: scenarioId }, data: { checks } });
+  return checks;
+}
+
+// ---------------------------------------------------------------------------
+// Customer comments on scenes: wording fixes rewrite only that scene (from the
+// confirmed text); new stories or a change of direction go to Tim.
+// ---------------------------------------------------------------------------
+
+const ReviseSchema = z.object({
+  items: z.array(
+    z.object({
+      commentRef: z.string(),
+      kind: z.enum(["wording", "new_story", "direction"]),
+      sceneRef: z.string().nullable(),
+      narration: z.string().nullable(),
+      visual: z.string().nullable(),
+    }),
+  ),
+});
+
+const REVISE_SYSTEM = `당신은 SayAndKeep의 영상 구성 작가입니다. 고객이 시나리오의 장면을 보고 남긴 의견을 하나씩 분류하고, 그 장면 안에서 고칠 수 있으면 그 장면만 고칩니다.
+
+kind
+- wording: 그 장면의 들릴 말이나 보일 것을 바꾸는 것 (문장을 빼거나 바꾸기, 화면 설명 고치기, 확정 글의 다른 문장 쓰기)
+- new_story: 확정 글에 없는 새 이야기를 넣고 싶다는 것
+- direction: 영상 전체의 구성, 길이, 분위기를 바꾸고 싶다는 것
+
+wording일 때 sceneRef(SC1 …)와 고친 narration, visual을 줍니다. narration은 확정 이야기 글(story)의 문장을 그대로 쓰거나 비웁니다 — 새 문장을 쓰지 않습니다. 고객이 의견에서 새로 알려 준 사실은 visual에만 반영할 수 있습니다. AI로 그릴 장면에는 실제 사람의 얼굴을 알아볼 수 있게 그리는 내용을 넣지 않습니다.
+new_story, direction일 때 narration, visual은 null.`;
+
+export async function reviseScenario(projectId: string, scenarioId: string) {
+  const sc = await db.scenario.findUniqueOrThrow({
+    where: { id: scenarioId },
+    include: { scenes: { orderBy: { order: "asc" } }, comments: { where: { status: "new" } } },
+  });
+  const comments = sc.comments;
+  const toTim = async (ids: string[]) => {
+    if (ids.length) await db.scenarioComment.updateMany({ where: { id: { in: ids } }, data: { status: "to_tim" } });
+  };
+  try {
+    if (!hasClaudeCredentials()) throw new Error("no credentials");
+    const sm = await material(projectId);
+    const sRefs = sc.scenes.map((s, i) => ({ ref: `SC${i + 1}`, s }));
+    const cRefs = comments.map((c, i) => ({ ref: `C${i + 1}`, c }));
+    const content = [
+      `<story>\n${sm.p.map((x) => `[${x.ref}] ${x.text}`).join("\n\n")}\n</story>`,
+      `<scenes>\n${sRefs.map(({ ref, s }) => `[${ref}] 들릴 말: ${s.narration || "(없음)"} / 보일 것: ${s.visual} / 방법: ${s.method}`).join("\n")}\n</scenes>`,
+      `<comments>\n${cRefs
+        .map(({ ref, c }) => `[${ref}] ${c.sceneId ? `장면 ${sRefs.find((x) => x.s.id === c.sceneId)?.ref ?? "?"}에 대해: ` : "전체에 대해: "}${c.text}`)
+        .join("\n")}\n</comments>`,
+    ].join("\n\n");
+    const res = await new Anthropic().beta.messages.parse({
+      model: claudeModel(),
+      max_tokens: 16000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "medium", format: betaZodOutputFormat(ReviseSchema) },
+      system: REVISE_SYSTEM,
+      messages: [{ role: "user", content }],
+    });
+    await db.job.create({
+      data: {
+        projectId,
+        type: "scenario_revise",
+        key: `scenario_revise:${scenarioId}:${Date.now()}`,
+        status: res.parsed_output ? "done" : "fallback",
+        model: res.model,
+        inputTokens: res.usage.input_tokens,
+        outputTokens: res.usage.output_tokens,
+      },
+    });
+    const cMap = new Map(cRefs.map((x) => [x.ref, x.c]));
+    const sMap = new Map(sRefs.map((x) => [x.ref, x.s]));
+    const edits = new Map<string, { narration: string; visual: string }>();
+    const applied: string[] = [];
+    const tim: string[] = [];
+    for (const it of res.parsed_output?.items ?? []) {
+      const c = cMap.get(it.commentRef);
+      if (!c) continue;
+      await db.scenarioComment.update({ where: { id: c.id }, data: { kind: it.kind } });
+      const s = it.sceneRef ? sMap.get(it.sceneRef) : undefined;
+      if (it.kind === "wording" && s && (it.narration !== null || it.visual)) {
+        edits.set(s.id, { narration: (it.narration ?? s.narration).trim(), visual: (it.visual ?? s.visual).trim() || s.visual });
+        applied.push(c.id);
+      } else tim.push(c.id);
+    }
+    for (const c of comments) if (!applied.includes(c.id) && !tim.includes(c.id)) tim.push(c.id);
+
+    if (edits.size) {
+      const rows = sc.scenes.map((s) => {
+        const e = edits.get(s.id);
+        const r = rowOf(s);
+        return e ? { ...r, narration: e.narration, visual: e.visual, durationSec: Math.max(estimateSec(e.narration), r.sound === "narration" ? 3 : r.durationSec) } : r;
+      });
+      const checks = runScenarioChecks(rows, sm, sc.targetSec, comments.map((c) => c.text));
+      const next = await db.scenario.create({
+        data: {
+          projectId,
+          version: (await db.scenario.count({ where: { projectId } })) + 1,
+          status: "generating",
+          draftId: sc.draftId,
+          targetSec: sc.targetSec,
+          createdBy: "ai",
+          attempts: 1,
+          checks,
+          scenes: { create: rows.map((r, i) => sceneData(r, i, edits.has(sc.scenes[i].id))) },
+        },
+      });
+      await db.scenarioComment.updateMany({ where: { id: { in: applied } }, data: { status: "applied" } });
+      await db.scenario.update({ where: { id: scenarioId }, data: { status: "superseded" } });
+      await toTim(tim);
+      if (tim.length) {
+        await db.scenario.update({ where: { id: next.id }, data: { status: "tim_review" } });
+        await db.project.update({ where: { id: projectId }, data: { stage: 6, status: "scenario_revision_tim" } });
+      } else {
+        await routeScenario(projectId, next.id, checks.every((c) => c.ok));
+      }
+    } else {
+      await toTim(tim);
+      await db.scenario.update({ where: { id: scenarioId }, data: { status: "tim_review" } });
+      await db.project.update({ where: { id: projectId }, data: { stage: 6, status: "scenario_revision_tim" } });
+    }
+  } catch {
+    await toTim(comments.map((c) => c.id));
+    await db.scenario.update({ where: { id: scenarioId }, data: { status: "tim_review" } });
+    await db.project.update({ where: { id: projectId }, data: { stage: 6, status: "scenario_revision_tim" } });
+  }
+}

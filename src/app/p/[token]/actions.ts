@@ -5,6 +5,10 @@ import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { NOT_SURE, openCount, runCheck } from "@/lib/check";
 import { currentDraft, reviseDraft } from "@/lib/draft";
+import { currentScenario, generateScenario, reviseScenario, wantsVideo } from "@/lib/scenario";
+import { CHOICES, planIssues, prepareScenePlan, VOICE_LABEL, type Choice } from "@/lib/scenePlan";
+import { MAX_AI_REDOS, maybeReady } from "@/lib/collect";
+import { hashToken, newToken } from "@/lib/tokens";
 import { currentPlan, generatePlan, validPlanItem } from "@/lib/plan";
 import { db } from "@/lib/db";
 import { resolveToken } from "@/lib/access";
@@ -13,9 +17,11 @@ import { DEFAULT_CARDS } from "@/lib/scope";
 
 const CONSENT_VERSION = "2026-11-27";
 
-async function ctx(token: string) {
+async function ctx(token: string, opts: { helper?: boolean } = {}) {
   const found = await resolveToken(token);
   if (!found) throw new Error("이 링크는 더 이상 쓸 수 없습니다.");
+  // A family link (stage 8) can only upload the scenes asked of it.
+  if (found.participant.role === "helper" && !opts.helper) throw new Error("이 링크로는 할 수 없는 일입니다.");
   return found;
 }
 
@@ -348,16 +354,21 @@ export async function approveDraft(token: string) {
   if (pending) throw new Error("보내지 않은 의견이 있어요. 보내거나 지워 주세요.");
   await db.$transaction([
     db.draft.update({ where: { id: draft.id }, data: { status: "approved", approvedAt: new Date() } }),
-    db.project.update({ where: { id: project.id }, data: { stage: 6, status: "approved" } }),
+    db.project.update({ where: { id: project.id }, data: { stage: 5, status: "approved" } }),
   ]);
   await logEvent(project.id, "draft_approved", { version: draft.version });
+  // DEC-007: when a video is wanted, the story text goes on to the video scenario (stage 6).
+  if (await wantsVideo(project.id)) {
+    await db.project.update({ where: { id: project.id }, data: { stage: 6, status: "scenario_generating" } });
+    after(() => generateScenario(project.id));
+  }
   refresh();
 }
 
 /** After approval: "어떠셨어요?" — three short, optional answers. */
 export async function sendFeedback(token: string, formData: FormData) {
   const { project } = await ctx(token);
-  if (project.status !== "approved") return;
+  if (project.status !== "approved" && project.status !== "assets_ready") return;
   const ease = Number(formData.get("ease"));
   const text = (k: string) => String(formData.get(k) ?? "").trim().slice(0, 1000) || null;
   await db.feedback.create({
@@ -369,5 +380,181 @@ export async function sendFeedback(token: string, formData: FormData) {
     },
   });
   await logEvent(project.id, "feedback");
+  refresh();
+}
+
+// --- Stage 6: video scenario ---------------------------------------------------
+
+const SCENARIO_REVISIONS = 2;
+
+async function readingScenario(projectId: string) {
+  const sc = await currentScenario(projectId);
+  if (!sc || sc.status !== "customer_review") throw new Error("지금은 시나리오를 고칠 수 없습니다.");
+  return sc;
+}
+
+export async function addSceneComment(token: string, sceneId: string | null, formData: FormData) {
+  const { project } = await ctx(token);
+  const sc = await readingScenario(project.id);
+  const text = String(formData.get("text") ?? "").trim().slice(0, 2000);
+  if (!text) return;
+  if (sceneId && !sc.scenes.some((s) => s.id === sceneId)) return;
+  await db.scenarioComment.create({ data: { scenarioId: sc.id, sceneId, text } });
+  await logEvent(project.id, "scene_comment");
+  refresh();
+}
+
+export async function removeSceneComment(token: string, commentId: string) {
+  const { project } = await ctx(token);
+  const sc = await readingScenario(project.id);
+  await db.scenarioComment.deleteMany({ where: { id: commentId, scenarioId: sc.id, status: "new" } });
+  refresh();
+}
+
+/** Wording fixes are rewritten automatically (that scene only); the rest goes to Tim. */
+export async function sendSceneComments(token: string) {
+  const { project } = await ctx(token);
+  const sc = await readingScenario(project.id);
+  const count = await db.scenarioComment.count({ where: { scenarioId: sc.id, status: "new" } });
+  if (!count) return;
+  const used = await db.event.count({ where: { projectId: project.id, type: "scenario_revision_sent" } });
+  if (used >= SCENARIO_REVISIONS) {
+    await db.scenarioComment.updateMany({ where: { scenarioId: sc.id, status: "new" }, data: { status: "to_tim" } });
+    await db.scenario.update({ where: { id: sc.id }, data: { status: "tim_review" } });
+    await db.project.update({ where: { id: project.id }, data: { status: "scenario_revision_tim" } });
+    await logEvent(project.id, "scenario_revision_over_limit");
+  } else {
+    await db.scenario.update({ where: { id: sc.id }, data: { status: "revising" } });
+    await db.project.update({ where: { id: project.id }, data: { status: "scenario_revising" } });
+    await logEvent(project.id, "scenario_revision_sent", { comments: count });
+    after(() => reviseScenario(project.id, sc.id));
+  }
+  refresh();
+}
+
+/** "이대로 좋아요": the scenario is fixed. Next (stage 7): deciding with the customer how each scene is shown. */
+export async function approveScenario(token: string) {
+  const { project } = await ctx(token);
+  const sc = await readingScenario(project.id);
+  const pending = await db.scenarioComment.count({ where: { scenarioId: sc.id, status: "new" } });
+  if (pending) throw new Error("보내지 않은 의견이 있어요. 보내거나 지워 주세요.");
+  await db.$transaction([
+    db.scenario.update({ where: { id: sc.id }, data: { status: "approved", approvedAt: new Date() } }),
+    db.project.update({ where: { id: project.id }, data: { stage: 7, status: "scene_preparing" } }),
+  ]);
+  await logEvent(project.id, "scenario_approved", { version: sc.version });
+  after(() => prepareScenePlan(project.id));
+  refresh();
+}
+
+// --- Stage 7: how each scene is shown ------------------------------------------
+
+async function planningScene(projectId: string, sceneId: string) {
+  const p = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  if (p.status !== "scene_planning") throw new Error("지금은 바꿀 수 없습니다.");
+  const scene = await db.scene.findFirst({ where: { id: sceneId, scenario: { projectId, status: "approved" } } });
+  if (!scene) throw new Error("장면을 찾을 수 없습니다.");
+  return scene;
+}
+
+export async function setNarrationVoice(token: string, voice: string) {
+  const { project } = await ctx(token);
+  if (!(voice in VOICE_LABEL)) return;
+  const p = await db.project.findUniqueOrThrow({ where: { id: project.id } });
+  if (p.status !== "scene_planning") return;
+  await db.project.update({ where: { id: project.id }, data: { narrationVoice: voice } });
+  await logEvent(project.id, "narration_voice", { voice });
+  refresh();
+}
+
+export async function chooseScene(token: string, sceneId: string, choice: string) {
+  const { project } = await ctx(token);
+  const scene = await planningScene(project.id, sceneId);
+  if (!(CHOICES as readonly string[]).includes(choice)) return;
+  await db.scene.update({ where: { id: scene.id }, data: { choice: choice as Choice } });
+  await logEvent(project.id, "scene_choice", { sceneId, choice });
+  refresh();
+}
+
+export async function setAiRefConsent(token: string, value: boolean) {
+  const { project, participant } = await ctx(token);
+  const p = await db.project.findUniqueOrThrow({ where: { id: project.id } });
+  if (p.status !== "scene_planning") return;
+  await db.project.update({ where: { id: project.id }, data: { aiRefConsent: value } });
+  await db.consent.create({
+    data: { participantId: participant.id, kind: "ai_reference_photos", value, docVersion: "2026-11-27" },
+  });
+  refresh();
+}
+
+/** "이렇게 정할게요": Tim checks the plan and the payment, then stage 8 (collecting) opens. */
+export async function confirmScenePlan(token: string) {
+  const { project } = await ctx(token);
+  const p = await db.project.findUniqueOrThrow({ where: { id: project.id } });
+  if (p.status !== "scene_planning") return;
+  const issues = await planIssues(project.id);
+  if (issues.length) throw new Error(issues[0]);
+  await db.project.update({ where: { id: project.id }, data: { status: "scene_plan_tim" } });
+  await logEvent(project.id, "scene_plan_confirmed");
+  refresh();
+}
+
+// --- Stage 8: collecting ---------------------------------------------------------
+
+async function reviewAsset(projectId: string, assetId: string) {
+  const a = await db.sceneAsset.findFirst({
+    where: { id: assetId, status: "review", scene: { scenario: { projectId, status: "approved" } } },
+  });
+  if (!a) throw new Error("이미 답하신 그림입니다.");
+  return a;
+}
+
+/** The customer likes the AI picture. */
+export async function approveAsset(token: string, assetId: string) {
+  const { project } = await ctx(token);
+  const a = await reviewAsset(project.id, assetId);
+  await db.sceneAsset.update({ where: { id: a.id }, data: { status: "ok" } });
+  await logEvent(project.id, "asset_ok", { sceneId: a.sceneId });
+  await maybeReady(project.id);
+  refresh();
+}
+
+/** "다시 만들어 주세요" — at most twice per scene, then Tim decides (DEC-007 4). */
+export async function redoAsset(token: string, assetId: string, formData: FormData) {
+  const { project } = await ctx(token);
+  const a = await reviewAsset(project.id, assetId);
+  const note = String(formData.get("note") ?? "").trim().slice(0, 1000) || null;
+  await db.sceneAsset.update({ where: { id: a.id }, data: { status: "redo", note } });
+  const redos = await db.sceneAsset.count({ where: { sceneId: a.sceneId, kind: "visual", status: "redo" } });
+  await logEvent(project.id, redos > MAX_AI_REDOS ? "asset_redo_over_limit" : "asset_redo", { sceneId: a.sceneId, redos });
+  refresh();
+}
+
+/** "가족에게 찍기를 부탁하기": a link that can only upload the scenes the customer shoots. */
+export async function makeFamilyLink(token: string, _prev: { link?: string; error?: string } | null, formData: FormData) {
+  const { project } = await ctx(token);
+  const p = await db.project.findUniqueOrThrow({ where: { id: project.id } });
+  if (p.status !== "collecting_assets") return { error: "지금은 만들 수 없어요." };
+  const name = String(formData.get("name") ?? "").trim().slice(0, 40) || "가족";
+  const raw = newToken();
+  await db.participant.create({
+    data: {
+      projectId: project.id,
+      role: "helper",
+      name,
+      links: { create: { tokenHash: hashToken(raw), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) } },
+    },
+  });
+  await logEvent(project.id, "family_link_made");
+  return { link: `/p/${raw}` };
+}
+
+/** Family member agrees before sending anything. */
+export async function helperConsent(token: string) {
+  const { participant, project } = await ctx(token, { helper: true });
+  await db.consent.create({
+    data: { participantId: participant.id, kind: "helper_upload", value: true, docVersion: "2026-11-27" },
+  });
+  await logEvent(project.id, "helper_consent");
   refresh();
 }

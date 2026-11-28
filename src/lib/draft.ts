@@ -55,7 +55,8 @@ const SYSTEM = `당신은 SayAndKeep의 작가입니다. 고객(주로 어르신
 
 type Ref = { ref: string; id: string; text: string };
 
-async function gather(projectId: string) {
+/** Everything the customer told, showed and decided — shared with the scenario writer. */
+export async function gather(projectId: string) {
   const [plan, tellings, showings, scope, guide, followUps] = await Promise.all([
     confirmedPlan(projectId),
     db.telling.findMany({ where: { projectId, excluded: false }, orderBy: { createdAt: "asc" } }),
@@ -102,12 +103,12 @@ async function gather(projectId: string) {
     });
   return { plan, t, f, s, groups, scope, guide, unresolved, isPublic, excludedTellings, leaveOut };
 }
-type Material = Awaited<ReturnType<typeof gather>>;
+export type Material = Awaited<ReturnType<typeof gather>>;
 
 export type CheckResult = { name: string; ok: boolean; detail: string };
 type Para = { heading: string; text: string; sources: string[]; showingIds: string[] };
 
-const norm = (x: string) => x.replace(/[\s.,!?…·'"“”‘’]/g, "");
+export const norm = (x: string) => x.replace(/[\s.,!?…·'"“”‘’]/g, "");
 
 /** The five automatic checks (design v3 §3 ⑤). Code only, no cost. */
 export function runChecks(
@@ -239,7 +240,7 @@ async function routeDraft(projectId: string, draftId: string, checksOk: boolean)
     db.draft.update({ where: { id: draftId }, data: { status: toTim ? "tim_review" : "customer_review" } }),
     db.project.update({
       where: { id: projectId },
-      data: { stage: toTim ? 5 : 6, status: toTim ? "draft_tim_review" : "draft_customer_review" },
+      data: { stage: 5, status: toTim ? "draft_tim_review" : "draft_customer_review" },
     }),
     db.event.create({ data: { projectId, type: "draft_ready", detail: { draftId, checksOk, to: toTim ? "tim" : "customer" } } }),
   ]);
@@ -335,7 +336,6 @@ export async function reviseDraft(projectId: string, draftId: string) {
     include: { paragraphs: { orderBy: { order: "asc" } }, comments: { where: { status: "new" } } },
   });
   const comments = draft.comments;
-  const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
   const toTim = async (ids: string[], why: string) => {
     if (!ids.length) return;
     await db.draftComment.updateMany({ where: { id: { in: ids } }, data: { status: "to_tim" } });
@@ -435,19 +435,19 @@ export async function reviseDraft(projectId: string, draftId: string) {
       await toTim(tim, "new_story_or_direction");
       if (tim.length) {
         await db.draft.update({ where: { id: next.id }, data: { status: "tim_review" } });
-        await db.project.update({ where: { id: projectId }, data: { stage: 6, status: "revision_tim" } });
+        await db.project.update({ where: { id: projectId }, data: { stage: 5, status: "revision_tim" } });
       } else {
         await routeDraft(projectId, next.id, checks.every((c) => c.ok));
       }
     } else {
       await toTim(tim, "nothing_to_rewrite");
       await db.draft.update({ where: { id: draftId }, data: { status: "tim_review" } });
-      await db.project.update({ where: { id: projectId }, data: { stage: 6, status: "revision_tim" } });
+      await db.project.update({ where: { id: projectId }, data: { stage: 5, status: "revision_tim" } });
     }
   } catch (error) {
     await toTim(comments.map((c) => c.id), describeError(error));
     await db.draft.update({ where: { id: draftId }, data: { status: "tim_review" } });
-    await db.project.update({ where: { id: projectId }, data: { stage: Math.max(project.stage, 6), status: "revision_tim" } });
+    await db.project.update({ where: { id: projectId }, data: { stage: 5, status: "revision_tim" } });
   }
 }
 

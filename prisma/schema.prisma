@@ -9,20 +9,27 @@ datasource db {
 
 /// One customer's story project.
 model Project {
-  id            String   @id @default(cuid())
-  code          String   @unique // C01, C02 ... (no personal data)
-  stage         Int      @default(1) // 1..6 (design v2/v3)
-  status        String   @default("telling") // telling | scope_review | plan_pending | ...
-  gatePlan      Boolean  @default(true) // Tim checks the plan before the customer sees it
-  gateDraft     Boolean  @default(true) // Tim checks the draft before the customer sees it
-  revisionsLeft Int      @default(2)
-  costCapUsd    Float    @default(15)
-  pilot         Boolean  @default(false) // counted on the pilot numbers page (week 6)
-  timMinutes    Int      @default(0) // Tim's own time on this project, typed by Tim
-  factErrors    Int? // facts the draft got wrong, counted by Tim
-  pilotNote     String   @default("")
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id             String    @id @default(cuid())
+  code           String    @unique // C01, C02 ... (no personal data)
+  stage          Int       @default(1) // 1..6 (design v2/v3)
+  status         String    @default("telling") // telling | scope_review | plan_pending | ...
+  gatePlan       Boolean   @default(true) // Tim checks the plan before the customer sees it
+  gateDraft      Boolean   @default(true) // Tim checks the draft before the customer sees it
+  gateScenario   Boolean   @default(true) // Tim checks the video scenario before the customer sees it
+  targetSec      Int       @default(180) // video length the scenario aims for (DEC-007: 3 minutes)
+  narrationVoice String? // stage 7: self (customer reads, default) | typecast | mix
+  aiRefConsent   Boolean? // stage 7: may the customer's photos be used as a reference for AI pictures
+  aiStyle        String    @default("부드러운 그림체, 따뜻하고 차분한 색") // one look for every AI scene
+  paidAt         DateTime? // DEC-007: paid after the scenario, before shooting and AI (marked by Tim for now)
+  exportedTo     String? // where the production package was written (stage 8 done)
+  revisionsLeft  Int       @default(2)
+  costCapUsd     Float     @default(15)
+  pilot          Boolean   @default(false) // counted on the pilot numbers page (week 6)
+  timMinutes     Int       @default(0) // Tim's own time on this project, typed by Tim
+  factErrors     Int? // facts the draft got wrong, counted by Tim
+  pilotNote      String    @default("")
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   participants Participant[]
   guide        ProjectGuide?
@@ -36,13 +43,14 @@ model Project {
   followUps    FollowUp[]
   drafts       Draft[]
   feedback     Feedback[]
+  scenarios    Scenario[]
 }
 
 model Participant {
   id        String   @id @default(cuid())
   projectId String
   project   Project  @relation(fields: [projectId], references: [id])
-  role      String // subject | buyer | helper
+  role      String // subject | buyer | helper (family: may only upload the scenes asked of them, stage 8)
   name      String
   contact   String?
   createdAt DateTime @default(now())
@@ -316,4 +324,83 @@ model Feedback {
   hardest   String?
   note      String?
   createdAt DateTime @default(now())
+}
+
+/// Stage 6 (DEC-007): the video scenario made from the confirmed story text. New version on every change.
+model Scenario {
+  id         String            @id @default(cuid())
+  projectId  String
+  project    Project           @relation(fields: [projectId], references: [id])
+  version    Int
+  status     String // generating | tim_review | customer_review | revising | approved | superseded | failed
+  draftId    String // the confirmed story text it is built from
+  targetSec  Int
+  createdBy  String // ai | tim
+  attempts   Int               @default(0)
+  checks     Json
+  timNote    String?
+  approvedAt DateTime?
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+  scenes     Scene[]
+  comments   ScenarioComment[]
+
+  @@unique([projectId, version])
+}
+
+/// One scene: what is heard, what is seen, how it could be shown (decided with the customer in stage 7).
+model Scene {
+  id                String       @id @default(cuid())
+  scenarioId        String
+  scenario          Scenario     @relation(fields: [scenarioId], references: [id])
+  order             Int
+  durationSec       Int
+  narration         String       @default("") // narration, copied from the confirmed story text
+  sound             String // narration | original | music
+  originalTellingId String? // when sound = original: the customer's own recording
+  originalQuote     String? // the words in that recording to use
+  visual            String // what is seen
+  method            String // suggested: customer_media | shoot | ai_image | ai_video | title_card
+  showingIds        Json // customer photos/videos that fit
+  paragraphIds      Json // story paragraphs this scene comes from (admin only)
+  changed           Boolean      @default(false)
+  editedByTim       Boolean      @default(false)
+  // Stage 7: how this scene is really shown, decided with the customer.
+  choice            String? // customer_media | shoot_self | shoot_tim | ai_image | ai_video | title_card
+  choiceShowingIds  Json? // the customer's photos/videos for this scene
+  shotGuide         String? // plain words for the customer: what to film, where, how long
+  aiPrompt          String? // prompt draft for the image/video model (Tim generates for now)
+  depictsPerson     Boolean      @default(false) // the scene shows a real person (never a recognisable face)
+  personNote        String?
+  assets            SceneAsset[]
+}
+
+/// Stage 8: what was collected for a scene — a picture/clip or the narration recording.
+model SceneAsset {
+  id            String   @id @default(cuid())
+  sceneId       String
+  scene         Scene    @relation(fields: [sceneId], references: [id])
+  kind          String // visual | narration
+  source        String // customer | helper | tim | ai
+  participantId String? // who uploaded (customer or family member)
+  filePath      String
+  mime          String
+  originalName  String   @default("")
+  tool          String? // for AI or Tim: comfyui | atlas | typecast | camera ...
+  transcript    String? // narration: what the speech-to-text heard
+  match         Float? // narration: how close it is to the script (0..1)
+  status        String // review (customer to check) | ok | redo | replaced | rejected
+  note          String? // customer's words when asking to redo
+  createdAt     DateTime @default(now())
+}
+
+model ScenarioComment {
+  id         String   @id @default(cuid())
+  scenarioId String
+  scenario   Scenario @relation(fields: [scenarioId], references: [id])
+  sceneId    String?
+  text       String
+  kind       String? // wording | new_story | direction
+  status     String   @default("new") // new | applied | to_tim | done
+  createdAt  DateTime @default(now())
 }

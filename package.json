@@ -13,7 +13,8 @@
     "stt:compare": "tsx scripts/stt-compare.ts",
     "clone": "tsx scripts/clone-project.ts",
     "show": "tsx scripts/show-project.ts",
-    "draft": "tsx scripts/write-draft.ts"
+    "draft": "tsx scripts/write-draft.ts",
+    "scenario": "tsx scripts/write-scenario.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

@@ -6,6 +6,9 @@ import GuideFields from "@/components/GuideFields";
 import PlanEditor from "@/components/PlanEditor";
 import FollowUpPanel from "@/components/FollowUpPanel";
 import DraftEditor from "@/components/DraftEditor";
+import ScenarioEditor from "@/components/ScenarioEditor";
+import ScenePlanEditor from "@/components/ScenePlanEditor";
+import AssetBoard from "@/components/AssetBoard";
 import { OpenAsCustomerButton, ReissueLinkButton } from "@/components/AdminForms";
 import { SCOPE_KEYS, SCOPE_LABEL } from "@/lib/scope";
 import { openAsCustomer, reissueLink, retryTranscript, savePilot, saveProjectGuide, saveTranscript, setGates } from "../../actions";
@@ -72,6 +75,12 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
       </header>
 
       <PlanEditor projectId={project.id} />
+
+      <AssetBoard projectId={project.id} />
+
+      <ScenePlanEditor projectId={project.id} />
+
+      <ScenarioEditor projectId={project.id} status={project.status} />
 
       <DraftEditor projectId={project.id} stage={project.stage} status={project.status} />
 
@@ -209,6 +218,14 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
           <label className="flex items-center gap-2">
             <input type="checkbox" name="gateDraft" defaultChecked={project.gateDraft} className="h-5 w-5" />
             초안을 보내기 전에 확인
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" name="gateScenario" defaultChecked={project.gateScenario} className="h-5 w-5" />
+            시나리오를 보내기 전에 확인
+          </label>
+          <label className="flex items-center gap-2">
+            영상 길이
+            <input name="targetSec" type="number" min={30} max={1800} defaultValue={project.targetSec} className="field w-24" />초
           </label>
           <button className="rounded-lg bg-stone-100 px-3 py-1.5 font-semibold ring-1 ring-stone-300">저장</button>
         </form>

@@ -8,11 +8,12 @@ const arr = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
 /** Stage 5–6 for the customer: wait, read and comment, or see the approved text. */
 export async function DraftStage({ token, projectId, status }: { token: string; projectId: string; status: string }) {
   if (status !== "draft_customer_review" && status !== "approved") {
-    const body =
-      status === "revising" || status === "revision_tim"
-        ? "말씀해 주신 곳을 고치고 있어요. 다 되면 다시 읽어 보실 수 있게 연락드릴게요."
-        : "들려주신 이야기로 초안을 쓰고 있어요. 다 되면 읽어 보실 수 있게 연락드릴게요.";
-    return <Waiting title={status.startsWith("revis") ? "고치고 있어요" : "이제 글로 엮을 차례예요"} body={body} />;
+    const commented = await db.draftComment.count({ where: { draft: { projectId } } });
+    const fixing = status === "revising" || status === "revision_tim" || (status === "draft_tim_review" && commented > 0);
+    const body = fixing
+      ? "말씀해 주신 곳을 고치고 있어요. 다 되면 다시 읽어 보실 수 있게 연락드릴게요."
+      : "들려주신 이야기로 초안을 쓰고 있어요. 다 되면 읽어 보실 수 있게 연락드릴게요.";
+    return <Waiting title={fixing ? "고치고 있어요" : "이제 글로 엮을 차례예요"} body={body} />;
   }
   const draft = await db.draft.findFirst({
     where: { projectId, status: status === "approved" ? "approved" : "customer_review" },
@@ -133,7 +134,7 @@ export async function DraftStage({ token, projectId, status }: { token: string; 
 }
 
 /** Shown once after approval. Every answer is optional. */
-async function FeedbackBox({ token, projectId }: { token: string; projectId: string }) {
+export async function FeedbackBox({ token, projectId }: { token: string; projectId: string }) {
   const given = await db.feedback.count({ where: { projectId } });
   if (given) {
     return <p className="card text-center text-xl">말씀해 주셔서 고맙습니다.</p>;

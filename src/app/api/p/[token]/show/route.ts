@@ -22,5 +22,19 @@ export async function POST(request: Request, ctx: RouteContext<"/api/p/[token]/s
     },
   });
   await logEvent(up.project.id, "showing", { showingId: showing.id });
+  // Stage 7: "맞는 사진이 있어요" — sent for one scene, so it is meant to be used there.
+  const sceneId = String(up.form.get("sceneId") ?? "");
+  if (sceneId && up.project.status === "scene_planning") {
+    const scene = await db.scene.findFirst({
+      where: { id: sceneId, scenario: { projectId: up.project.id, status: "approved" } },
+    });
+    if (scene) {
+      const share = await db.scopeItem.findUnique({ where: { projectId_key: { projectId: up.project.id, key: "share" } } });
+      const isPublic = Boolean(share?.value && /누구나|공개|유튜브|YouTube/i.test(share.value));
+      await db.showing.update({ where: { id: showing.id }, data: { familyOk: true, publicOk: isPublic } });
+      const ids = [...((scene.choiceShowingIds as string[] | null) ?? []), showing.id];
+      await db.scene.update({ where: { id: scene.id }, data: { choice: "customer_media", choiceShowingIds: ids } });
+    }
+  }
   return NextResponse.json({ ok: true });
 }

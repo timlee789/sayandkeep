@@ -12,6 +12,10 @@ import { SCOPE_KEYS, type ScopePrompts } from "@/lib/scope";
 import { transcribeTelling } from "@/lib/transcribe";
 import { confirmedPlan, runCheck } from "@/lib/check";
 import { currentDraft, generateDraft, recheckDraft } from "@/lib/draft";
+import { currentScenario, generateScenario, METHODS, recheckScenario } from "@/lib/scenario";
+import { CHOICES, prepareScenePlan, withGuard } from "@/lib/scenePlan";
+import { addAsset, exportPackage, maybeReady } from "@/lib/collect";
+import { allowedMime, saveFile } from "@/lib/storage";
 
 async function requireAdmin() {
   if (!(await isAdmin())) redirect("/admin/login");
@@ -148,7 +152,12 @@ export async function setGates(projectId: string, formData: FormData) {
   await requireAdmin();
   await db.project.update({
     where: { id: projectId },
-    data: { gatePlan: formData.get("gatePlan") === "on", gateDraft: formData.get("gateDraft") === "on" },
+    data: {
+      gatePlan: formData.get("gatePlan") === "on",
+      gateDraft: formData.get("gateDraft") === "on",
+      gateScenario: formData.get("gateScenario") === "on",
+      targetSec: Math.min(1800, Math.max(30, Math.round(Number(formData.get("targetSec")) || 180))),
+    },
   });
   refresh();
 }
@@ -392,7 +401,7 @@ export async function sendDraftToCustomer(projectId: string) {
   await db.$transaction([
     db.draft.update({ where: { id: draft.id }, data: { status: "customer_review" } }),
     db.draftComment.updateMany({ where: { draft: { projectId }, status: "to_tim" }, data: { status: "done" } }),
-    db.project.update({ where: { id: projectId }, data: { stage: 6, status: "draft_customer_review" } }),
+    db.project.update({ where: { id: projectId }, data: { stage: 5, status: "draft_customer_review" } }),
     db.event.create({ data: { projectId, type: "draft_sent", detail: { version: draft.version } } }),
   ]);
   refresh();
@@ -428,4 +437,162 @@ export async function savePilot(projectId: string, formData: FormData) {
     },
   });
   refresh();
+}
+
+// --- Stage 6: video scenario -----------------------------------------------------
+
+export async function writeScenario(projectId: string, formData: FormData) {
+  await requireAdmin();
+  const approved = await db.draft.findFirst({ where: { projectId, status: "approved" } });
+  if (!approved) return;
+  const timNote = String(formData.get("timNote") ?? "").trim() || undefined;
+  await db.project.update({ where: { id: projectId }, data: { stage: 6, status: "scenario_generating" } });
+  await db.event.create({ data: { projectId, type: "scenario_requested_by_tim" } });
+  after(() => generateScenario(projectId, { timNote }));
+  refresh();
+}
+
+export async function saveScene(projectId: string, sceneId: string, formData: FormData) {
+  await requireAdmin();
+  const scene = await db.scene.findFirst({ where: { id: sceneId, scenario: { projectId, status: "tim_review" } } });
+  if (!scene) return;
+  const method = String(formData.get("method") ?? scene.method);
+  const dur = Number(formData.get("durationSec"));
+  await db.scene.update({
+    where: { id: scene.id },
+    data: {
+      narration: String(formData.get("narration") ?? scene.narration).trim(),
+      visual: String(formData.get("visual") ?? scene.visual).trim() || scene.visual,
+      method: (METHODS as readonly string[]).includes(method) ? method : scene.method,
+      durationSec: Number.isFinite(dur) && dur > 0 ? Math.round(dur) : scene.durationSec,
+      editedByTim: true,
+      changed: true,
+    },
+  });
+  await db.event.create({ data: { projectId, type: "scenario_edited_by_tim" } });
+  await recheckScenario(projectId, scene.scenarioId);
+  refresh();
+}
+
+export async function sendScenarioToCustomer(projectId: string) {
+  await requireAdmin();
+  const sc = await currentScenario(projectId);
+  if (!sc || sc.status !== "tim_review") return;
+  await db.$transaction([
+    db.scenario.update({ where: { id: sc.id }, data: { status: "customer_review" } }),
+    db.scenarioComment.updateMany({ where: { scenario: { projectId }, status: "to_tim" }, data: { status: "done" } }),
+    db.project.update({ where: { id: projectId }, data: { stage: 6, status: "scenario_customer_review" } }),
+    db.event.create({ data: { projectId, type: "scenario_sent", detail: { version: sc.version } } }),
+  ]);
+  refresh();
+}
+
+// --- Stage 7: scene plan, payment ---------------------------------------------------
+
+export async function saveScenePlan(projectId: string, sceneId: string, formData: FormData) {
+  await requireAdmin();
+  const scene = await db.scene.findFirst({ where: { id: sceneId, scenario: { projectId, status: "approved" } } });
+  if (!scene) return;
+  const choice = String(formData.get("choice") ?? "");
+  const prompt = String(formData.get("aiPrompt") ?? "").trim();
+  await db.scene.update({
+    where: { id: scene.id },
+    data: {
+      choice: (CHOICES as readonly string[]).includes(choice) ? choice : scene.choice,
+      shotGuide: String(formData.get("shotGuide") ?? "").trim() || null,
+      aiPrompt: prompt ? withGuard(prompt) : null,
+    },
+  });
+  await db.event.create({ data: { projectId, type: "scene_plan_edited_by_tim" } });
+  refresh();
+}
+
+/** Write the shooting guides and AI prompts again (keeps the customer's choices). */
+export async function redoScenePrep(projectId: string, formData: FormData) {
+  await requireAdmin();
+  const style = String(formData.get("aiStyle") ?? "").trim();
+  if (style) await db.project.update({ where: { id: projectId }, data: { aiStyle: style.slice(0, 300) } });
+  const p = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  if (p.stage !== 7) return;
+  await db.project.update({ where: { id: projectId }, data: { status: "scene_preparing" } });
+  await db.event.create({ data: { projectId, type: "scene_prep_redone_by_tim" } });
+  after(async () => {
+    await prepareScenePlan(projectId);
+    // Back to where it was: the customer was choosing, or Tim was checking.
+    if (p.status === "scene_plan_tim") await db.project.update({ where: { id: projectId }, data: { status: "scene_plan_tim" } });
+  });
+  refresh();
+}
+
+/** Tim sends the plan back to the customer to change something. */
+export async function reopenScenePlan(projectId: string) {
+  await requireAdmin();
+  const p = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  if (p.status !== "scene_plan_tim") return;
+  await db.project.update({ where: { id: projectId }, data: { status: "scene_planning" } });
+  await db.event.create({ data: { projectId, type: "scene_plan_reopened_by_tim" } });
+  refresh();
+}
+
+/** DEC-007: payment after the scenario, before shooting and AI. Tim marks it; stage 8 opens. */
+export async function markPaidAndCollect(projectId: string) {
+  await requireAdmin();
+  const p = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  if (p.status !== "scene_plan_tim") return;
+  await db.project.update({ where: { id: projectId }, data: { paidAt: p.paidAt ?? new Date(), stage: 8, status: "collecting_assets" } });
+  await db.event.create({ data: { projectId, type: "paid_marked" } });
+  refresh();
+}
+
+// --- Stage 8: collecting, production package ----------------------------------------
+
+/** Tim uploads an AI picture/clip, his own footage, or a Typecast narration for a scene. */
+export async function uploadSceneAssetAdmin(projectId: string, sceneId: string, formData: FormData) {
+  await requireAdmin();
+  const scene = await db.scene.findFirst({ where: { id: sceneId, scenario: { projectId, status: "approved" } } });
+  if (!scene) return;
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0 || !allowedMime(file.type)) return;
+  const kind = formData.get("kind") === "narration" ? "narration" : "visual";
+  const tool = String(formData.get("tool") ?? "").trim().slice(0, 40) || null;
+  const source = kind === "visual" && (scene.choice === "ai_image" || scene.choice === "ai_video") ? "ai" : "tim";
+  const filePath = await saveFile(projectId, file.type, Buffer.from(await file.arrayBuffer()));
+  await addAsset({
+    sceneId: scene.id,
+    kind,
+    source,
+    filePath,
+    mime: file.type,
+    originalName: file.name,
+    tool,
+    audio: kind === "narration" ? Buffer.from(await file.arrayBuffer()) : undefined,
+  });
+  await db.event.create({ data: { projectId, type: "asset_uploaded_by_tim", detail: { sceneId, kind, source } } });
+  await maybeReady(projectId);
+  refresh();
+}
+
+/** Tim turns down a file (blurry, wrong scene). The scene goes back to waiting. */
+export async function rejectAsset(projectId: string, assetId: string) {
+  await requireAdmin();
+  const a = await db.sceneAsset.findFirst({ where: { id: assetId, scene: { scenario: { projectId } } } });
+  if (!a) return;
+  await db.sceneAsset.update({ where: { id: a.id }, data: { status: "rejected" } });
+  await db.event.create({ data: { projectId, type: "asset_rejected_by_tim", detail: { sceneId: a.sceneId } } });
+  await maybeReady(projectId);
+  refresh();
+}
+
+/** Write the production package into the Work folder (never overwrites). */
+export async function exportProjectPackage(projectId: string, _prev: string | null, formData: FormData): Promise<string | null> {
+  await requireAdmin();
+  try {
+    const { dir, files } = await exportPackage(projectId, String(formData.get("name") ?? ""));
+    await db.project.update({ where: { id: projectId }, data: { exportedTo: dir } });
+    await db.event.create({ data: { projectId, type: "package_exported", detail: { dir, files } } });
+    refresh();
+    return `내보냄: ${dir} (파일 ${files}개 + 대본·시나리오)`;
+  } catch (error) {
+    return `내보내지 못함: ${error instanceof Error ? error.message : "알 수 없는 오류"}`;
+  }
 }

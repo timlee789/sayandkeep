@@ -8,10 +8,13 @@ export async function GET(request: Request, ctx: RouteContext<"/api/file/[kind]/
   const { kind, id } = await ctx.params;
   const token = new URL(request.url).searchParams.get("t");
 
-  let file: { projectId: string; path: string; mime: string } | null = null;
+  let file: { projectId: string; path: string; mime: string; uploader?: string | null } | null = null;
   if (kind === "showing") {
     const s = await db.showing.findUnique({ where: { id } });
     if (s) file = { projectId: s.projectId, path: s.filePath, mime: s.mime };
+  } else if (kind === "asset") {
+    const a = await db.sceneAsset.findUnique({ where: { id }, include: { scene: { include: { scenario: true } } } });
+    if (a) file = { projectId: a.scene.scenario.projectId, path: a.filePath, mime: a.mime, uploader: a.participantId };
   } else if (kind === "voice") {
     const t = await db.telling.findUnique({ where: { id } });
     if (t?.audioPath) file = { projectId: t.projectId, path: t.audioPath, mime: t.audioMime ?? "audio/webm" };
@@ -22,6 +25,8 @@ export async function GET(request: Request, ctx: RouteContext<"/api/file/[kind]/
   if (!allowed && token) {
     const found = await resolveToken(token);
     allowed = found?.project.id === file.projectId;
+    // A family link sees only what that family member sent, nothing of the customer's story.
+    if (allowed && found?.participant.role === "helper") allowed = kind === "asset" && file.uploader === found.participant.id;
   }
   if (!allowed) return new NextResponse("Not found", { status: 404 });
 

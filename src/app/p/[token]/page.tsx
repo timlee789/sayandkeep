@@ -8,6 +8,9 @@ import ReadAloud from "@/components/ReadAloud";
 import { Collect, PlanReview, Waiting } from "./PlanStages";
 import { FollowUps } from "./FollowUps";
 import { DraftStage } from "./DraftStage";
+import { ScenarioStage } from "./ScenarioStage";
+import { ScenePlanStage } from "./ScenePlanStage";
+import { CollectStage, HelperStage } from "./CollectStage";
 import {
   answerScope,
   askCard,
@@ -33,7 +36,7 @@ function Header({ stage }: { stage: number }) {
     <header className="mb-5 flex items-center justify-between">
       <span className="text-lg font-bold text-teal-800">SayAndKeep</span>
       <span className="rounded-full bg-stone-200 px-3 py-1 text-base font-semibold text-stone-700">
-        {stage} / 6
+        {stage} / 8
       </span>
     </header>
   );
@@ -60,6 +63,19 @@ async function Story({
     );
   }
   const { participant, project } = found;
+
+  // Family link (stage 8): only the scenes to film, nothing of the story.
+  if (participant.role === "helper") {
+    const ok = await db.consent.count({ where: { participantId: participant.id, kind: "helper_upload", value: true } });
+    return (
+      <>
+        <header className="mb-5">
+          <span className="text-lg font-bold text-teal-800">SayAndKeep</span>
+        </header>
+        <HelperStage token={token} projectId={project.id} helperId={participant.id} helperName={participant.name} consented={ok > 0} />
+      </>
+    );
+  }
 
   const consented = await db.consent.count({
     where: { participantId: participant.id, value: true },
@@ -149,10 +165,34 @@ async function Story({
       </>
     );
   }
-  if (project.stage >= 5) {
+  if (project.stage >= 8) {
     return (
       <>
-        <Header stage={project.status === "draft_customer_review" || project.status === "approved" ? 6 : project.stage} />
+        <Header stage={8} />
+        <CollectStage token={token} projectId={project.id} />
+      </>
+    );
+  }
+  if (project.stage >= 7) {
+    return (
+      <>
+        <Header stage={7} />
+        <ScenePlanStage token={token} projectId={project.id} status={project.status} />
+      </>
+    );
+  }
+  if (project.stage === 6) {
+    return (
+      <>
+        <Header stage={6} />
+        <ScenarioStage token={token} projectId={project.id} status={project.status} />
+      </>
+    );
+  }
+  if (project.stage === 5) {
+    return (
+      <>
+        <Header stage={5} />
         <DraftStage token={token} projectId={project.id} status={project.status} />
       </>
     );

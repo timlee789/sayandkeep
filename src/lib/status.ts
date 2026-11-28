@@ -17,7 +17,19 @@ export const STATUS: Record<string, { label: string; next: "customer" | "tim" | 
   draft_customer_review: { label: "고객이 초안 읽는 중", next: "customer" },
   revising: { label: "고객 의견으로 고치는 중", next: "wait" },
   revision_tim: { label: "고객 의견 Tim 확인 대기", next: "tim" },
-  approved: { label: "고객 승인 완료", next: "wait" },
+  approved: { label: "이야기 글 확정 (책만이면 끝)", next: "wait" },
+  scenario_generating: { label: "시나리오 만드는 중", next: "wait" },
+  scenario_tim_review: { label: "시나리오 Tim 확인 대기", next: "tim" },
+  scenario_failed: { label: "시나리오 만들기 실패 (Tim 확인)", next: "tim" },
+  scenario_customer_review: { label: "고객이 시나리오 보는 중", next: "customer" },
+  scenario_revising: { label: "시나리오 고치는 중", next: "wait" },
+  scenario_revision_tim: { label: "시나리오 의견 Tim 확인 대기", next: "tim" },
+  scenario_approved: { label: "시나리오 확정", next: "tim" },
+  scene_preparing: { label: "장면별 제안 만드는 중", next: "wait" },
+  scene_planning: { label: "고객이 장면마다 방법 고르는 중", next: "customer" },
+  scene_plan_tim: { label: "장면 계획 Tim 확인·결제 대기", next: "tim" },
+  collecting_assets: { label: "자료 모으는 중", next: "customer" },
+  assets_ready: { label: "제작 준비 완료 (꾸러미 내보내기)", next: "tim" },
 };
 
 export const statusLabel = (s: string) => STATUS[s]?.label ?? s;

@@ -19,6 +19,8 @@ const EXT: Record<string, string> = {
   "audio/webm": "webm",
   "audio/mp4": "m4a",
   "audio/mpeg": "mp3",
+  "audio/wav": "wav",
+  "audio/x-wav": "wav",
   "application/pdf": "pdf",
 };
 
