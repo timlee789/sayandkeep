@@ -88,8 +88,23 @@
 - 관리 화면 이야기 상세는 최신 단계가 맨 위 (8 → 7 → 6 → 5 → 4 → 2), 상태는 한국어로.
 - 필요: 서버에 ffmpeg (`FFMPEG_PATH`), 자막 글꼴 (`CAPTION_FONT`, 기본 AppleSDGothicNeo).
 
+## DEC-009: AI 그림·영상은 RTX 5090 ComfyUI가 기본 (Atlas Cloud는 선택)
+- 사이트가 Work 드라이브의 중계로 요청한다 (`src/lib/relay.ts`, vault KB-013). 사이트는 Windows에 직접 접속하지 않고, `/Volumes/work/30_Workflows/Relay/inbox`에 요청 JSON을, `Jobs/inbox`에 복사 스크립트(.ps1, UTF-8 BOM)를 쓰고 결과를 읽는다. 요청 이름은 `sayandkeep-YYYYMMDD-HHMMSS-<코드-장면-단계>`.
+- 작업 순서 (`src/lib/aiGen.ts`, 표 `AiJob`):
+  - AI 그림: 깨우기 → 준비 확인(8188 포트, 2분 넘으면 ComfyUI 시작 스크립트) → Krea 2 (`T2I-image_krea2_turbo_t2i -API.json`, 16:9, 프롬프트 다듬기 끔, **그림체는 영어로** — 한국어를 넣으면 간판 글씨로 그려짐) → 가져오기
+  - AI 영상: 깨우기 → 준비 확인 → Krea 2 그림 → ComfyUI input으로 복사 → LTX 2.5 (`I2V-video_ltx2_5_i2v - API.json`, 3~8초) → 가져오기
+  - 영상 업스케일(SeedVR2 7B, `V2V-video_seedvr2_7b_upscale - API.json`)은 **기본 꺼짐** (`VIDEO_UPSCALE=on`일 때만). 첫 실제 시험에서 7초 클립에 ComfyUI 멈춤 → 메모리 부족 → PC가 멈춰 리셋했다. 켜면 실패 때 ComfyUI를 다시 켜고 한 번 더, 또 실패하면 LTX 원본을 쓴다.
+  - 실제 시간 (RTX 5090, 2026-11-27): PC 깨우기 약 50초, 그림 약 20초, 7초 영상 약 1.5분. 그림+영상 두 장면이 깨우기부터 2분 40초.
+  - 가져온 것은 고객 확인("좋아요/다시")으로. 끝난 요청·결과는 `Relay/out`에서 `10_Projects/5_SayAndKeep/_ai_runs/<코드>/<날짜>_<요청>/`로 옮긴다 (`_request.json`, `_result.json`, `files/`).
+- 자동으로 시작: 8단계가 열릴 때(결제 표시) AI 장면 모두, 고객이 "다시 만들어 주세요"를 누를 때(Claude가 고객 말을 프롬프트에 반영).
+- 관리 화면 "자료 모으기": 중계가 켜져 있는지, 장면마다 단계(PC 켜는 중·그림·영상·업스케일·완료·실패), "ComfyUI로 (다시) 만들기", "진행 확인(다시 이어 가기)", 이야기마다 ComfyUI / Atlas 선택. Atlas는 프롬프트를 보고 Tim이 만들어 올린다 (API 연결은 비용 동의 후).
+- 중계가 꺼져 있으면 작업은 기다리고, Tim이 Mac Terminal에서 `~/ClaudeRelay/start_relay.command`를 실행하면 이어진다 (사이트가 중계를 직접 띄우지 않음, KB-013).
+- 시험 도구 없이 가짜 중계로 확인하려면 `WORK_ROOT`를 임시 폴더로.
+- PC를 끄지는 않는다 (KB-013 7절: 다른 AI와 함께 쓰므로 Tim이나 켠 AI가 판단).
+
 ## 아직 안 되는 것
 - Typecast API 자동 생성 (지금은 Tim이 만들어 올림), 배경 음악
+- 사진 업스케일 (SeedVR2 이미지용 API 워크플로가 없음 — 지금은 UI용만 있음), 고객 사진을 참고로 한 AI 그림(Qwen 편집)
 - 사이트 안 결제, 알림
 - 사이트 안 결제 (지금은 Tim이 따로 받고 표시)
 - 가족 휴대폰에서 시범하려면 인터넷 주소가 필요하다 (지금은 이 Mac의 localhost만; 휴대폰 녹음은 https에서만 됨)

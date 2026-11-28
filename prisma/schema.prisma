@@ -25,6 +25,7 @@ model Project {
   editMode       String    @default("auto") // DEC-008: auto (the site edits the video, default) | resolve (Tim edits in DaVinci Resolve)
   autoVideoPath  String? // the automatically edited video (stage 8 → video)
   videoComment   String? // the customer's words about the video, for Tim
+  aiProvider     String    @default("comfyui") // DEC-009: comfyui (RTX 5090 via the Work relay, default) | atlas (option)
   revisionsLeft  Int       @default(2)
   costCapUsd     Float     @default(15)
   pilot          Boolean   @default(false) // counted on the pilot numbers page (week 6)
@@ -47,6 +48,7 @@ model Project {
   drafts       Draft[]
   feedback     Feedback[]
   scenarios    Scenario[]
+  aiJobs       AiJob[]
 }
 
 model Participant {
@@ -406,4 +408,26 @@ model ScenarioComment {
   kind       String? // wording | new_story | direction
   status     String   @default("new") // new | applied | to_tim | done
   createdAt  DateTime @default(now())
+}
+
+/// DEC-009: one AI picture/clip being made on the RTX 5090 ComfyUI through the Work relay.
+model AiJob {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id])
+  sceneId   String
+  provider  String // comfyui | atlas
+  kind      String // image | video
+  step      String // t2i | copy | i2v | copy_up | upscale | import | done | failed
+  request   String? // current relay/jobs request name
+  runs      String   @default("") // every relay request of this job, comma-separated (archived at the end)
+  imagePath String? // Work-relative path of the generated still (first step)
+  videoPath String? // Work-relative path of the generated clip
+  prompt    String
+  seed      Int
+  error     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([projectId, step])
 }

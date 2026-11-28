@@ -8,6 +8,7 @@ import { currentDraft, reviseDraft } from "@/lib/draft";
 import { currentScenario, generateScenario, reviseScenario, wantsVideo } from "@/lib/scenario";
 import { CHOICES, planIssues, prepareScenePlan, VOICE_LABEL, type Choice } from "@/lib/scenePlan";
 import { MAX_AI_REDOS, maybeReady } from "@/lib/collect";
+import { queueScene, revisePrompt, runAiJobs } from "@/lib/aiGen";
 import { currentPlan, generatePlan, validPlanItem } from "@/lib/plan";
 import { db } from "@/lib/db";
 import { resolveToken } from "@/lib/access";
@@ -526,6 +527,14 @@ export async function redoAsset(token: string, assetId: string, formData: FormDa
   await db.sceneAsset.update({ where: { id: a.id }, data: { status: "redo", note } });
   const redos = await db.sceneAsset.count({ where: { sceneId: a.sceneId, kind: "visual", status: "redo" } });
   await logEvent(project.id, redos > MAX_AI_REDOS ? "asset_redo_over_limit" : "asset_redo", { sceneId: a.sceneId, redos });
+  // DEC-009: make it again on the RTX 5090 ComfyUI, with the customer's words in the prompt.
+  const p = await db.project.findUniqueOrThrow({ where: { id: project.id } });
+  if (redos <= MAX_AI_REDOS && p.aiProvider === "comfyui" && a.source === "ai") {
+    const scene = await db.scene.findUniqueOrThrow({ where: { id: a.sceneId } });
+    const prompt = note ? await revisePrompt(scene.aiPrompt ?? scene.visual, note) : (scene.aiPrompt ?? scene.visual);
+    await db.scene.update({ where: { id: scene.id }, data: { aiPrompt: prompt } });
+    if (await queueScene(scene.id, prompt)) after(() => runAiJobs(project.id));
+  }
   refresh();
 }
 

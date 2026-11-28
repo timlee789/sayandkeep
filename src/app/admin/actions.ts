@@ -16,6 +16,7 @@ import { currentScenario, generateScenario, METHODS, recheckScenario } from "@/l
 import { CHOICES, prepareScenePlan, withGuard } from "@/lib/scenePlan";
 import { addAsset, exportPackage, maybeReady } from "@/lib/collect";
 import { renderAutoVideo } from "@/lib/autoEdit";
+import { queueAllAiScenes, queueScene, runAiJobs } from "@/lib/aiGen";
 import { allowedMime, saveFile } from "@/lib/storage";
 
 async function requireAdmin() {
@@ -542,6 +543,8 @@ export async function markPaidAndCollect(projectId: string) {
   if (p.status !== "scene_plan_tim") return;
   await db.project.update({ where: { id: projectId }, data: { paidAt: p.paidAt ?? new Date(), stage: 8, status: "collecting_assets" } });
   await db.event.create({ data: { projectId, type: "paid_marked" } });
+  // DEC-009: AI scenes are made on the RTX 5090 ComfyUI right away.
+  if ((await queueAllAiScenes(projectId)) > 0) after(() => runAiJobs(projectId));
   refresh();
 }
 
@@ -636,5 +639,35 @@ export async function setSceneDuration(projectId: string, sceneId: string, formD
   if (!scene || !Number.isFinite(sec) || sec < 2 || sec > 120) return;
   await db.scene.update({ where: { id: scene.id }, data: { durationSec: sec } });
   await db.event.create({ data: { projectId, type: "scene_length_by_tim", detail: { sceneId, sec } } });
+  refresh();
+}
+
+// --- DEC-009: AI pictures/clips on the RTX 5090 ComfyUI (default) or Atlas Cloud (option) ----
+
+export async function setAiProvider(projectId: string, formData: FormData) {
+  await requireAdmin();
+  const provider = formData.get("aiProvider") === "atlas" ? "atlas" : "comfyui";
+  await db.project.update({ where: { id: projectId }, data: { aiProvider: provider } });
+  await db.event.create({ data: { projectId, type: "ai_provider_set", detail: { provider } } });
+  refresh();
+}
+
+/** "ComfyUI로 만들기" for one scene (also used to make it again). */
+export async function makeSceneWithComfy(projectId: string, sceneId: string) {
+  await requireAdmin();
+  const scene = await db.scene.findFirst({ where: { id: sceneId, scenario: { projectId, status: "approved" } } });
+  if (!scene) return;
+  const job = await queueScene(scene.id);
+  if (job) {
+    await db.event.create({ data: { projectId, type: "ai_job_by_tim", detail: { sceneId } } });
+    after(() => runAiJobs(projectId));
+  }
+  refresh();
+}
+
+/** Pick up jobs again (after a server restart, or once the relay is back). */
+export async function resumeAiJobs(projectId: string) {
+  await requireAdmin();
+  after(() => runAiJobs(projectId));
   refresh();
 }

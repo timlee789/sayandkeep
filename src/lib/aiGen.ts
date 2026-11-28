@@ -1,0 +1,347 @@
+import path from "node:path";
+import Anthropic from "@anthropic-ai/sdk";
+import { db } from "./db";
+import { claudeModel, hasClaudeCredentials } from "./ai";
+import { saveFile } from "./storage";
+import { addAsset, maybeReady } from "./collect";
+import { AI_GUARD, withGuard } from "./scenePlan";
+import {
+  archiveRun,
+  copyToComfyInputScript,
+  WORK,
+  readJob,
+  readResult,
+  readWorkFile,
+  relayAlive,
+  requestName,
+  sendJob,
+  sendRequest,
+} from "./relay";
+
+/**
+ * DEC-009: AI pictures and clips are made on the RTX 5090 ComfyUI by default.
+ *
+ *   image: wake → ready → t2i (Krea 2) → import
+ *   video: wake → ready → t2i → copy → i2v (LTX 2.5) → import
+ *          (copy_up → upscale with SeedVR2 only when VIDEO_UPSCALE=on — it froze the PC in the first test)
+ *   ("ready" waits for ComfyUI on port 8188 after the PC boots, and starts it if needed — KB-013 3절)
+ *
+ * Each step writes one request and waits for its result file; a runner
+ * advances all jobs of a project every few seconds. If the server restarts,
+ * "진행 확인" on the admin board picks the jobs up again where they were.
+ * Atlas Cloud is the option (paid): the prompt is shown for Tim to use there.
+ */
+
+const WF = {
+  t2i: "30_Workflows/ComfyUI/Workflow-API/T2I-image_krea2_turbo_t2i -API.json",
+  i2v: "30_Workflows/ComfyUI/Workflow-API/I2V-video_ltx2_5_i2v - API.json",
+  upscale: "30_Workflows/ComfyUI/Workflow-API/V2V-video_seedvr2_7b_upscale - API.json",
+};
+const STEP_TIMEOUT_MIN = { wake: 6, ready: 8, t2i: 20, copy: 5, i2v: 40, copy_up: 5, upscale: 50 } as Record<string, number>;
+const ACTIVE = ["wake", "ready", "start", "t2i", "copy", "i2v", "copy_up", "upscale", "import"];
+const READY_RETRY_SEC = 20;
+const START_COMFY_AFTER_MIN = 2;
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * Image models draw non-English words as text on signs (first real test: "부드러운 그림체"
+ * appeared on airport signs). The style always goes in English.
+ */
+const DEFAULT_STYLE_EN = "soft painterly illustration, warm and calm colors, gentle light";
+export const styleInEnglish = (style: string) => (/[\u3131-\uD79D]/.test(style) || !style.trim() ? DEFAULT_STYLE_EN : style);
+
+/** KB-013 5절 B: start ComfyUI if it is not running yet (does nothing when it is). */
+const START_COMFY_SCRIPT = [
+  "# SayAndKeep: start ComfyUI if it is not listening on 8188",
+  "if (Get-NetTCPConnection -LocalPort 8188 -State Listen -ErrorAction SilentlyContinue) { 'ComfyUI already running'; return }",
+  "Start-Process -FilePath 'cmd.exe' -ArgumentList '/c','C:\\ClaudeRunner\\comfyui_start.bat' -WindowStyle Hidden",
+  "'ComfyUI start sent: ' + (Get-Date -Format s)",
+].join("\r\n");
+
+async function sceneInfo(sceneId: string) {
+  const scene = await db.scene.findUniqueOrThrow({ where: { id: sceneId }, include: { scenario: { include: { project: true } } } });
+  const project = scene.scenario.project;
+  return { scene, project, tag: `${project.code}-S${pad(scene.order + 1)}` };
+}
+
+/** Queue a ComfyUI job for one AI scene (replacing a job still waiting for it). */
+export async function queueScene(sceneId: string, promptOverride?: string) {
+  const { scene, project } = await sceneInfo(sceneId);
+  if (scene.choice !== "ai_image" && scene.choice !== "ai_video") return null;
+  if (project.aiProvider !== "comfyui") return null; // Atlas: Tim uses the prompt there
+  await db.aiJob.updateMany({
+    where: { sceneId, step: { in: ACTIVE } },
+    data: { step: "failed", error: "새 요청으로 바뀜" },
+  });
+  return db.aiJob.create({
+    data: {
+      projectId: project.id,
+      sceneId,
+      provider: "comfyui",
+      kind: scene.choice === "ai_video" ? "video" : "image",
+      step: "wake",
+      prompt: withGuard(promptOverride ?? scene.aiPrompt ?? scene.visual),
+      seed: Math.floor(Math.random() * 2 ** 31),
+    },
+  });
+}
+
+/** Every AI scene that has nothing yet (used when stage 8 opens). */
+export async function queueAllAiScenes(projectId: string) {
+  const sc = await db.scenario.findFirst({
+    where: { projectId, status: "approved" },
+    orderBy: { version: "desc" },
+    include: { scenes: { include: { assets: true } } },
+  });
+  let n = 0;
+  for (const s of sc?.scenes ?? []) {
+    const hasVisual = s.assets.some((a) => a.kind === "visual" && ["ok", "review"].includes(a.status));
+    const running = await db.aiJob.count({ where: { sceneId: s.id, step: { in: ACTIVE } } });
+    if (!hasVisual && !running && (s.choice === "ai_image" || s.choice === "ai_video")) {
+      if (await queueScene(s.id)) n++;
+    }
+  }
+  return n;
+}
+
+const mark = (id: string, data: Partial<{ step: string; request: string | null; runs: string; imagePath: string; videoPath: string; error: string | null }>) =>
+  db.aiJob.update({ where: { id }, data });
+
+const pickFile = (files: string[] | undefined, exts: RegExp, prefix?: string) =>
+  (files ?? []).filter((f) => exts.test(f)).find((f) => !prefix || path.basename(f).startsWith(prefix)) ??
+  (files ?? []).filter((f) => exts.test(f)).at(-1);
+
+/** Move one job forward by at most one step. Returns true while it still has work. */
+async function advance(jobId: string): Promise<boolean> {
+  const job = await db.aiJob.findUniqueOrThrow({ where: { id: jobId } });
+  if (!ACTIVE.includes(job.step)) return false;
+  const { scene, project, tag } = await sceneInfo(job.sceneId);
+  const add = (name: string) => (job.runs ? `${job.runs},${name}` : name);
+
+  // Waiting on a request: read its result.
+  if (job.request) {
+    const isJob = job.step === "copy" || job.step === "copy_up";
+    if (isJob) {
+      const r = await readJob(job.request);
+      if (r === null) return checkTimeout(job);
+      if (r === "failed") return fail(job.id, "입력 파일 복사 실패 (Jobs 로그 확인)");
+      return next(job.id, job.step === "copy" ? "i2v" : "upscale");
+    }
+    const res = await readResult(job.request);
+    if (!res) return checkTimeout(job);
+    if (job.step === "wake") {
+      if (!res.ok || res.result?.windows_up === false) return fail(job.id, "RTX 5090 PC를 켜지 못함 (KB-013 9절)");
+      return next(job.id, "ready");
+    }
+    if (job.step === "ready") {
+      if (res.ok && res.result?.windows_port_8188_open) return next(job.id, job.kind === "video" && job.videoPath ? "upscale" : "t2i");
+      // Not up yet: ask again after a short wait; after 2 minutes start ComfyUI once (KB-013 5절 B).
+      const waited = (Date.now() - job.createdAt.getTime()) / 60000;
+      const sentStart = job.runs.includes("-start-");
+      if (waited > START_COMFY_AFTER_MIN && !sentStart) {
+        const name = requestName(`${tag}-start`);
+        await sendJob(name, START_COMFY_SCRIPT);
+        await mark(job.id, { request: null, runs: add(name), error: "ComfyUI를 시작하는 중" });
+        return true;
+      }
+      const sentAt = (Date.now() - job.updatedAt.getTime()) / 1000;
+      if (sentAt < READY_RETRY_SEC) return true;
+      await mark(job.id, { request: null, error: "ComfyUI 준비 기다리는 중" });
+      return true;
+    }
+    const state = res.result?.state;
+    if ((!res.ok || state !== "completed") && job.step === "upscale" && job.videoPath) {
+      // First real test (2026-11-27): ComfyUI died loading SeedVR2 right after LTX.
+      // Restart it and try once more on a clean GPU; after that, use the LTX clip as it is.
+      const tries = job.runs.split(",").filter((n) => n.includes("-upscale-")).length;
+      if (tries < 2) {
+        const name = requestName(`${tag}-start`);
+        await sendJob(name, START_COMFY_SCRIPT);
+        await mark(job.id, { step: "ready", request: null, runs: add(name), error: "업스케일 중 ComfyUI가 멈춤 — 다시 켜고 한 번 더" });
+        return true;
+      }
+      await mark(job.id, { step: "import", request: null, error: "업스케일 두 번 실패 — LTX 원본 영상을 씀" });
+      return true;
+    }
+    if (!res.ok || state !== "completed") return fail(job.id, `ComfyUI ${state ?? "오류"}: ${res.error ?? ""}`.trim());
+    const files = res.result?.files;
+    if (job.step === "t2i") {
+      const img = pickFile(files, /\.(png|jpe?g|webp)$/i);
+      if (!img) return fail(job.id, "그림 파일이 없음");
+      await mark(job.id, { imagePath: img });
+      return next(job.id, job.kind === "video" ? "copy" : "import");
+    }
+    if (job.step === "i2v") {
+      const vid = pickFile(files, /\.(mp4|mov|webm)$/i, `${tag}_i2v`);
+      if (!vid) return fail(job.id, "영상 파일이 없음");
+      await mark(job.id, { videoPath: vid });
+      // First real test (2026-11-27): SeedVR2 7B on a 7 s LTX clip crashed ComfyUI, then ran out of
+      // memory, then froze the RTX 5090 (Tim had to reset it). Upscale is off unless VIDEO_UPSCALE=on;
+      // the site's auto edit scales the clip to 1920×1080 anyway.
+      return next(job.id, process.env.VIDEO_UPSCALE === "on" ? "copy_up" : "import");
+    }
+    if (job.step === "upscale") {
+      const vid = pickFile(files, /\.(mp4|mov|webm)$/i, `${tag}_up`);
+      if (!vid) return fail(job.id, "업스케일 파일이 없음");
+      await mark(job.id, { videoPath: vid });
+      return next(job.id, "import");
+    }
+    return true;
+  }
+
+  // Nothing sent yet for this step: send it.
+  if (job.step === "import") return importResult(job.id, project.code);
+  if (!(await relayAlive())) {
+    await mark(job.id, { error: "중계가 꺼져 있음 — Tim이 Mac Terminal에서 ~/ClaudeRelay/start_relay.command 실행 (KB-013)" });
+    return true; // keep waiting; picked up when the relay is back
+  }
+  const name = requestName(`${tag}-${job.step}`);
+  const prefix = `SayAndKeep/${project.code}/${tag}`;
+  if (job.step === "wake") {
+    await sendRequest(name, { action: "wake", wait: true, timeout: 300 });
+  } else if (job.step === "ready") {
+    await sendRequest(name, { action: "status" });
+  } else if (job.step === "t2i") {
+    await sendRequest(name, {
+      action: "comfy",
+      workflow: WF.t2i,
+      set: {
+        "30:19.inputs.value": `${job.prompt}\nArt style: ${styleInEnglish(project.aiStyle)}`,
+        "30:3.inputs.seed": job.seed,
+        "49.inputs.aspect_ratio": "16:9 (Widescreen)",
+        "30:24.inputs.value": false, // keep our wording (and the face rule) exactly
+        "29.inputs.filename_prefix": `${prefix}_img`,
+      },
+      wait: true,
+      timeout: 900,
+    });
+  } else if (job.step === "copy" || job.step === "copy_up") {
+    const src = job.step === "copy" ? job.imagePath! : job.videoPath!;
+    const inputName = `sayandkeep_${tag}${job.step === "copy" ? "" : "_i2v"}${path.extname(src)}`;
+    await sendJob(name, copyToComfyInputScript(src, inputName));
+  } else if (job.step === "i2v") {
+    await sendRequest(name, {
+      action: "comfy",
+      workflow: WF.i2v,
+      set: {
+        "395.inputs.image": `sayandkeep_${tag}${path.extname(job.imagePath ?? ".png")}`,
+        "398:376.inputs.value": `Use the provided start image as the first frame. Gentle, slow camera movement, calm and natural motion. ${job.prompt}`,
+        "398:362.inputs.value": Math.min(8, Math.max(3, scene.durationSec)),
+        "398:339.inputs.noise_seed": job.seed,
+        "398:338.inputs.noise_seed": job.seed + 1,
+        "75.inputs.filename_prefix": `${prefix}_i2v`,
+      },
+      wait: true,
+      timeout: 1800,
+    });
+  } else if (job.step === "upscale") {
+    await sendRequest(name, {
+      action: "comfy",
+      workflow: WF.upscale,
+      set: {
+        "1.inputs.file": `sayandkeep_${tag}_i2v${path.extname(job.videoPath ?? ".mp4")}`,
+        "75.inputs.filename_prefix": `${prefix}_up`,
+      },
+      wait: true,
+      timeout: 2400,
+    });
+  }
+  await mark(job.id, { request: name, runs: add(name), error: null });
+  return true;
+}
+
+async function next(id: string, step: string) {
+  await mark(id, { step, request: null });
+  return true;
+}
+
+async function fail(id: string, error: string) {
+  await mark(id, { step: "failed", error: error.slice(0, 400) });
+  const job = await db.aiJob.findUniqueOrThrow({ where: { id }, include: { project: true } });
+  // Keep the evidence: failed runs are archived like finished ones.
+  for (const name of job.runs.split(",").filter(Boolean)) await archiveRun(job.project.code, name).catch(() => null);
+  await db.event.create({ data: { projectId: job.projectId, type: "ai_job_failed", detail: { sceneId: job.sceneId, error } } });
+  return false;
+}
+
+async function checkTimeout(job: { id: string; step: string; updatedAt: Date }) {
+  const min = (Date.now() - job.updatedAt.getTime()) / 60000;
+  if (min > (STEP_TIMEOUT_MIN[job.step] ?? 30)) return fail(job.id, `${job.step} 단계가 ${Math.round(min)}분 넘게 끝나지 않음`);
+  return true;
+}
+
+async function importResult(jobId: string, code: string) {
+  const job = await db.aiJob.findUniqueOrThrow({ where: { id: jobId } });
+  const src = job.kind === "video" ? job.videoPath : job.imagePath;
+  if (!src) return fail(job.id, "가져올 파일이 없음");
+  const fromName = src.match(/Relay\/out\/(.+?)_files\//)?.[1];
+  const project = await db.project.findUniqueOrThrow({ where: { id: job.projectId } });
+  const archive = fromName
+    ? path.join(WORK(), "10_Projects", "5_SayAndKeep", "_ai_runs", project.code, `${fromName.match(/-(\d{8})-/)?.[1] ?? "run"}_${fromName}`)
+    : undefined;
+  const data = await readWorkFile(src, archive);
+  const ext = path.extname(src).toLowerCase();
+  const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : /\.jpe?g/.test(ext) ? "image/jpeg" : ext === ".mov" ? "video/quicktime" : "video/mp4";
+  const filePath = await saveFile(job.projectId, mime, data);
+  await addAsset({ sceneId: job.sceneId, kind: "visual", source: "ai", filePath, mime, originalName: path.basename(src), tool: "ComfyUI" });
+  // Relay/out is temporary: move this job's runs into the project's archive (KB-013 6절).
+  for (const name of job.runs.split(",").filter(Boolean)) await archiveRun(code, name).catch(() => null);
+  await mark(job.id, { step: "done", request: null, ...(job.error?.startsWith("업스케일") ? {} : { error: null }) });
+  await db.event.create({ data: { projectId: job.projectId, type: "ai_job_done", detail: { sceneId: job.sceneId, kind: job.kind } } });
+  await maybeReady(job.projectId);
+  return false;
+}
+
+const running = new Set<string>();
+
+/** Advance all jobs of a project until none are left (or 90 minutes). Safe to call twice. */
+export async function runAiJobs(projectId: string) {
+  if (running.has(projectId)) return;
+  running.add(projectId);
+  try {
+    const until = Date.now() + 90 * 60 * 1000;
+    while (Date.now() < until) {
+      const jobs = await db.aiJob.findMany({ where: { projectId, step: { in: ACTIVE } }, orderBy: { createdAt: "asc" } });
+      if (!jobs.length) break;
+      for (const j of jobs) {
+        try {
+          await advance(j.id);
+        } catch (e) {
+          await fail(j.id, e instanceof Error ? e.message : "알 수 없는 오류");
+        }
+      }
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  } finally {
+    running.delete(projectId);
+  }
+}
+
+/** Run in the background after the response (or right away outside a request). */
+export async function scheduleAiJobs(projectId: string) {
+  try {
+    const { after } = await import("next/server");
+    after(() => runAiJobs(projectId));
+  } catch {
+    void runAiJobs(projectId);
+  }
+}
+
+/** "다시 만들어 주세요": fold the customer's words into the prompt (Claude), keeping the face rule. */
+export async function revisePrompt(prompt: string, note: string) {
+  if (!hasClaudeCredentials() || !note.trim()) return prompt;
+  try {
+    const res = await new Anthropic().messages.create({
+      model: claudeModel(),
+      max_tokens: 2000,
+      system:
+        "You rewrite an English prompt for an image model. Apply the customer's request (written in Korean) and keep everything else. Never show recognizable faces of real people; keep people seen from behind, as hands or distant silhouettes. No text or letters in the image. Reply with the new prompt only.",
+      messages: [{ role: "user", content: `<prompt>\n${prompt.replace(`\n\nAvoid: ${AI_GUARD}.`, "")}\n</prompt>\n<customer_request>\n${note}\n</customer_request>` }],
+    });
+    const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
+    return text ? withGuard(text) : prompt;
+  } catch {
+    return prompt;
+  }
+}

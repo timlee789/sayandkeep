@@ -1,6 +1,8 @@
 import { collectProgress, exportRoot } from "@/lib/collect";
 import { CHOICE_LABEL, type Choice } from "@/lib/scenePlan";
-import { exportProjectPackage, rejectAsset, renderVideo, sendVideoToCustomer, setEditMode, setSceneDuration, uploadSceneAssetAdmin } from "@/app/admin/actions";
+import { exportProjectPackage, makeSceneWithComfy, rejectAsset, renderVideo, resumeAiJobs, sendVideoToCustomer, setAiProvider, setEditMode, setSceneDuration, uploadSceneAssetAdmin } from "@/app/admin/actions";
+import { db } from "@/lib/db";
+import { relayAlive } from "@/lib/relay";
 import ExportBox from "./ExportBox";
 import { statusLabel } from "@/lib/status";
 
@@ -19,6 +21,15 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
   const p = await collectProgress(projectId);
   if (!p || p.project.stage < 8) return null;
   const { rows, done, total, project } = p;
+  const [jobs, relayOn] = await Promise.all([
+    db.aiJob.findMany({ where: { projectId }, orderBy: { createdAt: "desc" } }),
+    relayAlive(),
+  ]);
+  const activeJobs = jobs.filter((j) => !["done", "failed"].includes(j.step));
+  const STEP: Record<string, string> = {
+    wake: "PC 켜는 중", t2i: "그림 만드는 중 (Krea 2)", copy: "그림 넘기는 중", i2v: "영상 만드는 중 (LTX 2.5)",
+    copy_up: "영상 넘기는 중", upscale: "업스케일 중 (SeedVR2)", import: "가져오는 중", done: "완료", failed: "실패",
+  };
 
   return (
     <section className="card space-y-4">
@@ -28,6 +39,34 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
           {done} / {total} 장면 준비 {p.allDone ? "· 제작 준비 완료" : ""}
         </span>
       </div>
+      <div className="space-y-2 rounded-xl bg-stone-50 p-3 ring-1 ring-stone-200">
+        <h3 className="font-bold">AI 그림·영상 만들기</h3>
+        <form action={setAiProvider.bind(null, projectId)} className="flex flex-wrap items-center gap-3 text-sm">
+          <label className="flex items-center gap-1">
+            <input type="radio" name="aiProvider" value="comfyui" defaultChecked={project.aiProvider !== "atlas"} /> RTX 5090 ComfyUI (기본, 자동)
+          </label>
+          <label className="flex items-center gap-1">
+            <input type="radio" name="aiProvider" value="atlas" defaultChecked={project.aiProvider === "atlas"} /> Atlas Cloud (선택, 유료 — 프롬프트로 만들어 올리기)
+          </label>
+          <button className="rounded-lg bg-white px-3 py-1 font-semibold ring-1 ring-stone-300">저장</button>
+        </form>
+        {project.aiProvider !== "atlas" && (
+          <>
+            <p className={`text-sm ${relayOn ? "text-teal-800" : "font-semibold text-red-700"}`}>
+              {relayOn
+                ? "Work 중계 켜져 있음 — 사이트가 RTX 5090 ComfyUI로 요청합니다 (그림: Krea 2, 영상: LTX 2.5 → SeedVR2 1920 업스케일)."
+                : "Work 중계가 꺼져 있습니다. Mac의 Terminal에서 ~/ClaudeRelay/start_relay.command 를 실행해 주세요 (KB-013). 켜지면 기다리던 작업이 이어집니다."}
+            </p>
+            <p className="text-sm text-stone-600">
+              진행 중 {activeJobs.length}개 · 결과는 Work 10_Projects/5_SayAndKeep/_ai_runs/{project.code}/ 에 요청·결과와 함께 보관.
+            </p>
+            <form action={resumeAiJobs.bind(null, projectId)}>
+              <button className="rounded-lg bg-white px-3 py-1 text-sm font-semibold ring-1 ring-stone-300">진행 확인 (다시 이어 가기)</button>
+            </form>
+          </>
+        )}
+      </div>
+
       <div className="space-y-3 rounded-xl bg-stone-50 p-3 ring-1 ring-stone-200">
         <h3 className="font-bold">영상 편집</h3>
         <form action={setEditMode.bind(null, projectId)} className="flex flex-wrap items-center gap-3 text-sm">
@@ -123,6 +162,24 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
                   <button className="rounded-lg bg-stone-100 px-3 py-1 font-semibold ring-1 ring-stone-300">올리기</button>
                 </form>
               )}
+              {(s.choice === "ai_image" || s.choice === "ai_video") && project.aiProvider !== "atlas" && (() => {
+                const j = jobs.find((x) => x.sceneId === s.id);
+                return (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                    {j && (
+                      <span className={j.step === "failed" ? "text-red-700" : "text-stone-600"}>
+                        ComfyUI: {STEP[j.step] ?? j.step}
+                        {j.error ? ` — ${j.error}` : ""}
+                      </span>
+                    )}
+                    <form action={makeSceneWithComfy.bind(null, projectId, s.id)}>
+                      <button className="rounded-lg bg-white px-3 py-1 font-semibold ring-1 ring-stone-300">
+                        {j ? "ComfyUI로 다시 만들기" : "ComfyUI로 만들기"}
+                      </button>
+                    </form>
+                  </div>
+                );
+              })()}
               {s.aiPrompt && (s.choice === "ai_image" || s.choice === "ai_video") && (
                 <details className="mt-1 text-xs">
                   <summary className="cursor-pointer text-stone-500">AI 프롬프트</summary>
