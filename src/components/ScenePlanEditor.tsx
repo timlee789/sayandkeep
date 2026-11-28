@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { markPaidAndCollect, redoScenePrep, reopenScenePlan, saveScenePlan } from "@/app/admin/actions";
 import { CHOICE_LABEL, CHOICES, VOICE_LABEL, type Choice } from "@/lib/scenePlan";
+import { statusLabel } from "@/lib/status";
 
 const arr = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
 const when = (d: Date) =>
@@ -25,7 +26,7 @@ export default async function ScenePlanEditor({ projectId }: { projectId: string
       <div className="flex flex-wrap items-baseline gap-3">
         <h2 className="text-lg font-bold">장면 계획 (7단계)</h2>
         <span className="rounded-full bg-stone-100 px-3 py-1 text-sm font-semibold">
-          {waitingTim ? "고객이 정함 — Tim 확인·결제 대기" : project.status === "scene_planning" ? "고객이 고르는 중" : project.status}
+          {waitingTim ? "고객이 정함 — Tim 확인·결제 대기" : project.status === "scene_planning" ? "고객이 고르는 중" : statusLabel(project.status)}
         </span>
       </div>
       <p className="text-sm text-stone-600">

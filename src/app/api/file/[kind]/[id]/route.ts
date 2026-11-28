@@ -12,6 +12,9 @@ export async function GET(request: Request, ctx: RouteContext<"/api/file/[kind]/
   if (kind === "showing") {
     const s = await db.showing.findUnique({ where: { id } });
     if (s) file = { projectId: s.projectId, path: s.filePath, mime: s.mime };
+  } else if (kind === "video") {
+    const pr = await db.project.findUnique({ where: { id } });
+    if (pr?.autoVideoPath) file = { projectId: pr.id, path: pr.autoVideoPath, mime: "video/mp4" };
   } else if (kind === "asset") {
     const a = await db.sceneAsset.findUnique({ where: { id }, include: { scene: { include: { scenario: true } } } });
     if (a) file = { projectId: a.scene.scenario.projectId, path: a.filePath, mime: a.mime, uploader: a.participantId };
@@ -25,13 +28,26 @@ export async function GET(request: Request, ctx: RouteContext<"/api/file/[kind]/
   if (!allowed && token) {
     const found = await resolveToken(token);
     allowed = found?.project.id === file.projectId;
-    // A family link sees only what that family member sent, nothing of the customer's story.
-    if (allowed && found?.participant.role === "helper") allowed = kind === "asset" && file.uploader === found.participant.id;
+    // DEC-008: only the customer's own link (old family links see nothing).
+    if (allowed && found?.participant.role !== "subject") allowed = false;
   }
   if (!allowed) return new NextResponse("Not found", { status: 404 });
 
   const data = await loadFile(file.path);
-  return new NextResponse(new Uint8Array(data), {
-    headers: { "Content-Type": file.mime, "Cache-Control": "private, no-store" },
-  });
+  const headers = { "Content-Type": file.mime, "Cache-Control": "private, no-store", "Accept-Ranges": "bytes" };
+  // iPhone Safari plays video/audio only with byte ranges.
+  const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("range") ?? "");
+  if (range) {
+    const size = data.length;
+    let start = range[1] ? Number(range[1]) : size - Number(range[2]);
+    let end = range[1] && range[2] ? Number(range[2]) : size - 1;
+    start = Math.max(0, start);
+    end = Math.min(size - 1, end);
+    if (start > end) return new NextResponse(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+    return new NextResponse(new Uint8Array(data.subarray(start, end + 1)), {
+      status: 206,
+      headers: { ...headers, "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": String(end - start + 1) },
+    });
+  }
+  return new NextResponse(new Uint8Array(data), { headers: { ...headers, "Content-Length": String(data.length) } });
 }

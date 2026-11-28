@@ -1,35 +1,73 @@
 import ReadAloud from "@/components/ReadAloud";
 import AssetUpload from "@/components/AssetUpload";
 import SceneRecorder from "@/components/SceneRecorder";
-import FamilyLinkBox from "@/components/FamilyLinkBox";
 import { collectProgress, MAX_AI_REDOS } from "@/lib/collect";
 import { Waiting } from "./PlanStages";
 import { FeedbackBox } from "./DraftStage";
-import { db } from "@/lib/db";
-import { approveAsset, helperConsent, makeFamilyLink, redoAsset } from "./actions";
+import { approveAsset, approveVideo, commentVideo, redoAsset } from "./actions";
 
 /** Stage 8 for the customer: the scene checklist — film, read aloud, check AI pictures. */
 export async function CollectStage({ token, projectId }: { token: string; projectId: string }) {
   const p = await collectProgress(projectId);
   if (!p) return <Waiting title="잠시만요" body="장면 계획을 다시 확인하고 있어요." />;
-  const { rows, done, total, allDone, project } = p;
+  const { rows, done, total, allDone } = p;
 
-  if (allDone) {
-    const body = "영상에 필요한 사진, 영상, 목소리가 모두 모였어요. 이제 저희가 영상으로 엮을게요. 다 되면 보여 드릴게요.";
+  const status = p.project.status;
+  if (status === "video_customer_review") {
+    const intro = "영상이 나왔어요. 끝까지 보시고 괜찮으시면 ‘좋아요’를 눌러 주세요.";
+    return (
+      <div className="space-y-5">
+        <div className="card bg-teal-50 ring-teal-100">
+          <p className="text-xl">{intro}</p>
+          <ReadAloud text={intro} />
+        </div>
+        <video src={`/api/file/video/${projectId}?t=${token}`} controls playsInline className="w-full rounded-2xl bg-black" />
+        <section className="card space-y-3">
+          <form action={approveVideo.bind(null, token)}>
+            <button className="btn-primary w-full">좋아요</button>
+          </form>
+          <details>
+            <summary className="cursor-pointer text-lg font-semibold text-teal-800">고칠 곳이 있어요</summary>
+            <form action={commentVideo.bind(null, token)} className="mt-2 space-y-2">
+              <textarea name="text" rows={3} required aria-label="고칠 곳" placeholder="몇 번째 장면에서 무엇을 바꾸면 좋을지 적어 주세요" className="w-full rounded-2xl border border-stone-300 p-4 text-xl focus:border-teal-700 focus:outline-none" />
+              <button className="btn-secondary w-full">보내기</button>
+            </form>
+          </details>
+        </section>
+      </div>
+    );
+  }
+  if (status === "video_approved") {
+    const body = "영상이 완성됐어요. 함께해 주셔서 고맙습니다.";
     return (
       <div className="space-y-5">
         <div className="card text-center">
-          <h1 className="text-2xl font-bold">다 모였어요. 고맙습니다</h1>
+          <h1 className="text-2xl font-bold">완성됐어요</h1>
           <p className="mt-3 text-xl text-stone-700">{body}</p>
           <ReadAloud text={body} />
         </div>
+        <video src={`/api/file/video/${projectId}?t=${token}`} controls playsInline className="w-full rounded-2xl bg-black" />
         <FeedbackBox token={token} projectId={projectId} />
+      </div>
+    );
+  }
+  if (allDone || status.startsWith("video_")) {
+    const body =
+      status === "video_comment"
+        ? "말씀해 주신 곳을 담당자가 보고 고치고 있어요. 다 되면 다시 보여 드릴게요."
+        : "영상에 필요한 사진, 영상, 목소리가 모두 모였어요. 이제 영상으로 엮고 있어요. 다 되면 보여 드릴게요.";
+    return (
+      <div className="space-y-5">
+        <div className="card text-center">
+          <h1 className="text-2xl font-bold">{status === "video_comment" ? "고치고 있어요" : "다 모였어요. 고맙습니다"}</h1>
+          <p className="mt-3 text-xl text-stone-700">{body}</p>
+          <ReadAloud text={body} />
+        </div>
       </div>
     );
   }
 
   const intro = `영상에 쓸 것을 장면마다 모아요. ${total}장면 중 ${done}장면이 준비됐어요. 할 수 있는 것부터 하시면 돼요.`;
-  const shootScenes = rows.filter((r) => r.scene.choice === "shoot_self" && r.visual !== "done");
 
   return (
     <div className="space-y-5">
@@ -132,67 +170,6 @@ export async function CollectStage({ token, projectId }: { token: string; projec
         })}
       </ol>
 
-      {shootScenes.length > 0 && project.status === "collecting_assets" && (
-        <section className="card space-y-3">
-          <h2 className="text-xl font-bold">가족에게 찍기를 부탁하기</h2>
-          <p className="text-lg text-stone-600">찍을 장면 {shootScenes.length}개를 가족이 대신 찍어 올릴 수 있어요.</p>
-          <FamilyLinkBox action={makeFamilyLink.bind(null, token)} />
-        </section>
-      )}
-    </div>
-  );
-}
-
-/** Family link: only the scenes the customer films, and only what this person sent. */
-export async function HelperStage({ token, projectId, helperId, helperName, consented }: {
-  token: string;
-  projectId: string;
-  helperId: string;
-  helperName: string;
-  consented: boolean;
-}) {
-  const p = await collectProgress(projectId);
-  const subject = await db.participant.findFirst({ where: { projectId, role: "subject" } });
-  const who = subject?.name ?? "가족";
-  if (!p || (p.project.status !== "collecting_assets" && p.project.status !== "assets_ready")) {
-    return <Waiting title="지금은 올릴 것이 없어요" body="부탁받은 장면이 아직 열리지 않았거나 이미 끝났어요." />;
-  }
-  if (!consented) {
-    return (
-      <div className="card space-y-4">
-        <h1 className="text-2xl font-bold">{helperName}님, 반갑습니다</h1>
-        <p className="text-xl">
-          {who}님이 영상에 쓸 장면 몇 개를 찍어 달라고 부탁하셨어요. 올려 주신 사진과 영상은 {who}님의 영상을 만드는 데에만 써요.
-        </p>
-        <form action={helperConsent.bind(null, token)}>
-          <button className="btn-primary w-full">네, 찍어 올릴게요</button>
-        </form>
-      </div>
-    );
-  }
-  const scenes = p.rows.filter((r) => r.scene.choice === "shoot_self");
-  return (
-    <div className="space-y-5">
-      <div className="card bg-teal-50 ring-teal-100">
-        <p className="text-xl">
-          {who}님의 영상에 쓸 장면이에요. 안내대로 휴대폰을 가로로 들고 찍어서 올려 주세요.
-        </p>
-      </div>
-      {scenes.map((r) => {
-        const mine = r.scene.assets.find((a) => a.kind === "visual" && a.participantId === helperId && a.status !== "rejected");
-        return (
-          <section key={r.scene.id} className="card space-y-3">
-            <p className="text-lg font-bold text-teal-800">{mine ? "✓ 보내 주셨어요" : "찍어 주세요"}</p>
-            <p className="text-xl">{r.scene.visual}</p>
-            {r.scene.shotGuide && <p className="whitespace-pre-wrap rounded-2xl bg-stone-100 p-3 text-lg">{r.scene.shotGuide}</p>}
-            {r.visual === "done" && !mine ? (
-              <p className="text-lg text-teal-700">✓ 이 장면은 이미 준비됐어요</p>
-            ) : (
-              <AssetUpload token={token} sceneId={r.scene.id} kind="visual" accept="image/*,video/*" label={mine ? "다른 것으로 다시 올리기" : "📷 찍은 것 올리기"} primary={!mine} />
-            )}
-          </section>
-        );
-      })}
     </div>
   );
 }

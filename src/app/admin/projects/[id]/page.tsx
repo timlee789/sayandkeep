@@ -9,6 +9,7 @@ import DraftEditor from "@/components/DraftEditor";
 import ScenarioEditor from "@/components/ScenarioEditor";
 import ScenePlanEditor from "@/components/ScenePlanEditor";
 import AssetBoard from "@/components/AssetBoard";
+import { statusLabel } from "@/lib/status";
 import { OpenAsCustomerButton, ReissueLinkButton } from "@/components/AdminForms";
 import { SCOPE_KEYS, SCOPE_LABEL } from "@/lib/scope";
 import { openAsCustomer, reissueLink, retryTranscript, savePilot, saveProjectGuide, saveTranscript, setGates } from "../../actions";
@@ -58,7 +59,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
           <span className="font-mono">{project.code}</span> · {subject?.name}
         </h1>
         <p className="text-stone-500">
-          {project.stage}단계 · {project.status} · 만든 날 {when(project.createdAt)}
+          {project.stage}단계 · {statusLabel(project.status)} · 만든 날 {when(project.createdAt)}
         </p>
         {subject && (
           <div className="mt-3 space-y-2">
@@ -74,8 +75,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
         )}
       </header>
 
-      <PlanEditor projectId={project.id} />
-
+      {/* The newest stage first: what Tim has to do now is at the top. */}
       <AssetBoard projectId={project.id} />
 
       <ScenePlanEditor projectId={project.id} />
@@ -85,6 +85,8 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
       <DraftEditor projectId={project.id} stage={project.stage} status={project.status} />
 
       <FollowUpPanel projectId={project.id} stage={project.stage} />
+
+      <PlanEditor projectId={project.id} />
 
       <section className="card">
         <h2 className="mb-2 text-lg font-bold">범위 (AI가 잡아 주는 다섯 가지)</h2>

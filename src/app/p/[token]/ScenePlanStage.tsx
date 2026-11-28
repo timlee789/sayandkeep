@@ -101,8 +101,11 @@ export async function ScenePlanStage({
               >
                 {project.narrationVoice === v ? "✓ " : ""}
                 {label}
+                {v === "typecast" && (
+                  <span className="ml-1 text-base font-normal">(기본)</span>
+                )}
                 {v === "self" && (
-                  <span className="ml-1 text-base font-normal">(추천)</span>
+                  <span className="ml-1 text-base font-normal">(원하시면)</span>
                 )}
               </button>
             </form>

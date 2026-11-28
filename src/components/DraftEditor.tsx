@@ -44,7 +44,7 @@ export default async function DraftEditor({ projectId, stage, status }: { projec
   return (
     <section className="card space-y-4">
       <div className="flex flex-wrap items-baseline gap-3">
-        <h2 className="text-lg font-bold">초안 (5·6단계){draft ? ` v${draft.version}` : ""}</h2>
+        <h2 className="text-lg font-bold">이야기 글 (5단계){draft ? ` v${draft.version}` : ""}</h2>
         {draft && (
           <span className="rounded-full bg-stone-100 px-3 py-1 text-sm font-semibold">{STATUS[draft.status] ?? draft.status}</span>
         )}

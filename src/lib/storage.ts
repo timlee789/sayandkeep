@@ -37,6 +37,13 @@ export async function saveFile(projectId: string, mime: string, data: Buffer): P
   return rel;
 }
 
+/** Absolute path of a stored file (for ffmpeg). Same safety check as loadFile. */
+export function absolutePath(rel: string): string {
+  const abs = path.resolve(root(), rel);
+  if (!abs.startsWith(root() + path.sep)) throw new Error("bad path");
+  return abs;
+}
+
 export async function loadFile(rel: string): Promise<Buffer> {
   const abs = path.resolve(root(), rel);
   if (!abs.startsWith(root() + path.sep)) throw new Error("bad path");

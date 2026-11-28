@@ -29,7 +29,13 @@ export const STATUS: Record<string, { label: string; next: "customer" | "tim" | 
   scene_planning: { label: "고객이 장면마다 방법 고르는 중", next: "customer" },
   scene_plan_tim: { label: "장면 계획 Tim 확인·결제 대기", next: "tim" },
   collecting_assets: { label: "자료 모으는 중", next: "customer" },
-  assets_ready: { label: "제작 준비 완료 (꾸러미 내보내기)", next: "tim" },
+  assets_ready: { label: "제작 준비 완료", next: "tim" },
+  video_rendering: { label: "AI가 영상 편집 중", next: "wait" },
+  video_failed: { label: "영상 편집 실패 (Tim 확인)", next: "tim" },
+  video_tim_review: { label: "영상 Tim 확인 대기", next: "tim" },
+  video_customer_review: { label: "고객이 영상 보는 중", next: "customer" },
+  video_comment: { label: "영상에 고객 의견 (Tim 확인)", next: "tim" },
+  video_approved: { label: "영상 승인 완료", next: "wait" },
 };
 
 export const statusLabel = (s: string) => STATUS[s]?.label ?? s;

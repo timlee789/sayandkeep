@@ -77,8 +77,21 @@ export async function maybeReady(projectId: string) {
   if (p.allDone && p.project.status === "collecting_assets") {
     await db.project.update({ where: { id: projectId }, data: { status: "assets_ready" } });
     await db.event.create({ data: { projectId, type: "assets_ready" } });
+    // DEC-008: the site edits the video by default; "resolve" projects wait for Tim's export.
+    if (p.project.editMode === "auto") await scheduleRender(projectId);
   } else if (!p.allDone && p.project.status === "assets_ready") {
     await db.project.update({ where: { id: projectId }, data: { status: "collecting_assets" } });
+  }
+}
+
+/** Render in the background after the response (or right away outside a request, e.g. scripts). */
+export async function scheduleRender(projectId: string) {
+  const { renderAutoVideo } = await import("./autoEdit");
+  try {
+    const { after } = await import("next/server");
+    after(() => renderAutoVideo(projectId));
+  } catch {
+    await renderAutoVideo(projectId);
   }
 }
 
@@ -301,6 +314,9 @@ export async function exportPackage(projectId: string, wantedName: string) {
       path.join(plan01, "story_text_v1.md"),
       `# ${draft.title}\n\n(확정된 이야기 글 v${draft.version})\n\n` + draft.paragraphs.map((x) => `${x.heading ? `## ${x.heading}\n\n` : ""}${x.text}\n`).join("\n"),
     );
+  }
+  if (project.autoVideoPath) {
+    await copyInto("06_Render", `${base}_auto_v1.mp4`, project.autoVideoPath, 0, "auto edited video", "site");
   }
   await put(path.join(dir, "01_Plan", "manifest_v1.json"), JSON.stringify({ project: project.code, title, exportedAt: new Date().toISOString(), files: manifest }, null, 2));
   await put(

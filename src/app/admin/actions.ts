@@ -15,6 +15,7 @@ import { currentDraft, generateDraft, recheckDraft } from "@/lib/draft";
 import { currentScenario, generateScenario, METHODS, recheckScenario } from "@/lib/scenario";
 import { CHOICES, prepareScenePlan, withGuard } from "@/lib/scenePlan";
 import { addAsset, exportPackage, maybeReady } from "@/lib/collect";
+import { renderAutoVideo } from "@/lib/autoEdit";
 import { allowedMime, saveFile } from "@/lib/storage";
 
 async function requireAdmin() {
@@ -595,4 +596,45 @@ export async function exportProjectPackage(projectId: string, _prev: string | nu
   } catch (error) {
     return `내보내지 못함: ${error instanceof Error ? error.message : "알 수 없는 오류"}`;
   }
+}
+
+// --- Video: AI auto edit (default) or DaVinci Resolve (option), DEC-008 ----------------
+
+export async function setEditMode(projectId: string, formData: FormData) {
+  await requireAdmin();
+  const mode = formData.get("editMode") === "resolve" ? "resolve" : "auto";
+  await db.project.update({ where: { id: projectId }, data: { editMode: mode } });
+  await db.event.create({ data: { projectId, type: "edit_mode_set", detail: { mode } } });
+  refresh();
+}
+
+/** Make (or remake) the automatically edited video from what is collected now. */
+export async function renderVideo(projectId: string) {
+  await requireAdmin();
+  const p = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  if (p.stage < 8 || p.status === "video_rendering") return;
+  await db.project.update({ where: { id: projectId }, data: { status: "video_rendering" } });
+  await db.event.create({ data: { projectId, type: "video_render_by_tim" } });
+  after(() => renderAutoVideo(projectId));
+  refresh();
+}
+
+export async function sendVideoToCustomer(projectId: string) {
+  await requireAdmin();
+  const p = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  if (!p.autoVideoPath || !["video_tim_review", "video_comment"].includes(p.status)) return;
+  await db.project.update({ where: { id: projectId }, data: { status: "video_customer_review" } });
+  await db.event.create({ data: { projectId, type: "video_sent" } });
+  refresh();
+}
+
+/** Stage 8 / video comments: Tim lengthens or shortens a scene, then re-edits the video. */
+export async function setSceneDuration(projectId: string, sceneId: string, formData: FormData) {
+  await requireAdmin();
+  const scene = await db.scene.findFirst({ where: { id: sceneId, scenario: { projectId, status: "approved" } } });
+  const sec = Math.round(Number(formData.get("durationSec")));
+  if (!scene || !Number.isFinite(sec) || sec < 2 || sec > 120) return;
+  await db.scene.update({ where: { id: scene.id }, data: { durationSec: sec } });
+  await db.event.create({ data: { projectId, type: "scene_length_by_tim", detail: { sceneId, sec } } });
+  refresh();
 }

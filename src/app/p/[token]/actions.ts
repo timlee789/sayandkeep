@@ -8,7 +8,6 @@ import { currentDraft, reviseDraft } from "@/lib/draft";
 import { currentScenario, generateScenario, reviseScenario, wantsVideo } from "@/lib/scenario";
 import { CHOICES, planIssues, prepareScenePlan, VOICE_LABEL, type Choice } from "@/lib/scenePlan";
 import { MAX_AI_REDOS, maybeReady } from "@/lib/collect";
-import { hashToken, newToken } from "@/lib/tokens";
 import { currentPlan, generatePlan, validPlanItem } from "@/lib/plan";
 import { db } from "@/lib/db";
 import { resolveToken } from "@/lib/access";
@@ -20,8 +19,8 @@ const CONSENT_VERSION = "2026-11-27";
 async function ctx(token: string, opts: { helper?: boolean } = {}) {
   const found = await resolveToken(token);
   if (!found) throw new Error("이 링크는 더 이상 쓸 수 없습니다.");
-  // A family link (stage 8) can only upload the scenes asked of it.
-  if (found.participant.role === "helper" && !opts.helper) throw new Error("이 링크로는 할 수 없는 일입니다.");
+  // DEC-008: no family links. Any old one can do nothing.
+  if (found.participant.role !== "subject" && !opts.helper) throw new Error("이 링크로는 할 수 없는 일입니다.");
   return found;
 }
 
@@ -530,31 +529,25 @@ export async function redoAsset(token: string, assetId: string, formData: FormDa
   refresh();
 }
 
-/** "가족에게 찍기를 부탁하기": a link that can only upload the scenes the customer shoots. */
-export async function makeFamilyLink(token: string, _prev: { link?: string; error?: string } | null, formData: FormData) {
+
+// --- After stage 8: the automatically edited video (DEC-008) -----------------------
+
+export async function approveVideo(token: string) {
   const { project } = await ctx(token);
   const p = await db.project.findUniqueOrThrow({ where: { id: project.id } });
-  if (p.status !== "collecting_assets") return { error: "지금은 만들 수 없어요." };
-  const name = String(formData.get("name") ?? "").trim().slice(0, 40) || "가족";
-  const raw = newToken();
-  await db.participant.create({
-    data: {
-      projectId: project.id,
-      role: "helper",
-      name,
-      links: { create: { tokenHash: hashToken(raw), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) } },
-    },
-  });
-  await logEvent(project.id, "family_link_made");
-  return { link: `/p/${raw}` };
+  if (p.status !== "video_customer_review") return;
+  await db.project.update({ where: { id: project.id }, data: { status: "video_approved" } });
+  await logEvent(project.id, "video_approved");
+  refresh();
 }
 
-/** Family member agrees before sending anything. */
-export async function helperConsent(token: string) {
-  const { participant, project } = await ctx(token, { helper: true });
-  await db.consent.create({
-    data: { participantId: participant.id, kind: "helper_upload", value: true, docVersion: "2026-11-27" },
-  });
-  await logEvent(project.id, "helper_consent");
+export async function commentVideo(token: string, formData: FormData) {
+  const { project } = await ctx(token);
+  const p = await db.project.findUniqueOrThrow({ where: { id: project.id } });
+  if (p.status !== "video_customer_review") return;
+  const text = String(formData.get("text") ?? "").trim().slice(0, 2000);
+  if (!text) return;
+  await db.project.update({ where: { id: project.id }, data: { status: "video_comment", videoComment: text } });
+  await logEvent(project.id, "video_comment");
   refresh();
 }

@@ -8,8 +8,8 @@ export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 export async function receiveUpload(token: string, request: Request, field: string, opts: { helper?: boolean } = {}) {
   const found = await resolveToken(token);
   if (!found) return { error: NextResponse.json({ error: "링크를 쓸 수 없습니다." }, { status: 404 }) };
-  // Family links (stage 8) may only use the scene upload, checked before anything is stored.
-  if (found.participant.role === "helper" && !opts.helper) {
+  // DEC-008: only the customer's own link may upload (checked before anything is stored).
+  if (found.participant.role !== "subject" && !opts.helper) {
     return { error: NextResponse.json({ error: "이 링크로는 올릴 수 없습니다." }, { status: 403 }) };
   }
   const form = await request.formData();

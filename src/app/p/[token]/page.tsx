@@ -10,7 +10,7 @@ import { FollowUps } from "./FollowUps";
 import { DraftStage } from "./DraftStage";
 import { ScenarioStage } from "./ScenarioStage";
 import { ScenePlanStage } from "./ScenePlanStage";
-import { CollectStage, HelperStage } from "./CollectStage";
+import { CollectStage } from "./CollectStage";
 import {
   answerScope,
   askCard,
@@ -64,16 +64,13 @@ async function Story({
   }
   const { participant, project } = found;
 
-  // Family link (stage 8): only the scenes to film, nothing of the story.
-  if (participant.role === "helper") {
-    const ok = await db.consent.count({ where: { participantId: participant.id, kind: "helper_upload", value: true } });
+  // DEC-008: everything happens in the customer's own link. Old family links are closed.
+  if (participant.role !== "subject") {
     return (
-      <>
-        <header className="mb-5">
-          <span className="text-lg font-bold text-teal-800">SayAndKeep</span>
-        </header>
-        <HelperStage token={token} projectId={project.id} helperId={participant.id} helperName={participant.name} consented={ok > 0} />
-      </>
+      <div className="card mt-10 text-center">
+        <h1 className="text-2xl font-bold">이 링크는 쓸 수 없어요</h1>
+        <p className="mt-3 text-xl text-stone-700">이야기는 본인의 링크에서만 진행해요.</p>
+      </div>
     );
   }
 

@@ -12,7 +12,7 @@ const PRICE = {
 };
 
 /** Things only Tim does. Gate sends are counted apart from fixes. */
-const TIM_GATE = new Set(["plan_sent", "draft_sent", "scenario_sent", "paid_marked"]);
+const TIM_GATE = new Set(["plan_sent", "draft_sent", "scenario_sent", "paid_marked", "video_sent"]);
 const TIM_FIX = new Set([
   "plan_edited",
   "plan_regenerated_by_tim",
@@ -30,6 +30,8 @@ const TIM_FIX = new Set([
   "scene_prep_redone_by_tim",
   "scene_plan_reopened_by_tim",
   "asset_rejected_by_tim",
+  "video_render_by_tim",
+  "scene_length_by_tim",
 ]);
 
 const STAGE_NAME = ["", "1 말하기", "2 기획서", "3 더 들려주기", "4 확인", "5 이야기 글", "6 시나리오", "7 장면 상의", "8 자료 모으기"];

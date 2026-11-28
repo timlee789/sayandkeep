@@ -16,15 +16,17 @@ export const CHOICES = ["customer_media", "shoot_self", "shoot_tim", "ai_image",
 export type Choice = (typeof CHOICES)[number];
 export const CHOICE_LABEL: Record<Choice, string> = {
   customer_media: "보여 주신 사진·영상 쓰기",
-  shoot_self: "제가(가족이) 찍을게요",
+  shoot_self: "제가 찍을게요",
   shoot_tim: "담당자가 찍기",
   ai_image: "AI로 그려 주세요",
   ai_video: "AI로 짧은 영상을 만들어 주세요",
   title_card: "글자로 보여 주세요",
 };
+/** DEC-008: Typecast is the default; the customer's own voice is an option. */
+export const DEFAULT_VOICE = "typecast";
 export const VOICE_LABEL: Record<string, string> = {
-  self: "제 목소리로 읽을게요",
   typecast: "AI 목소리로 읽어 주세요",
+  self: "제 목소리로 직접 읽을게요",
   mix: "제가 전에 한 말을 쓰고, 나머지는 AI 목소리로",
 };
 
@@ -55,7 +57,7 @@ const PrepSchema = z.object({
 
 const SYSTEM = `당신은 SayAndKeep의 촬영·그림 준비 담당입니다. 영상 시나리오의 장면마다 두 가지를 준비합니다. 고객(주로 어르신)이 장면마다 "직접 찍을지, AI로 그릴지"를 고르면 바로 쓸 수 있게 둘 다 씁니다. 글자 화면 장면은 둘 다 null.
 
-1. shotGuide — 고객이나 가족이 휴대폰으로 찍을 때 볼 안내. 존댓말, 쉬운 말, 3줄 이내:
+1. shotGuide — 고객이 휴대폰으로 직접 찍을 때 볼 안내. 존댓말, 쉬운 말, 3줄 이내:
    무엇을 찍는지 / 어디서 어떻게(휴대폰을 가로로, 흔들리지 않게, 10초쯤) / 피할 것.
    지금은 찍을 수 없는 과거 장면이면 지금 남아 있는 것(그 장소, 물건, 손)으로 대신 찍는 방법을 적습니다. 정말 방법이 없으면 null.
 2. aiPrompt — 그림을 만드는 AI에게 줄 영어 프롬프트 한 단락. 장면의 시대, 장소, 빛, 물건, 분위기를 구체적으로. 그림체는 style에 주어진 것을 따릅니다.
@@ -73,6 +75,10 @@ export async function prepareScenePlan(projectId: string) {
   });
   if (!sc) return;
   const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+
+  if (!project.narrationVoice) {
+    await db.project.update({ where: { id: projectId }, data: { narrationVoice: DEFAULT_VOICE } });
+  }
 
   // 1. Code: proposed choice per scene.
   for (const s of sc.scenes) {

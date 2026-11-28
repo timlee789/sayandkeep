@@ -22,6 +22,9 @@ model Project {
   aiStyle        String    @default("부드러운 그림체, 따뜻하고 차분한 색") // one look for every AI scene
   paidAt         DateTime? // DEC-007: paid after the scenario, before shooting and AI (marked by Tim for now)
   exportedTo     String? // where the production package was written (stage 8 done)
+  editMode       String    @default("auto") // DEC-008: auto (the site edits the video, default) | resolve (Tim edits in DaVinci Resolve)
+  autoVideoPath  String? // the automatically edited video (stage 8 → video)
+  videoComment   String? // the customer's words about the video, for Tim
   revisionsLeft  Int       @default(2)
   costCapUsd     Float     @default(15)
   pilot          Boolean   @default(false) // counted on the pilot numbers page (week 6)

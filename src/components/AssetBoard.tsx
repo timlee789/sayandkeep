@@ -1,7 +1,8 @@
 import { collectProgress, exportRoot } from "@/lib/collect";
 import { CHOICE_LABEL, type Choice } from "@/lib/scenePlan";
-import { exportProjectPackage, rejectAsset, uploadSceneAssetAdmin } from "@/app/admin/actions";
+import { exportProjectPackage, rejectAsset, renderVideo, sendVideoToCustomer, setEditMode, setSceneDuration, uploadSceneAssetAdmin } from "@/app/admin/actions";
 import ExportBox from "./ExportBox";
+import { statusLabel } from "@/lib/status";
 
 const PART: Record<string, string> = {
   done: "✓ 준비됨",
@@ -11,7 +12,7 @@ const PART: Record<string, string> = {
   waiting_tim: "Tim 차례",
   none: "—",
 };
-const SRC: Record<string, string> = { customer: "고객", helper: "가족", tim: "Tim", ai: "AI" };
+const SRC: Record<string, string> = { customer: "고객", helper: "가족(옛 링크)", tim: "Tim", ai: "AI" };
 
 /** Admin: stage 8 checklist — upload AI pictures/narration, turn down a file, export the package. */
 export default async function AssetBoard({ projectId }: { projectId: string }) {
@@ -27,6 +28,45 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
           {done} / {total} 장면 준비 {p.allDone ? "· 제작 준비 완료" : ""}
         </span>
       </div>
+      <div className="space-y-3 rounded-xl bg-stone-50 p-3 ring-1 ring-stone-200">
+        <h3 className="font-bold">영상 편집</h3>
+        <form action={setEditMode.bind(null, projectId)} className="flex flex-wrap items-center gap-3 text-sm">
+          <label className="flex items-center gap-1">
+            <input type="radio" name="editMode" value="auto" defaultChecked={project.editMode !== "resolve"} /> AI 자동 편집 (기본)
+          </label>
+          <label className="flex items-center gap-1">
+            <input type="radio" name="editMode" value="resolve" defaultChecked={project.editMode === "resolve"} /> DaVinci Resolve로 Tim이 편집 (선택)
+          </label>
+          <button className="rounded-lg bg-white px-3 py-1 font-semibold ring-1 ring-stone-300">저장</button>
+        </form>
+        {project.editMode === "resolve" ? (
+          <p className="text-sm text-stone-600">다 모이면 아래 “제작 꾸러미 내보내기”로 Work 폴더에 내보내 Resolve에서 편집합니다.</p>
+        ) : (
+          <>
+            <p className="text-sm text-stone-600">
+              다 모이면 사이트가 장면 그림·목소리·자막으로 영상을 자동으로 엮습니다 (1920×1080, 사진은 천천히 확대, 장면마다 페이드). 상태:{" "}
+              <b>{statusLabel(project.status)}</b>
+            </p>
+            {project.autoVideoPath && (
+              <video src={`/api/file/video/${projectId}`} controls className="w-full max-w-2xl rounded-lg bg-black" />
+            )}
+            {project.videoComment && <p className="text-sm text-amber-900">고객 의견: “{project.videoComment}”</p>}
+            <div className="flex flex-wrap gap-2">
+              <form action={renderVideo.bind(null, projectId)}>
+                <button disabled={project.status === "video_rendering"} className="rounded-lg bg-white px-3 py-1.5 text-sm font-semibold ring-1 ring-stone-300 disabled:opacity-40">
+                  {project.autoVideoPath ? "지금 자료로 다시 편집" : "지금 자료로 편집하기"}
+                </button>
+              </form>
+              {project.autoVideoPath && ["video_tim_review", "video_comment"].includes(project.status) && (
+                <form action={sendVideoToCustomer.bind(null, projectId)}>
+                  <button className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm font-bold text-white">고객에게 보여 주기</button>
+                </form>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
       <ol className="space-y-3">
         {rows.map((r, i) => {
           const s = r.scene;
@@ -37,6 +77,12 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
                 장면 {i + 1} · {CHOICE_LABEL[s.choice as Choice] ?? s.choice} · 그림: {PART[r.visual]} · 목소리: {PART[r.narration]}
               </p>
               <p className="text-sm text-stone-600">{s.visual}</p>
+              <form action={setSceneDuration.bind(null, projectId, s.id)} className="mt-1 flex items-center gap-2 text-xs">
+                길이
+                <input name="durationSec" type="number" min={2} max={120} defaultValue={s.durationSec} className="w-16 rounded border p-1" />초
+                <button className="rounded bg-white px-2 py-0.5 ring-1 ring-stone-300">바꾸기</button>
+                <span className="text-stone-500">(목소리가 더 길면 목소리에 맞춤)</span>
+              </form>
               {r.visual === "redo" && r.latestVisual?.note && <p className="text-sm text-amber-900">고객: “{r.latestVisual.note}”</p>}
               {r.redos > 2 && <p className="text-sm font-semibold text-red-700">다시 만들기 {r.redos}번 — Tim이 고객과 직접 정해 주세요</p>}
               <ul className="mt-2 grid gap-2 sm:grid-cols-3">
