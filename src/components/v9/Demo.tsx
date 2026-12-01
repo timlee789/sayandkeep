@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { STEPS } from "./steps";
+import { BackHistory } from "./Client";
 
 const TOPIC = "자식들에게 꼭 하고 싶은 말";
 const OWN = [
@@ -26,8 +28,12 @@ const POLISHED = [
 
 type Screen = { step: number; body: React.ReactNode; foot?: React.ReactNode };
 
+/** Starting screen for each of the 4 steps (the map's [견본] opens /demo?step=n). */
+const STEP_START = [0, 2, 6, 8];
+
 export function Demo() {
-  const [i, setI] = useState(0);
+  const want = Number(useSearchParams().get("step"));
+  const [i, setI] = useState(() => (Number.isInteger(want) && want > 0 && want < 4 ? STEP_START[want] : 0));
   const [fixed, setFixed] = useState(false);
   const [hist, setHist] = useState<number[]>([]);
   const go = (n: number) => { setHist((h) => [...h, i]); setI(n); window.scrollTo(0, 0); };
@@ -248,6 +254,8 @@ export function Demo() {
           <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
             {hist.length ? (
               <button type="button" className="k-back" onClick={back}>‹ 이전</button>
+            ) : want > 0 ? (
+              <BackHistory />
             ) : (
               <Link className="k-back" href="/">‹ 이전</Link>
             )}

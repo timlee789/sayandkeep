@@ -50,7 +50,7 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
   };
   const back: Back = status === "telling" ? (project.topic ? backTopic.bind(null, token) : exit) : (BACK[status] ?? exit);
   const frame = (children: React.ReactNode, foot?: React.ReactNode) => (
-    <Shell who={who} step={step} foot={foot} back={back}>
+    <Shell who={who} step={step} foot={foot} back={back} map={{ token, status, hasTopic: Boolean(project.topic), account: Boolean(project.accountId) }}>
       {children}
     </Shell>
   );
