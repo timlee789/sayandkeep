@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { helpPhone } from "@/lib/customer";
 import Link from "next/link";
 import { BackHistory, HelpButton } from "./Client";
+import { StepMap } from "./StepMap";
+import { isWaiting, partOf } from "./steps";
 
 export { STEPS } from "./steps";
 import { STEPS } from "./steps";
@@ -10,17 +12,22 @@ import { STEPS } from "./steps";
 /** Where "‹ 이전" goes: a page, a server action that steps the story back, or the browser's last page. */
 export type Back = string | (() => Promise<void>) | "history";
 
+/** A story screen: where the story is, for the map at the top. */
+export type MapInfo = { token: string; status: string; hasTopic: boolean; account: boolean };
+
 export function Shell({
   who,
   step = -1,
   back,
   banner,
   foot,
+  map,
   children,
 }: {
   who: string;
   back?: Back;
   step?: number;
+  map?: MapInfo;
   banner?: ReactNode;
   foot?: ReactNode;
   children: ReactNode;
@@ -43,7 +50,9 @@ export function Shell({
           </span>
           <HelpButton phone={helpPhone()} later={step >= 0} />
         </div>
-        {step >= 0 && (
+        {map ? (
+          <StepMap token={map.token} at={partOf(map.status, map.hasTopic)} waiting={isWaiting(map.status)} account={map.account} />
+        ) : step >= 0 && (
           <div className="k-steps" aria-label={`지금 ${STEPS[step]}`}>
             {STEPS.map((t, i) => (
               <div key={t} className={i < step ? "done" : i === step ? "now" : ""}>

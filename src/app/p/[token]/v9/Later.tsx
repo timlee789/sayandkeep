@@ -62,7 +62,7 @@ const VOICES: [string, string, string][] = [
 export async function ScenesStage({ token, found, who, sp, exit }: { token: string; found: Found; who: string; sp: SP; exit: string }) {
   const { project } = found;
   const frame = (children: React.ReactNode, foot?: React.ReactNode, back: Back = exit) => (
-    <Shell who={who} step={2} foot={foot} back={back}>
+    <Shell who={who} step={2} foot={foot} back={back} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId) }}>
       {children}
     </Shell>
   );
@@ -328,7 +328,7 @@ export async function ScenesStage({ token, found, who, sp, exit }: { token: stri
 export async function VideoStage({ token, found, who, exit }: { token: string; found: Found; who: string; exit: string }) {
   const { project } = found;
   const frame = (children: React.ReactNode, foot?: React.ReactNode) => (
-    <Shell who={who} step={3} foot={foot} back={exit}>
+    <Shell who={who} step={3} foot={foot} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId) }}>
       {children}
     </Shell>
   );
