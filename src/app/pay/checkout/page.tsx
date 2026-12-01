@@ -26,7 +26,7 @@ async function CheckoutInner({ searchParams }: PageProps<"/pay/checkout">) {
       </p>
       <div className="k-price">
         <div className="amt">
-          <span>SayAndKeep · 이야기 한 편</span>
+          <span>SayAndKeep · 이야기 {pay.stories > 1 ? `${pay.stories}편 묶음` : "한 편"}</span>
           <span>{dollars(pay.amountCents)}</span>
         </div>
         <p className="k-mute" style={{ margin: "6px 0 0" }}>{method === "wallet" ? "Apple Pay · Google Pay" : "카드"}</p>

@@ -14,7 +14,8 @@
     "clone": "tsx scripts/clone-project.ts",
     "show": "tsx scripts/show-project.ts",
     "draft": "tsx scripts/write-draft.ts",
-    "scenario": "tsx scripts/write-scenario.ts"
+    "scenario": "tsx scripts/write-scenario.ts",
+    "coupon": "tsx scripts/coupon.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

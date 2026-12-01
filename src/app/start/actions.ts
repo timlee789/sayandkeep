@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import {
-  afterCoupon,
+  couponCents,
   childPayLink,
   clearCustomerCookie,
   currentAccount,
@@ -14,6 +14,7 @@ import {
   normalizePhone,
   openPayment,
   paymentByChildToken,
+  startBundleStory,
   sendLoginCode,
   verifyLoginCode,
 } from "@/lib/customer";
@@ -75,9 +76,9 @@ async function needAccount() {
 }
 
 /** G3: card or Apple Pay → the (fake, for now) checkout page. */
-export async function goCheckout(method: "card" | "wallet") {
+export async function goCheckout(method: "card" | "wallet", kind: "one" | "bundle" = "one") {
   const a = await needAccount();
-  const pay = await openPayment(a.id);
+  const pay = await openPayment(a.id, kind);
   redirect(`/pay/checkout?id=${pay.id}&m=${method}`);
 }
 
@@ -97,7 +98,7 @@ export async function useCoupon(_prev: FormState, formData: FormData): Promise<F
   const coupon = await findCoupon(code);
   if (!coupon) return { error: "이 번호는 쓸 수 없어요. 받으신 번호를 다시 봐 주세요." };
   const pay = await openPayment(a.id);
-  const cents = afterCoupon(pay.amountCents, coupon.percentOff);
+  const cents = await couponCents(coupon.percentOff);
   await db.payment.update({ where: { id: pay.id }, data: { amountCents: cents, couponCode: coupon.code } });
   if (cents === 0) {
     const link = await markPaid(pay.id, "coupon", { couponCode: coupon.code });
@@ -135,4 +136,11 @@ export async function continueStory(projectId: string) {
 export async function logout() {
   await clearCustomerCookie();
   redirect("/");
+}
+
+/** "내 이야기" [+ 새 이야기]: a bundle story if one is left, otherwise the payment page. */
+export async function newStory() {
+  const a = await needAccount();
+  const link = await startBundleStory(a.id);
+  redirect(link ? `/pay/done?to=${encodeURIComponent(link)}` : "/pay");
 }

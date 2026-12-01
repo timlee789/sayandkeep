@@ -16,11 +16,32 @@ const KEEP_DAYS = 90;
 const CODE_MINUTES = 10;
 const CODE_TRIES = 5;
 
-/** Price of one story (cents). Tim decides; $49 is only the test value (RESEARCH-가격 v1). */
-export const priceCents = () => {
-  const n = Number(process.env.PRICE_CENTS);
-  return Number.isFinite(n) && n >= 0 ? Math.round(n) : 4900;
+const envCents = (name: string, fallback: number) => {
+  const n = Number(process.env[name]);
+  return process.env[name] && Number.isFinite(n) && n >= 0 ? Math.round(n) : fallback;
 };
+
+/** Prices (DEC-019/020): list $49, church/group coupon 20% off ($39), launch $25 for the first 30, 3 stories $119. */
+export const priceCents = () => envCents("PRICE_CENTS", 4900);
+export const launchCents = () => envCents("LAUNCH_PRICE_CENTS", 2500);
+export const launchLimit = () => envCents("LAUNCH_LIMIT", 30);
+export const bundleCents = () => envCents("BUNDLE_CENTS", 11900);
+export const BUNDLE_STORIES = 3;
+export const BUNDLE_MONTHS = 12;
+
+/** The launch price holds for the first LAUNCH_LIMIT paid customers and, if LAUNCH_UNTIL is set, until that day. */
+export async function launchLeft() {
+  const until = process.env.LAUNCH_UNTIL ? new Date(process.env.LAUNCH_UNTIL) : null;
+  if (until && !Number.isNaN(until.getTime()) && until < new Date()) return 0;
+  const used = await db.payment.count({ where: { status: "paid", stories: 1, couponCode: null, amountCents: launchCents(), method: { not: "bundle" } } });
+  return Math.max(0, launchLimit() - used);
+}
+
+/** What one story costs right now. */
+export async function storyPrice() {
+  const left = await launchLeft();
+  return left > 0 ? { cents: Math.min(launchCents(), priceCents()), launch: true, left } : { cents: priceCents(), launch: false, left: 0 };
+}
 /** What one story includes (DEC-017 4절 7). */
 export const INCLUDED = ["글 다듬기 대화", "장면 그림", "성우 목소리", "영상 만들기", "YouTube 올리기 준비"];
 
@@ -125,11 +146,38 @@ export async function findCoupon(code: string) {
 export const afterCoupon = (cents: number, percentOff: number) =>
   Math.max(0, Math.round((cents * (100 - Math.min(100, Math.max(0, percentOff)))) / 100));
 
-/** A pending payment for one new story. Reuses the open one if there is one. */
-export async function openPayment(accountId: string) {
-  const open = await db.payment.findFirst({ where: { accountId, status: "pending", projectId: null } });
-  if (open) return open;
-  return db.payment.create({ data: { accountId, amountCents: priceCents(), status: "pending" } });
+/** A pending payment for one new story (or the 3-story bundle). Reuses the open one if there is one. */
+export async function openPayment(accountId: string, kind: "one" | "bundle" = "one") {
+  const stories = kind === "bundle" ? BUNDLE_STORIES : 1;
+  const amount = kind === "bundle" ? bundleCents() : (await storyPrice()).cents;
+  const open = await db.payment.findFirst({ where: { accountId, status: "pending", projectId: null, stories } });
+  if (open) {
+    // keep the price up to date (e.g. the launch price ran out), unless a coupon was used
+    if (!open.couponCode && open.amountCents !== amount) return db.payment.update({ where: { id: open.id }, data: { amountCents: amount } });
+    return open;
+  }
+  return db.payment.create({ data: { accountId, amountCents: amount, stories, status: "pending" } });
+}
+
+/** A coupon gives 20% (or what the coupon says) off the list price — or the launch price, whichever is lower. Not for bundles. */
+export async function couponCents(percentOff: number) {
+  return Math.min(afterCoupon(priceCents(), percentOff), (await storyPrice()).cents);
+}
+
+/** Bundle stories left (and not expired). */
+export async function creditsLeft(accountId: string) {
+  const a = await db.account.findUnique({ where: { id: accountId } });
+  if (!a || a.credits <= 0 || (a.creditsUntil && a.creditsUntil < new Date())) return 0;
+  return a.credits;
+}
+
+/** Start the next story of a bundle. Returns the customer link, or null when none is left. */
+export async function startBundleStory(accountId: string) {
+  if (!(await creditsLeft(accountId))) return null;
+  const n = await db.account.updateMany({ where: { id: accountId, credits: { gt: 0 } }, data: { credits: { decrement: 1 } } });
+  if (!n.count) return null;
+  const pay = await db.payment.create({ data: { accountId, amountCents: 0, stories: 1, status: "pending", method: "bundle" } });
+  return markPaid(pay.id, "bundle");
 }
 
 /** Mark paid and open the story. Returns the customer link path. */
@@ -144,6 +192,12 @@ export async function markPaid(paymentId: string, method: string, extra: { coupo
     await db.coupon.updateMany({
       where: { code: extra.couponCode, usesLeft: { not: null } },
       data: { usesLeft: { decrement: 1 } },
+    });
+  }
+  if (pay.stories > 1) {
+    await db.account.update({
+      where: { id: pay.accountId },
+      data: { credits: { increment: pay.stories - 1 }, creditsUntil: new Date(Date.now() + BUNDLE_MONTHS * 30.5 * 24 * 3600 * 1000) },
     });
   }
   const project = await createStory(pay.accountId);

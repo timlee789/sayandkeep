@@ -114,7 +114,8 @@
   - ③ 장면: 한 장씩 보기 → 목소리 → 장면 목록 [바꾸기] (사진을 고르면 허락한 것)
   - ④ 영상: 할 일 하나씩 → 영상 확인 → YouTube 올리기 준비(썸네일 3·제목 3·설명) → 완성
 - **Tim 시험 화면**은 첫 화면에서 `/test`로 옮겼다.
-- 설정: `PRICE_CENTS`(한 편 값, 시험값 4900), `HELP_PHONE`([도움]의 전화·문자), `FIX_MODEL`(고치기에 쓰는 빠른 모델, 기본 claude-sonnet-5-5), `SMS_PROVIDER`(아직 비움).
+- 가격(DEC-019·020): 정가 `PRICE_CENTS`=4900, 시작 기념가 `LAUNCH_PRICE_CENTS`=2500을 처음 `LAUNCH_LIMIT`=30분까지(`LAUNCH_UNTIL` 날짜로 끝낼 수도), 3편 묶음 `BUNDLE_CENTS`=11900(12개월). 교회·단체 쿠폰: `npm run coupon -- HAPPY-2027 "행복대학" 20 50` (20% = $39, 끄기는 `-- HAPPY-2027 off`). 쿠폰과 시작 기념가는 더 싼 쪽 하나만, 묶음에는 쿠폰 없음.
+- 설정: `PRICE_CENTS`(한 편 값), `HELP_PHONE`([도움]의 전화·문자), `FIX_MODEL`(고치기에 쓰는 빠른 모델, 기본 claude-sonnet-5-5), `SMS_PROVIDER`(아직 비움).
 - 코드: `src/lib/customer.ts`(로그인·결제), `src/lib/story.ts`(①②), `src/lib/youtube.ts`, `src/app/p/[token]/v9/`, `src/components/v9/`.
 
 ## 아직 안 되는 것

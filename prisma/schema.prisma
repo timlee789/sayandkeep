@@ -453,6 +453,8 @@ model Account {
   id          String      @id @default(cuid())
   phone       String      @unique // +1XXXXXXXXXX
   name        String      @default("")
+  credits      Int         @default(0) // DEC-020: stories left from a 3-story bundle
+  creditsUntil DateTime? // bundle stories must be used within 12 months
   lastLoginAt DateTime?
   createdAt   DateTime    @default(now())
   codes       LoginCode[]
@@ -480,6 +482,7 @@ model Payment {
   projectId   String?   @unique
   project     Project?  @relation(fields: [projectId], references: [id])
   amountCents Int
+  stories     Int       @default(1) // DEC-020: 3 for the bundle
   status      String // pending | paid | refunded | canceled
   method      String? // card | wallet | coupon | child
   provider    String    @default("fake") // fake | stripe
