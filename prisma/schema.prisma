@@ -32,6 +32,13 @@ model Project {
   timMinutes     Int       @default(0) // Tim's own time on this project, typed by Tim
   factErrors     Int? // facts the draft got wrong, counted by Tim
   pilotNote      String    @default("")
+  // Customer UI v9 (DEC-017/018)
+  flow           String    @default("v9") // v1: the old 8-stage customer screens (projects made before v9) | v9
+  accountId      String? // the customer's own login (phone). Null for links Tim made
+  account        Account?  @relation(fields: [accountId], references: [id])
+  topic          String? // ① 이야기: the topic in the customer's own words
+  textMode       String? // ② 글 다듬기: own (말씀 그대로) | polished (AI가 다듬은 글)
+  opinionRounds  Int       @default(0) // DEC-013 4절 2: hidden limit of 20, then Tim
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -49,6 +56,10 @@ model Project {
   feedback     Feedback[]
   scenarios    Scenario[]
   aiJobs       AiJob[]
+  unclear      UnclearSpot[]
+  opinions     Opinion[]
+  payment      Payment?
+  youtube      YoutubePack?
 }
 
 model Participant {
@@ -140,6 +151,8 @@ model Telling {
   transcribed   Boolean     @default(false)
   sttProvider   String? // which service turned the voice into text, or "tim" if edited by hand
   excluded      Boolean     @default(false) // the customer asked to leave this out (stage 4)
+  part          String      @default("story") // v9: topic (주제 말하기) | story (본론) | fix (re-said words)
+  words         Json? // v9: [{ w, s, e, p }] word timings and confidence from speech-to-text, when the service gives them
   createdAt     DateTime    @default(now())
 }
 
@@ -281,6 +294,8 @@ model Draft {
   project    Project          @relation(fields: [projectId], references: [id])
   version    Int
   status     String // generating | tim_review | customer_review | revising | approved | superseded | failed
+  kind       String           @default("polished") // v9: own (말씀 그대로) | polished (AI가 다듬은 글)
+  aiNote     String? // v9: "AI가 한 일" / "AI의 대답" shown above the text
   title      String           @default("")
   createdBy  String // ai | tim
   attempts   Int              @default(0) // how many times the writer tried (automatic checks may send it back)
@@ -306,6 +321,7 @@ model DraftParagraph {
   showingIds  Json // photos meant to go with this paragraph
   changed     Boolean @default(false) // changed since the previous version (shown in colour)
   editedByTim Boolean @default(false)
+  sentences   Json? // v9: the paragraph split into sentences; fixes point at sentences
 }
 
 /// The customer's comment on a paragraph (or on the whole draft).
@@ -430,4 +446,121 @@ model AiJob {
   updatedAt DateTime @updatedAt
 
   @@index([projectId, step])
+}
+
+/// v9: a customer who logs in with a phone number (DEC-017).
+model Account {
+  id          String      @id @default(cuid())
+  phone       String      @unique // +1XXXXXXXXXX
+  name        String      @default("")
+  credits      Int         @default(0) // DEC-020: stories left from a 3-story bundle
+  creditsUntil DateTime? // bundle stories must be used within 12 months
+  lastLoginAt DateTime?
+  createdAt   DateTime    @default(now())
+  codes       LoginCode[]
+  payments    Payment[]
+  projects    Project[]
+}
+
+/// A 6-digit code sent by text message. Only its hash is stored.
+model LoginCode {
+  id        String    @id @default(cuid())
+  accountId String
+  account   Account   @relation(fields: [accountId], references: [id])
+  codeHash  String
+  expiresAt DateTime
+  tries     Int       @default(0)
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+/// One payment = one story (DEC-017). provider "fake" until Stripe is connected (DEC-018).
+model Payment {
+  id          String    @id @default(cuid())
+  accountId   String
+  account     Account   @relation(fields: [accountId], references: [id])
+  projectId   String?   @unique
+  project     Project?  @relation(fields: [projectId], references: [id])
+  amountCents Int
+  stories     Int       @default(1) // DEC-020: 3 for the bundle
+  status      String // pending | paid | refunded | canceled
+  method      String? // card | wallet | coupon | child
+  provider    String    @default("fake") // fake | stripe
+  providerRef String?
+  couponCode  String?
+  payerPhone  String? // when a son or daughter pays
+  payTokenHash String?  @unique // the link sent to the person who pays
+  createdAt   DateTime  @default(now())
+  paidAt      DateTime?
+}
+
+/// A number from a church or group: free or cheaper.
+model Coupon {
+  id         String   @id @default(cuid())
+  code       String   @unique // upper case, e.g. HAPPY-2027
+  org        String
+  percentOff Int      @default(100)
+  usesLeft   Int?
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+}
+
+/// v9 ② (DEC-014): a word or sentence the speech-to-text was not sure about, checked before the AI polishes.
+model UnclearSpot {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id])
+  tellingId String
+  order     Int
+  heard     String // what it sounded like ("" when a whole sentence was lost)
+  sentence  String // the sentence around it, as transcribed
+  whole     Boolean  @default(false) // the whole sentence was not heard
+  startSec  Float?
+  endSec    Float?
+  status    String   @default("open") // open | ok | fixed | removed
+  fixedText String?
+  createdAt DateTime @default(now())
+}
+
+/// v9 ② (DEC-013): the customer's opinion about the whole text, in their own words.
+model Opinion {
+  id         String   @id @default(cuid())
+  projectId  String
+  project    Project  @relation(fields: [projectId], references: [id])
+  draftId    String
+  text       String
+  sentenceNo Int? // when the customer tapped a sentence first
+  status     String   @default("new") // new | working | done | not_found | to_tim
+  createdAt  DateTime @default(now())
+  fixes      Fix[]
+}
+
+/// One proposed change found from an opinion: shown before/after and confirmed one by one.
+model Fix {
+  id         String   @id @default(cuid())
+  opinionId  String
+  opinion    Opinion  @relation(fields: [opinionId], references: [id])
+  order      Int
+  kind       String // change | insert | delete
+  sentenceNo Int // change/delete: that sentence; insert: after this sentence (-1 = at the start)
+  before     String   @default("")
+  after      String   @default("")
+  said       String   @default("") // the customer's words this fix comes from, one line
+  status     String   @default("proposed") // proposed | ok | wrong
+  createdAt  DateTime @default(now())
+}
+
+/// v9 ④ (DEC-012): YouTube title, description and thumbnail, approved at once.
+model YoutubePack {
+  id          String    @id @default(cuid())
+  projectId   String    @unique
+  project     Project   @relation(fields: [projectId], references: [id])
+  titles      Json // three candidates
+  description String
+  thumbs      Json // three image paths (uploads)
+  title       String? // chosen or said by the customer
+  thumb       Int?
+  approvedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 }

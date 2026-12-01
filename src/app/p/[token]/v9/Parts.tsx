@@ -1,0 +1,320 @@
+"use client";
+
+import { useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Sheet } from "@/components/v9/Client";
+import { Recorder } from "@/components/v9/Recorder";
+import { fixAgain, fixAnswer, giveOpinion, unclearFix, unclearOk, unclearRemove } from "../v9actions";
+
+/** 🎤 말로 하기 / ✍ 글로 쓰기 → the words (said words are written down first so the customer can see them). */
+function SayOrWrite({ token, onWords, busy }: { token: string; onWords: (w: string) => void; busy?: boolean }) {
+  const [words, setWords] = useState<string | null>(null);
+  const [writing, setWriting] = useState(false);
+  const [lost, setLost] = useState(false);
+  if (words !== null || writing) {
+    return (
+      <div className="k-stack">
+        {words !== null && <p className="k-mute" style={{ margin: 0 }}>이렇게 받아 적었어요. 고치셔도 돼요.</p>}
+        <textarea className="k-input" value={words ?? ""} onChange={(e) => setWords(e.target.value)} autoFocus />
+        <button type="button" className="k-btn k-primary" disabled={busy || !(words ?? "").trim()} onClick={() => onWords((words ?? "").trim())}>
+          {busy ? "잠시만요…" : "보내기"}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="k-stack">
+      {lost && <p className="k-warn">잘 못 받아 적었어요. 한 번 더 말씀하시거나 글로 써 주세요.</p>}
+      <Recorder token={token} part="fix" maxSec={60} small label="말로 하기" onText={(t) => (t ? setWords(t) : setLost(true))} />
+      <button type="button" className="k-btn k-white" onClick={() => { setWriting(true); setWords(""); }}>✍ 글로 쓰기</button>
+    </div>
+  );
+}
+
+// --- A2 잘 안 들린 곳 ---------------------------------------------------------
+
+export function UnclearCard({
+  token,
+  index,
+  total,
+  spot,
+  audio,
+}: {
+  token: string;
+  index: number;
+  total: number;
+  spot: { id: string; heard: string; sentence: string; whole: boolean; startSec: number | null; endSec: number | null };
+  audio: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pending, start] = useTransition();
+  const player = useRef<HTMLAudioElement | null>(null);
+  const listen = () => {
+    const a = player.current;
+    if (!a) return;
+    a.currentTime = spot.startSec ?? 0;
+    a.play();
+    if (spot.endSec != null) {
+      const stopAt = spot.endSec;
+      const watch = () => { if (a.currentTime >= stopAt) { a.pause(); a.removeEventListener("timeupdate", watch); } };
+      a.addEventListener("timeupdate", watch);
+    }
+  };
+  const [before, after] = spot.whole ? ["", ""] : [spot.sentence.slice(0, spot.sentence.indexOf(spot.heard)), spot.sentence.slice(spot.sentence.indexOf(spot.heard) + spot.heard.length)];
+  return (
+    <>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 14 }}>
+        <b>잘 안 들린 곳 {index + 1} / {total}</b>
+        <button type="button" className="k-help" onClick={listen}>▶ 들어 보기</button>
+      </div>
+      <audio ref={player} src={audio} preload="auto" />
+      <p className="k-label">원래 말씀</p>
+      <div className="k-text">
+        {spot.whole ? <mark>{spot.sentence}</mark> : <>“{before}<mark>{spot.heard}</mark>{after}”</>}
+      </div>
+      <p style={{ fontWeight: 700, marginTop: 14 }}>
+        {spot.whole ? "이 부분이 잘 안 들렸어요." : <>‘{spot.heard}’(으)로 들렸어요. 맞나요?</>}
+      </p>
+      <div className="k-stack">
+        <div className="k-row">
+          <button type="button" className="k-btn k-white" disabled={pending} onClick={() => start(() => unclearRemove(token, spot.id))}>그 부분은 빼 주세요</button>
+          <button type="button" className="k-btn k-white" disabled={pending} onClick={() => setOpen(true)}>🎤 {spot.whole ? "다시 말할게요" : "고칠게요"}</button>
+        </div>
+        {!spot.whole && (
+          <button type="button" className="k-btn k-primary" disabled={pending} onClick={() => start(() => unclearOk(token, spot.id))}>
+            {pending ? "잠시만요…" : "맞아요"}
+          </button>
+        )}
+      </div>
+      <Sheet open={open} onClose={() => setOpen(false)}>
+        <h3>{spot.whole ? "그 부분을 다시 말씀해 주세요" : `‘${spot.heard}’ 대신 뭐라고 하셨나요?`}</h3>
+        <SayOrWrite token={token} busy={pending} onWords={(w) => start(async () => { await unclearFix(token, spot.id, w); setOpen(false); })} />
+        <button type="button" className="k-btn k-white" onClick={() => setOpen(false)}>닫기</button>
+      </Sheet>
+    </>
+  );
+}
+
+// --- B2 + C: the whole text, opinions, tapping a sentence -------------------------
+
+type S = { n: number; s: string; y?: boolean };
+
+export function OpinionArea({ token, title, paras }: { token: string; title: string; paras: S[][] }) {
+  const [sheet, setSheet] = useState<"opinion" | "sentence" | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
+  const [pending, start] = useTransition();
+  const all = paras.flat();
+  const send = (w: string) => start(async () => { await giveOpinion(token, w, sheet === "sentence" ? picked : null); setSheet(null); setPicked(null); });
+  return (
+    <>
+      <div className="k-text">
+        <p style={{ fontWeight: 800 }}>{title}</p>
+        {paras.map((p, i) => (
+          <p key={i}>
+            {p.map((x) => (
+              <span key={x.n}>
+                <span className={`k-sent${x.y ? " yl" : ""}${picked === x.n ? " on" : ""}`} onClick={() => { setPicked(x.n); setSheet("sentence"); }}>
+                  {x.s}
+                </span>{" "}
+              </span>
+            ))}
+          </p>
+        ))}
+      </div>
+      <p className="k-mute k-small" style={{ margin: "6px 0 0" }}>고칠 문장을 눌러도 돼요.</p>
+      <p style={{ fontWeight: 700, marginTop: 14 }}>읽어 보시고 어떠세요?</p>
+      <button type="button" className="k-btn k-white" onClick={() => setSheet("opinion")}>고칠 곳이 있어요</button>
+      <Sheet open={sheet !== null} onClose={() => { setSheet(null); setPicked(null); }}>
+        {sheet === "sentence" && picked != null ? (
+          <>
+            <h3>이 문장을 어떻게 고칠까요?</h3>
+            <div className="k-text">{all.find((x) => x.n === picked)?.s}</div>
+          </>
+        ) : (
+          <>
+            <h3>어디를 어떻게 고칠까요?</h3>
+            <p className="k-mute k-small" style={{ margin: 0 }}>
+              예: 박 사장님은 겨울이 아니라 봄에 왔어요 · 마지막을 더 짧게 · 아버지 이야기도 넣어 주세요 · 이 말은 빼 주세요
+            </p>
+          </>
+        )}
+        <SayOrWrite token={token} busy={pending} onWords={send} />
+        <button type="button" className="k-btn k-white" onClick={() => { setSheet(null); setPicked(null); }}>닫기</button>
+      </Sheet>
+    </>
+  );
+}
+
+// --- D 이렇게 고칠게요 ------------------------------------------------------------
+
+type FixT = { id: string; kind: string; sentenceNo: number; before: string; after: string; said: string };
+
+export function FixCard({
+  token,
+  index,
+  total,
+  fix,
+  full,
+}: {
+  token: string;
+  index: number;
+  total: number;
+  fix: FixT;
+  full: { title: string; paras: { n: number; s: string }[][]; ok: { kind: string; sentenceNo: number; after: string }[] };
+}) {
+  const router = useRouter();
+  const [sheet, setSheet] = useState<"full" | "again" | "pick" | null>(null);
+  const [pending, start] = useTransition();
+  const answer = (a: "ok" | "wrong") =>
+    start(async () => {
+      const r = await fixAnswer(token, fix.id, a);
+      if (r === "pick") setSheet("pick");
+      router.refresh();
+    });
+  const show = (n: number, s: string) => {
+    const done = full.ok.find((f) => f.sentenceNo === n && f.kind !== "insert");
+    const ins = [...full.ok, ...(fix.kind === "insert" ? [fix] : [])].filter((f) => f.kind === "insert" && f.sentenceNo === n);
+    const isNow = fix.kind !== "insert" && fix.sentenceNo === n;
+    const body = isNow ? (
+      <span className="k-sent on">{fix.kind === "delete" ? <span className="k-strike">{s}</span> : <mark>{fix.after}</mark>}</span>
+    ) : done ? (
+      done.kind === "delete" ? <span className="k-strike">{s}</span> : <mark>{done.after}</mark>
+    ) : (
+      s
+    );
+    return (
+      <span key={n}>
+        {body}{" "}
+        {ins.map((f, k) => (
+          <span key={k} className={fix.kind === "insert" && fix.sentenceNo === n ? "k-sent on" : ""}>
+            <mark>{f.after}</mark>{" "}
+          </span>
+        ))}
+      </span>
+    );
+  };
+  return (
+    <>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 14 }}>
+        <b>고칠 곳 {index + 1} / {total}</b>
+        <button type="button" className="k-help" onClick={() => setSheet("full")}>📄 전체 글 보기</button>
+      </div>
+      <div className="k-said">말씀: “{fix.said}”</div>
+      {fix.kind === "insert" ? (
+        <>
+          <p className="k-label">여기에 넣을게요</p>
+          <div className="k-text" style={{ background: "#fffbeb", borderColor: "#fcd34d" }}>{fix.after}</div>
+        </>
+      ) : (
+        <>
+          <p className="k-label">지금 문장</p>
+          <div className="k-text">{fix.before}</div>
+          <p className="k-label">{fix.kind === "delete" ? "이 문장을 뺄게요" : "이렇게 고칠게요"}</p>
+          <div className="k-text" style={{ background: "#fffbeb", borderColor: "#fcd34d" }}>
+            {fix.kind === "delete" ? <span className="k-strike">{fix.before}</span> : fix.after}
+          </div>
+        </>
+      )}
+      <div className="k-stack" style={{ marginTop: 16 }}>
+        <div className="k-row">
+          <button type="button" className="k-btn k-white" disabled={pending} onClick={() => answer("wrong")}>여기가 아니에요</button>
+          <button type="button" className="k-btn k-white" disabled={pending} onClick={() => setSheet("again")}>다르게 고쳐 주세요</button>
+        </div>
+        <button type="button" className="k-btn k-primary" disabled={pending} onClick={() => answer("ok")}>
+          {pending ? "잠시만요…" : "좋아요"}
+        </button>
+      </div>
+      <Sheet open={sheet === "full"} onClose={() => setSheet(null)}>
+        <h3>전체 글</h3>
+        <p className="k-mute k-small" style={{ margin: 0 }}>지금 고치는 곳은 테두리, 고친 곳은 노란색이에요.</p>
+        <div className="k-text" style={{ fontSize: "calc(var(--fs) * .9)" }}>
+          <p style={{ fontWeight: 800 }}>{full.title}</p>
+          {full.paras.map((p, i) => (
+            <p key={i}>{p.map((x) => show(x.n, x.s))}</p>
+          ))}
+        </div>
+        <button type="button" className="k-btn k-primary" onClick={() => setSheet(null)}>닫기</button>
+      </Sheet>
+      <Sheet open={sheet === "again"} onClose={() => setSheet(null)}>
+        <h3>어떻게 고치면 좋을까요?</h3>
+        <SayOrWrite token={token} busy={pending} onWords={(w) => start(async () => { await fixAgain(token, fix.id, w); setSheet(null); router.refresh(); })} />
+        <button type="button" className="k-btn k-white" onClick={() => setSheet(null)}>닫기</button>
+      </Sheet>
+      <Sheet open={sheet === "pick"} onClose={() => setSheet(null)} center>
+        <h3>어느 문장인지 알려 주세요</h3>
+        <p style={{ margin: 0 }}>글에서 고칠 문장을 눌러 주세요.</p>
+        <button type="button" className="k-btn k-primary" onClick={() => setSheet(null)}>알겠어요</button>
+      </Sheet>
+    </>
+  );
+}
+
+// --- 📷 사진 ------------------------------------------------------------------
+
+export function PhotoUpload({ token }: { token: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const send = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    setMsg(null);
+    const form = new FormData();
+    form.append("file", file);
+    form.append("note", "");
+    const res = await fetch(`/api/p/${token}/show`, { method: "POST", body: form });
+    setBusy(false);
+    if (!res.ok) {
+      const b = await res.json().catch(() => null);
+      setMsg(b?.error ?? "보내지 못했어요. 한 번 더 해 주세요.");
+      return;
+    }
+    setMsg("잘 받았어요.");
+    router.refresh();
+  };
+  return (
+    <div className="k-stack">
+      <label className="k-btn k-primary">
+        {busy ? "보내는 중…" : "📷 지금 찍기"}
+        <input type="file" accept="image/*,video/*" capture="environment" hidden onChange={(e) => send(e.target.files?.[0])} />
+      </label>
+      <label className="k-btn k-white">
+        🖼 휴대폰에 있는 사진 고르기
+        <input type="file" accept="image/*,video/*" hidden onChange={(e) => send(e.target.files?.[0])} />
+      </label>
+      {msg && <p className="k-note">{msg}</p>}
+    </div>
+  );
+}
+
+/** A button that opens "🎤 말로 하기 / ✍ 글로 쓰기" and sends the words to a server action. */
+export function WordsSheet({
+  token,
+  label,
+  title,
+  hint,
+  className = "k-btn k-white",
+  act,
+}: {
+  token: string;
+  label: string;
+  title: string;
+  hint?: string;
+  className?: string;
+  act: (words: string) => Promise<void>;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [pending, start] = useTransition();
+  return (
+    <>
+      <button type="button" className={className} onClick={() => setOpen(true)}>{label}</button>
+      <Sheet open={open} onClose={() => setOpen(false)}>
+        <h3>{title}</h3>
+        {hint && <p className="k-mute k-small" style={{ margin: 0 }}>{hint}</p>}
+        <SayOrWrite token={token} busy={pending} onWords={(w) => start(async () => { await act(w); setOpen(false); router.refresh(); })} />
+        <button type="button" className="k-btn k-white" onClick={() => setOpen(false)}>닫기</button>
+      </Sheet>
+    </>
+  );
+}

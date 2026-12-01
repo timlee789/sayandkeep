@@ -60,9 +60,9 @@ async function main() {
   const tMap = new Map<string, string>();
   const sMap = new Map<string, string>();
   for (const t of src.tellings) {
-    const { id, projectId: _p, participantId, planItemId: _pi, ...rest } = t;
+    const { id, projectId: _p, participantId, planItemId: _pi, words, ...rest } = t;
     const nt = await db.telling.create({
-      data: { ...rest, projectId: project.id, participantId: pMap.get(participantId)! },
+      data: { ...rest, ...(words ? { words } : {}), projectId: project.id, participantId: pMap.get(participantId)! },
     });
     tMap.set(id, nt.id);
   }

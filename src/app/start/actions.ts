@@ -1,0 +1,146 @@
+"use server";
+
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { db } from "@/lib/db";
+import {
+  couponCents,
+  childPayLink,
+  clearCustomerCookie,
+  currentAccount,
+  findCoupon,
+  linkFor,
+  markPaid,
+  normalizePhone,
+  openPayment,
+  paymentByChildToken,
+  startBundleStory,
+  sendLoginCode,
+  verifyLoginCode,
+} from "@/lib/customer";
+
+const PHONE = "sk_phone"; // the number being logged in (not secret)
+const TESTCODE = "sk_testcode"; // test mode only: shown on the code page until an SMS service is connected
+const BACK = "sk_back"; // "이어서 하기"
+
+const short = { httpOnly: true, sameSite: "lax" as const, path: "/", maxAge: 15 * 60 };
+
+export type FormState = { error?: string } | null;
+
+/** G1: phone number → a code. */
+export async function askCode(_prev: FormState, formData: FormData): Promise<FormState> {
+  const phone = normalizePhone(String(formData.get("phone") ?? ""));
+  if (!phone) return { error: "전화번호 10자리를 넣어 주세요. 예: 404 555 0123" };
+  let testCode: string | undefined;
+  try {
+    ({ testCode } = await sendLoginCode(phone));
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "확인 번호를 보내지 못했어요." };
+  }
+  const c = await cookies();
+  c.set(PHONE, phone, short);
+  if (testCode) c.set(TESTCODE, testCode, short);
+  c.set(BACK, formData.get("back") ? "1" : "0", short);
+  redirect("/start/code");
+}
+
+/** G2: the 6 digits. First time → payment, coming back → 내 이야기. */
+export async function checkCode(_prev: FormState, formData: FormData): Promise<FormState> {
+  const c = await cookies();
+  const phone = c.get(PHONE)?.value;
+  if (!phone) redirect("/start");
+  const r = await verifyLoginCode(phone, String(formData.get("code") ?? ""));
+  if (r === "wrong") return { error: "번호가 맞지 않아요. 문자를 다시 봐 주세요." };
+  if (r === "expired") return { error: "번호가 지났어요. [다시 보내기]를 눌러 주세요." };
+  const back = c.get(BACK)?.value === "1";
+  c.delete(TESTCODE);
+  c.delete(BACK);
+  const account = await db.account.findUniqueOrThrow({ where: { phone } });
+  const stories = await db.project.count({ where: { accountId: account.id } });
+  redirect(back || stories ? "/my" : "/pay");
+}
+
+export async function resendCode() {
+  const c = await cookies();
+  const phone = c.get(PHONE)?.value;
+  if (!phone) redirect("/start");
+  const { testCode } = await sendLoginCode(phone);
+  if (testCode) c.set(TESTCODE, testCode, short);
+  redirect("/start/code?again=1");
+}
+
+async function needAccount() {
+  const a = await currentAccount();
+  if (!a) redirect("/start");
+  return a;
+}
+
+/** G3: card or Apple Pay → the (fake, for now) checkout page. */
+export async function goCheckout(method: "card" | "wallet", kind: "one" | "bundle" = "one") {
+  const a = await needAccount();
+  const pay = await openPayment(a.id, kind);
+  redirect(`/pay/checkout?id=${pay.id}&m=${method}`);
+}
+
+/** The fake checkout page's button (DEC-018: no Stripe yet, no money moves). */
+export async function fakePay(paymentId: string, method: string) {
+  const a = await needAccount();
+  const pay = await db.payment.findFirst({ where: { id: paymentId, accountId: a.id, status: "pending" } });
+  if (!pay) redirect("/my");
+  const link = await markPaid(pay.id, method === "wallet" ? "wallet" : "card");
+  redirect(`/pay/done?to=${encodeURIComponent(link)}`);
+}
+
+/** 🎟 교회·단체에서 받은 번호. */
+export async function useCoupon(_prev: FormState, formData: FormData): Promise<FormState> {
+  const a = await needAccount();
+  const code = String(formData.get("code") ?? "").trim().toUpperCase();
+  const coupon = await findCoupon(code);
+  if (!coupon) return { error: "이 번호는 쓸 수 없어요. 받으신 번호를 다시 봐 주세요." };
+  const pay = await openPayment(a.id);
+  const cents = await couponCents(coupon.percentOff);
+  await db.payment.update({ where: { id: pay.id }, data: { amountCents: cents, couponCode: coupon.code } });
+  if (cents === 0) {
+    const link = await markPaid(pay.id, "coupon", { couponCode: coupon.code });
+    redirect(`/pay/done?to=${encodeURIComponent(link)}`);
+  }
+  redirect(`/pay?coupon=${encodeURIComponent(coupon.org)}`);
+}
+
+/** 👪 자녀에게 결제 부탁하기: a link for the son or daughter (test mode: shown on screen). */
+export async function askChild(_prev: FormState, formData: FormData): Promise<FormState> {
+  const a = await needAccount();
+  const phone = normalizePhone(String(formData.get("phone") ?? ""));
+  if (!phone) return { error: "자녀분 전화번호 10자리를 넣어 주세요." };
+  const pay = await openPayment(a.id);
+  const link = await childPayLink(pay.id, phone);
+  redirect(`/pay?sent=1&child=${encodeURIComponent(link)}`);
+}
+
+/** The son or daughter pays (fake checkout). Their parent finds the story under 내 이야기. */
+export async function childPays(token: string) {
+  const pay = await paymentByChildToken(token);
+  if (!pay || pay.status !== "pending") redirect(`/pay/child/${token}?done=1`);
+  await markPaid(pay.id, "child");
+  redirect(`/pay/child/${token}?done=1`);
+}
+
+/** G5: [이어서 하기] — a fresh link for this browser. */
+export async function continueStory(projectId: string) {
+  const a = await needAccount();
+  const p = await db.project.findFirst({ where: { id: projectId, accountId: a.id } });
+  if (!p) redirect("/my");
+  redirect(await linkFor(a.id, p.id));
+}
+
+export async function logout() {
+  await clearCustomerCookie();
+  redirect("/");
+}
+
+/** "내 이야기" [+ 새 이야기]: a bundle story if one is left, otherwise the payment page. */
+export async function newStory() {
+  const a = await needAccount();
+  const link = await startBundleStory(a.id);
+  redirect(link ? `/pay/done?to=${encodeURIComponent(link)}` : "/pay");
+}

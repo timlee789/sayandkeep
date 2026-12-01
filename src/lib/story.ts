@@ -1,0 +1,604 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { z } from "zod";
+import { db } from "./db";
+import { claudeModel, describeError, hasClaudeCredentials } from "./ai";
+import { logEvent } from "./flow";
+import { transcribeTelling, type Unsure } from "./transcribe";
+import { generateScenario } from "./scenario";
+
+/**
+ * Customer UI v9 — ① 이야기 and ② 글 다듬기 (design v9 §2–3, DEC-012…016).
+ *
+ * topic → story → (hearing) → unclear spots → own text (말씀 그대로)
+ *   ├ own → approved → scenario
+ *   └ polish → (Tim gate) → polished text → opinion → fixes one by one → … → approved → scenario
+ */
+
+export const OPINION_LIMIT = 20; // DEC-013 4절 2 (hidden from the customer)
+export const UNCLEAR_MAX = 8; // DEC-014 3절 2
+const fixModel = () => process.env.FIX_MODEL || "claude-sonnet-5-5"; // DEC-012 5절 2: a faster model, to be measured
+
+// --- small helpers -----------------------------------------------------------
+
+export type Sentence = { s: string; y?: 1 }; // y: changed in the last round (shown yellow)
+
+/** Split Korean text into sentences (keeps the end marks). */
+export function splitSentences(text: string): string[] {
+  return (text.match(/[^.!?。…]+(?:[.!?。…]+["”’)]*|$)/g) ?? [])
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
+/** The sentences of a paragraph. If Tim edited the text in the admin screen, split it again. */
+export function sentencesOf(p: { text: string; sentences: unknown }): Sentence[] {
+  const arr = Array.isArray(p.sentences) ? (p.sentences as Sentence[]) : null;
+  if (arr && arr.map((x) => x.s).join(" ") === p.text) return arr;
+  return splitSentences(p.text).map((s) => ({ s }));
+}
+
+/** All sentences of a draft, numbered from 0 across paragraphs. */
+export function numbered(paragraphs: { text: string; sentences: unknown }[]) {
+  const out: { n: number; para: number; s: string; y: boolean }[] = [];
+  paragraphs.forEach((p, para) => sentencesOf(p).forEach((x) => out.push({ n: out.length, para, s: x.s, y: Boolean(x.y) })));
+  return out;
+}
+
+/** About how long the text takes to read aloud (Korean narration ≈ 5 syllables a second). */
+export function readSeconds(text: string) {
+  const chars = text.replace(/\s/g, "").length;
+  return Math.round(chars / 5);
+}
+export const showMinutes = (sec: number) => (sec < 60 ? `${sec}초` : `${Math.floor(sec / 60)}분${sec % 60 >= 10 ? ` ${Math.round((sec % 60) / 10) * 10}초` : ""}`);
+
+const bigrams = (x: string) => {
+  const t = x.replace(/[\s.,!?…·'"“”‘’~\-]/g, "");
+  const out = new Set<string>();
+  for (let i = 0; i < t.length - 1; i++) out.add(t.slice(i, i + 2));
+  return out;
+};
+/** How much of a sentence is made of the source's own pieces (0..1). */
+export function coverage(sentence: string, source: string) {
+  const a = bigrams(sentence);
+  if (!a.size) return 1;
+  const b = bigrams(source);
+  let hit = 0;
+  a.forEach((g) => b.has(g) && hit++);
+  return hit / a.size;
+}
+/** Numbers in `after` that the customer never said (names are checked by the model's instruction). */
+function newNumbers(after: string, source: string) {
+  const nums = after.match(/\d+/g) ?? [];
+  return nums.filter((n) => !source.includes(n));
+}
+
+async function callClaude<T extends z.ZodType>(
+  projectId: string,
+  type: string,
+  schema: T,
+  system: string,
+  content: string,
+  opts: { model?: string; effort?: "low" | "medium" | "high"; maxTokens?: number } = {},
+): Promise<z.infer<T> | null> {
+  const model = opts.model ?? claudeModel();
+  const key = `${type}:${Date.now()}`;
+  if (!hasClaudeCredentials()) {
+    await db.job.create({ data: { projectId, type, key, status: "fallback", error: "no Claude key" } });
+    return null;
+  }
+  try {
+    const res = await new Anthropic().beta.messages
+      .stream({
+        model,
+        max_tokens: opts.maxTokens ?? 16000,
+        thinking: { type: "adaptive" },
+        output_config: { effort: opts.effort ?? "medium", format: betaZodOutputFormat(schema) },
+        system,
+        messages: [{ role: "user", content }],
+      })
+      .finalMessage();
+    const ok = res.stop_reason !== "refusal" && res.parsed_output != null;
+    await db.job.create({
+      data: {
+        projectId,
+        type,
+        key,
+        status: ok ? "done" : "fallback",
+        model: res.model,
+        inputTokens: res.usage.input_tokens,
+        outputTokens: res.usage.output_tokens,
+        error: ok ? null : `stop_reason=${res.stop_reason}`,
+      },
+    });
+    return ok ? (res.parsed_output as z.infer<T>) : null;
+  } catch (error) {
+    await db.job.create({ data: { projectId, type, key, status: "failed", model, error: describeError(error) } });
+    return null;
+  }
+}
+
+async function setStatus(projectId: string, status: string, stage = 5) {
+  await db.project.update({ where: { id: projectId }, data: { status, stage } });
+}
+
+// --- ① 이야기: the topic ---------------------------------------------------
+
+const TopicSchema = z.object({
+  topic: z.string(),
+  rest: z.string(),
+});
+
+/** The candidate topic from what the customer said or wrote ("이렇게 받아 적었어요"). */
+export async function heardTopic(projectId: string, tellingId: string) {
+  const t = await db.telling.findUniqueOrThrow({ where: { id: tellingId } });
+  const said = (t.text ?? "").trim();
+  if (!said) return null;
+  let topic = said;
+  let rest = "";
+  if (said.length > 30) {
+    const out = await callClaude(
+      projectId,
+      "topic",
+      TopicSchema,
+      `고객(어르신)이 "오늘 이야기할 주제를 말씀해 주세요"에 답한 말을 받아 적은 글입니다.
+- topic: 주제를 한 줄(25자 안쪽)로. 고객이 쓴 낱말을 그대로 쓰고 새 말을 보태지 않습니다. 따옴표 없이.
+- rest: 주제를 넘어 이야기 본론까지 길게 말한 부분이 있으면 그 부분을 받아 적은 그대로(고치지 말고). 없으면 빈 글.`,
+      said,
+      { model: fixModel(), effort: "low", maxTokens: 2000 },
+    );
+    topic = out?.topic?.trim() || splitSentences(said)[0]?.slice(0, 40) || said.slice(0, 40);
+    rest = out?.rest?.trim() ?? "";
+  }
+  topic = topic.replace(/^["'“‘]|["'”’.]$/g, "").trim();
+  await db.scopeItem.upsert({
+    where: { projectId_key: { projectId, key: "what" } },
+    update: { value: topic, source: "heard", confirmed: false },
+    create: { projectId, key: "what", value: topic, source: "heard" },
+  });
+  // Long talk is not thrown away: it becomes the first part of the story (design v4 §2).
+  if (rest) {
+    await db.telling.create({
+      data: { projectId, participantId: t.participantId, kind: "text", part: "story", text: rest, transcribed: t.transcribed, sttProvider: t.sttProvider },
+    });
+  }
+  return topic;
+}
+
+export async function confirmTopic(projectId: string) {
+  const item = await db.scopeItem.findUnique({ where: { projectId_key: { projectId, key: "what" } } });
+  if (!item?.value) return;
+  await db.scopeItem.update({ where: { id: item.id }, data: { confirmed: true } });
+  await db.scopeItem.upsert({
+    where: { projectId_key: { projectId, key: "form" } },
+    update: { value: "YouTube 영상", confirmed: true },
+    create: { projectId, key: "form", value: "YouTube 영상", source: "answered", confirmed: true },
+  });
+  await db.project.update({ where: { id: projectId }, data: { topic: item.value, stage: 1, status: "telling" } });
+  await logEvent(projectId, "topic", { topic: item.value });
+}
+
+// --- ② A1/A2: hearing and unclear spots (DEC-014) ----------------------------
+
+const UnclearSchema = z.object({
+  spots: z.array(
+    z.object({
+      ref: z.string(),
+      heard: z.string(),
+      sentence: z.string(),
+      whole: z.boolean(),
+    }),
+  ),
+});
+
+const storyTellings = (projectId: string) =>
+  db.telling.findMany({ where: { projectId, part: "story", excluded: false }, orderBy: { createdAt: "asc" } });
+
+/** "다 했어요, 글로 만들어 주세요": make sure everything is text, then find what was not heard well. Background. */
+export async function startHearing(projectId: string) {
+  await setStatus(projectId, "hearing");
+  try {
+    for (const t of await storyTellings(projectId)) {
+      if (t.kind === "voice" && !t.text) await transcribeTelling(t.id);
+    }
+    const tellings = await storyTellings(projectId);
+    if (tellings.some((t) => t.kind === "voice" && !t.text)) {
+      await setStatus(projectId, "hearing_failed");
+      await logEvent(projectId, "hearing_failed", { reason: "transcription" });
+      return;
+    }
+    if (!tellings.some((t) => t.text?.trim())) {
+      await setStatus(projectId, "telling", 1);
+      return;
+    }
+    await db.unclearSpot.deleteMany({ where: { projectId, status: "open" } });
+    const voices = tellings.filter((t) => t.kind === "voice" && t.text);
+    const spots: { tellingId: string; heard: string; sentence: string; whole: boolean }[] = [];
+    if (voices.length) {
+      const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+      const content = [
+        `주제: ${project.topic ?? ""}`,
+        ...voices.map((t, i) => {
+          const unsure = (Array.isArray(t.words) ? (t.words as Unsure[]) : []).map((u) => `${u.t}(${Math.round(u.p * 100)}%)`);
+          return `[V${i + 1}] ${t.text}\n받아쓰기가 자신 없던 조각: ${unsure.length ? unsure.join(", ") : "(정보 없음)"}`;
+        }),
+      ].join("\n\n");
+      const out = await callClaude(
+        projectId,
+        "unclear",
+        UnclearSchema,
+        `어르신이 말한 녹음을 받아쓴 글입니다. 고객에게 "이렇게 들렸어요. 맞나요?"라고 확인할 곳을 고릅니다.
+- 받아쓰기가 잘못 들었을 것 같은 낱말: 자신 없던 조각이거나, 앞뒤 뜻으로 보아 이상한 낱말·이름·숫자.
+- 문장이 통째로 알아들을 수 없게 받아써진 곳은 whole=true.
+- 뜻에 중요한 것(사람 이름, 장소, 숫자, 핵심 낱말)부터, 많아야 ${UNCLEAR_MAX}곳. 확실히 맞는 곳은 넣지 않습니다. 없으면 빈 목록.
+- ref: V1, V2 … 어느 녹음인지. heard: 받아쓴 글에 있는 그대로의 낱말(whole이면 문장 전체). sentence: 그 낱말이 든 문장을 받아쓴 그대로.`,
+        content,
+        { effort: "medium", maxTokens: 6000 },
+      );
+      for (const s of out?.spots ?? []) {
+        const t = voices[Number(s.ref.replace(/\D/g, "")) - 1];
+        if (!t?.text || !s.sentence || !t.text.includes(s.sentence.trim()) || (!s.whole && !s.sentence.includes(s.heard))) continue;
+        spots.push({ tellingId: t.id, heard: s.whole ? s.sentence.trim() : s.heard.trim(), sentence: s.sentence.trim(), whole: s.whole });
+      }
+    }
+    if (spots.length) {
+      const voiceMap = new Map(voices.map((v) => [v.id, v]));
+      await db.unclearSpot.createMany({
+        data: spots.slice(0, UNCLEAR_MAX).map((s, order) => {
+          const t = voiceMap.get(s.tellingId)!;
+          const at = t.text!.indexOf(s.sentence);
+          const dur = t.durationSec ?? 0;
+          const mid = dur && at >= 0 ? (dur * (at + s.sentence.length / 2)) / t.text!.length : null;
+          return {
+            projectId,
+            tellingId: s.tellingId,
+            order,
+            heard: s.heard,
+            sentence: s.sentence,
+            whole: s.whole,
+            startSec: mid == null ? null : Math.max(0, mid - 4),
+            endSec: mid == null ? null : Math.min(dur, mid + 4),
+          };
+        }),
+      });
+      await setStatus(projectId, "unclear");
+      await logEvent(projectId, "unclear_found", { count: spots.length });
+    } else {
+      await makeOwn(projectId);
+    }
+  } catch (error) {
+    await setStatus(projectId, "hearing_failed");
+    await logEvent(projectId, "hearing_failed", { error: describeError(error) });
+  }
+}
+
+/** The customer answered one unclear spot. When all are answered the own text is made. */
+export async function answerUnclear(projectId: string, spotId: string, answer: "ok" | "removed" | { fixed: string }) {
+  const spot = await db.unclearSpot.findFirst({ where: { id: spotId, projectId, status: "open" } });
+  if (!spot) return;
+  await db.unclearSpot.update({
+    where: { id: spot.id },
+    data: typeof answer === "string" ? { status: answer } : { status: "fixed", fixedText: answer.fixed.trim() },
+  });
+  const open = await db.unclearSpot.count({ where: { projectId, status: "open" } });
+  if (!open) await setStatus(projectId, "own_making");
+}
+
+/** The story as the customer confirmed it: transcripts with the unclear spots answered. */
+async function confirmedSource(projectId: string) {
+  const [tellings, spots] = await Promise.all([
+    storyTellings(projectId),
+    db.unclearSpot.findMany({ where: { projectId, status: { in: ["fixed", "removed"] } } }),
+  ]);
+  return tellings
+    .filter((t) => t.text?.trim())
+    .map((t) => {
+      let text = t.text!;
+      for (const s of spots.filter((x) => x.tellingId === t.id)) {
+        const fixed = s.status === "removed" ? "" : s.whole ? (s.fixedText ?? "") : s.sentence.replace(s.heard, s.fixedText ?? s.heard);
+        text = text.replace(s.sentence, fixed);
+      }
+      return text.replace(/\s{2,}/g, " ").trim();
+    })
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+// --- ② B1: own words (말씀 그대로) -------------------------------------------
+
+const TextSchema = z.object({
+  paragraphs: z.array(z.array(z.string())),
+  note: z.string(),
+});
+
+async function newDraft(projectId: string, kind: "own" | "polished", title: string, paras: Sentence[][], aiNote: string | null, checks: object[]) {
+  const last = await db.draft.findFirst({ where: { projectId }, orderBy: { version: "desc" } });
+  return db.draft.create({
+    data: {
+      projectId,
+      version: (last?.version ?? 0) + 1,
+      kind,
+      status: "generating",
+      createdBy: "ai",
+      title,
+      aiNote,
+      checks,
+      paragraphs: {
+        create: paras.map((sent, order) => ({
+          order,
+          heading: "",
+          text: sent.map((x) => x.s).join(" "),
+          sentences: sent,
+          sources: [],
+          showingIds: [],
+          changed: sent.some((x) => x.y),
+        })),
+      },
+    },
+  });
+}
+
+/** Own words, only fillers and repeats taken out (DEC-016 3절 1). Background. */
+export async function makeOwn(projectId: string) {
+  await setStatus(projectId, "own_making");
+  try {
+    const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+    const source = await confirmedSource(projectId);
+    const out = await callClaude(
+      projectId,
+      "own_text",
+      TextSchema,
+      `어르신이 말한 것을 받아쓴 글을 "말씀 그대로"의 읽을 수 있는 글로 정리합니다.
+- 하는 일은 딱 세 가지: ① "음", "그러니까", "뭐", "저기" 같은 군말 빼기 ② 같은 말을 바로 되풀이한 것("제대로, 제대로")은 한 번만 ③ 문장부호를 넣고 문장과 문단을 나누기.
+- 낱말, 순서, 말투, 사투리, 높임은 바꾸지 않습니다. 새 낱말을 보태지 않습니다. 문장을 다듬거나 순서를 옮기지 않습니다.
+- paragraphs: 문단마다 문장 목록. note: 빈 글.`,
+      `주제: ${project.topic ?? ""}\n\n${source}`,
+      { model: fixModel(), effort: "low", maxTokens: 16000 },
+    );
+    let paras: Sentence[][] = (out?.paragraphs ?? []).map((p) => p.map((s) => s.trim()).filter(Boolean).map((s) => ({ s }))).filter((p) => p.length);
+    // Automatic check: the own text may only use the customer's own words. Otherwise use the plain transcript.
+    const weak = paras.flat().filter((x) => coverage(x.s, source) < 0.8);
+    const checks = [{ name: "말씀 그대로", ok: paras.length > 0 && weak.length === 0, detail: weak.length ? `원래 말씀에 없는 말이 많은 문장 ${weak.length}개 → 받아쓴 글로 바꿈` : "" }];
+    if (!paras.length || weak.length) {
+      paras = source.split(/\n{2,}/).map((p) => splitSentences(p).map((s) => ({ s }))).filter((p) => p.length);
+    }
+    const d = await newDraft(projectId, "own", project.topic ?? "", paras, null, checks);
+    await db.draft.update({ where: { id: d.id }, data: { status: "customer_review" } });
+    await setStatus(projectId, "own_review");
+    await logEvent(projectId, "own_text_ready", { draftId: d.id, checksOk: checks[0].ok });
+  } catch (error) {
+    await setStatus(projectId, "hearing_failed");
+    await logEvent(projectId, "own_text_failed", { error: describeError(error) });
+  }
+}
+
+// --- ② A3/B2: polished text (AI가 다듬은 글) ---------------------------------
+
+const POLISH_SYSTEM = `당신은 SayAndKeep의 글 다듬는 사람입니다. 어르신이 말한 "말씀 그대로의 글"을 YouTube 영상 내레이션으로 읽힐 글로 다듬습니다.
+가장 중요한 원칙
+- 말씀에 있는 것만 씁니다. 말하지 않은 사건, 사람, 이름, 연도, 숫자, 장소, 감정, 교훈을 지어내지 않습니다.
+- 고객의 말투와 1인칭을 그대로 둡니다(반말이면 반말). 문학적으로 부풀리지 않습니다.
+- 하는 일: 같은 말 한 번만, 흩어진 이야기 순서 정리, 너무 긴 문장 나누기, 듣기 좋게 문장 다듬기.
+- 영상 길이에 맞게 분량을 맞춥니다(소리 내어 읽기 1초에 5글자쯤). 짧은 이야기는 짧게 둡니다.
+형식
+- paragraphs: 문단마다 문장 목록(문단 2~5문장).
+- note: 고객에게 보여 줄 "AI가 한 일"을 한두 문장, 쉬운 존댓말로. 초·분 같은 숫자나 "영상 길이" 이야기는 쓰지 않습니다. 예: "말씀 순서를 정리하고 같은 말은 한 번만 넣었어요. 말투는 그대로예요."`;
+
+/** "AI가 다듬어 주세요" (DEC-016). Background. Tim's switch decides who sees it first (DEC-012 5절 3). */
+export async function polish(projectId: string) {
+  await setStatus(projectId, "polishing");
+  try {
+    const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+    const own = await db.draft.findFirst({
+      where: { projectId, kind: "own" },
+      orderBy: { version: "desc" },
+      include: { paragraphs: { orderBy: { order: "asc" } } },
+    });
+    if (!own) throw new Error("no own text");
+    const ownText = own.paragraphs.map((p) => p.text).join("\n\n");
+    const out = await callClaude(
+      projectId,
+      "polish",
+      TextSchema,
+      POLISH_SYSTEM,
+      `주제: ${project.topic ?? ""}\n영상 길이: 약 ${project.targetSec}초\n\n말씀 그대로의 글:\n${ownText}`,
+      { effort: "high", maxTokens: 24000 },
+    );
+    const paras: Sentence[][] = (out?.paragraphs ?? []).map((p) => p.map((s) => s.trim()).filter(Boolean).map((s) => ({ s }))).filter((p) => p.length);
+    if (!paras.length) throw new Error("다듬은 글을 만들지 못했습니다.");
+    const extra = paras.flat().filter((x) => newNumbers(x.s, ownText).length);
+    const checks = [{ name: "없던 숫자", ok: !extra.length, detail: extra.map((x) => x.s).join(" / ").slice(0, 300) }];
+    const d = await newDraft(projectId, "polished", project.topic ?? "", paras, out?.note?.trim() || null, checks);
+    const toTim = project.gateDraft || !checks[0].ok;
+    await db.draft.update({ where: { id: d.id }, data: { status: toTim ? "tim_review" : "customer_review" } });
+    await setStatus(projectId, toTim ? "draft_tim_review" : "draft_customer_review");
+    await logEvent(projectId, "polished_ready", { draftId: d.id, to: toTim ? "tim" : "customer" });
+  } catch (error) {
+    await setStatus(projectId, "draft_failed");
+    await logEvent(projectId, "polish_failed", { error: describeError(error) });
+  }
+}
+
+// --- ② C/D: opinions and fixes (DEC-013) --------------------------------------
+
+const FixSchema = z.object({
+  found: z.boolean(),
+  fixes: z.array(
+    z.object({
+      kind: z.enum(["change", "insert", "delete"]),
+      n: z.number().int(),
+      after: z.string(),
+      said: z.string(),
+    }),
+  ),
+});
+
+const FIX_SYSTEM = `어르신이 다듬은 글을 읽고 의견을 말했습니다. 의견대로 고칠 문장을 찾아 고친 안을 냅니다.
+- 글의 문장마다 [번호]가 있습니다. 고칠 문장 번호(n)를 정확히 고릅니다.
+- kind: change(그 문장을 고침, after=고친 문장), delete(그 문장을 뺌, after=""), insert(n번 문장 뒤에 새 문장을 넣음, 맨 앞이면 n=-1, after=새 문장).
+- 고칠 곳만 고칩니다. 다른 문장은 건드리지 않습니다. 고친 문장도 고객의 말투 그대로.
+- 의견에도 원래 말씀에도 없는 이름·숫자·연도·장소를 새로 만들지 않습니다.
+- "더 짧게", "말투를 더 …" 같은 글 전체 의견이면 바뀌는 문장을 모두 냅니다(많아도 12개).
+- said: 그 고친 곳이 고객의 어느 말에서 왔는지 한 줄(고객 말 그대로 줄여서).
+- 고객이 누른 문장이 있으면 그 문장을 고치는 것입니다.
+- 어느 문장인지 알 수 없으면 found=false, fixes=[].`;
+
+/** The draft the customer is reading now. */
+export async function readingText(projectId: string) {
+  return db.draft.findFirst({
+    where: { projectId, status: "customer_review" },
+    orderBy: { version: "desc" },
+    include: { paragraphs: { orderBy: { order: "asc" } } },
+  });
+}
+
+/** The customer's opinion on the polished text. Over the hidden limit it goes to Tim. */
+export async function sendOpinion(projectId: string, text: string, sentenceNo: number | null) {
+  const draft = await readingText(projectId);
+  if (!draft || draft.kind !== "polished") throw new Error("지금은 고칠 수 없어요.");
+  const project = await db.project.update({ where: { id: projectId }, data: { opinionRounds: { increment: 1 } } });
+  const over = project.opinionRounds > OPINION_LIMIT;
+  const op = await db.opinion.create({
+    data: { projectId, draftId: draft.id, text: text.slice(0, 3000), sentenceNo, status: over ? "to_tim" : "working" },
+  });
+  await logEvent(projectId, over ? "opinion_over_limit" : "opinion", { opinionId: op.id });
+  if (over) {
+    await setStatus(projectId, "revision_tim");
+    return null;
+  }
+  await setStatus(projectId, "fixing");
+  return op.id;
+}
+
+/** Find the sentences the opinion is about and propose fixes. Background. */
+export async function findFixes(projectId: string, opinionId: string) {
+  const op = await db.opinion.findUniqueOrThrow({ where: { id: opinionId } });
+  try {
+    const draft = await db.draft.findUniqueOrThrow({ where: { id: op.draftId }, include: { paragraphs: { orderBy: { order: "asc" } } } });
+    const list = numbered(draft.paragraphs);
+    const own = await db.draft.findFirst({ where: { projectId, kind: "own" }, orderBy: { version: "desc" }, include: { paragraphs: true } });
+    const source = (own?.paragraphs ?? []).map((p) => p.text).join(" ");
+    const picked = op.sentenceNo != null && list[op.sentenceNo] ? `\n\n고객이 누른 문장: [${op.sentenceNo}] ${list[op.sentenceNo].s}` : "";
+    const out = await callClaude(
+      projectId,
+      "fixes",
+      FixSchema,
+      FIX_SYSTEM,
+      `글:\n${list.map((x) => `[${x.n}] ${x.s}`).join("\n")}\n\n원래 말씀(사실 확인용):\n${source}\n\n고객 의견:\n${op.text}${picked}`,
+      { model: fixModel(), effort: "medium", maxTokens: 8000 },
+    );
+    const facts = `${source} ${op.text}`;
+    const fixes = (out?.found ? out.fixes : [])
+      .filter((f) => (f.kind === "insert" ? f.n >= -1 && f.n < list.length : f.n >= 0 && f.n < list.length))
+      .filter((f) => f.kind === "delete" || (f.after.trim() && !newNumbers(f.after, facts).length))
+      .filter((f) => f.kind !== "change" || f.after.trim() !== list[f.n].s)
+      .slice(0, 12);
+    if (!fixes.length) {
+      await db.opinion.update({ where: { id: op.id }, data: { status: "not_found" } });
+      await setStatus(projectId, "draft_customer_review");
+      return;
+    }
+    await db.fix.createMany({
+      data: fixes.map((f, order) => ({
+        opinionId: op.id,
+        order,
+        kind: f.kind,
+        sentenceNo: f.n,
+        before: f.kind === "insert" ? "" : list[f.n].s,
+        after: f.kind === "delete" ? "" : f.after.trim(),
+        said: f.said.trim().slice(0, 200) || op.text.slice(0, 80),
+      })),
+    });
+    await setStatus(projectId, "fix_review");
+  } catch (error) {
+    await db.opinion.update({ where: { id: op.id }, data: { status: "not_found" } });
+    await setStatus(projectId, "draft_customer_review");
+    await logEvent(projectId, "fixes_failed", { error: describeError(error) });
+  }
+}
+
+/** The fixes being shown now ("고칠 곳 1 / 2"). */
+export async function openFixes(projectId: string) {
+  const op = await db.opinion.findFirst({ where: { projectId, status: "working" }, orderBy: { createdAt: "desc" }, include: { fixes: { orderBy: { order: "asc" } } } });
+  return op;
+}
+
+/** [좋아요] or [여기가 아니에요] on one fix. When none is left, the text is rebuilt. */
+export async function answerFix(projectId: string, fixId: string, answer: "ok" | "wrong") {
+  const fix = await db.fix.findFirst({ where: { id: fixId, status: "proposed", opinion: { projectId, status: "working" } } });
+  if (!fix) return "gone" as const;
+  await db.fix.update({ where: { id: fix.id }, data: { status: answer } });
+  const left = await db.fix.count({ where: { opinionId: fix.opinionId, status: "proposed" } });
+  if (left) return "next" as const;
+  await applyFixes(projectId, fix.opinionId);
+  return answer === "wrong" ? ("pick" as const) : ("done" as const);
+}
+
+const RedoSchema = z.object({ after: z.string() });
+
+/** [다르게 고쳐 주세요]: the customer says it again; only that sentence is rewritten. */
+export async function redoFix(projectId: string, fixId: string, words: string) {
+  const fix = await db.fix.findFirst({ where: { id: fixId, status: "proposed", opinion: { projectId } }, include: { opinion: true } });
+  if (!fix) return;
+  const out = await callClaude(
+    projectId,
+    "fix_redo",
+    RedoSchema,
+    `어르신의 글 한 문장을 고칩니다. 고객이 다시 말한 대로 고친 문장(after) 하나만 냅니다. 고객의 말투 그대로, 새 이름·숫자를 지어내지 않습니다.`,
+    `지금 문장: ${fix.before || "(새로 넣는 문장)"}\n처음 고친 안: ${fix.after}\n처음 의견: ${fix.opinion.text}\n고객이 다시 한 말: ${words}`,
+    { model: fixModel(), effort: "low", maxTokens: 2000 },
+  );
+  if (out?.after?.trim()) await db.fix.update({ where: { id: fix.id }, data: { after: out.after.trim(), said: words.slice(0, 200) } });
+}
+
+/** Put the confirmed fixes into a new version; changed sentences are yellow. */
+async function applyFixes(projectId: string, opinionId: string) {
+  const op = await db.opinion.findUniqueOrThrow({ where: { id: opinionId }, include: { fixes: true } });
+  const draft = await db.draft.findUniqueOrThrow({ where: { id: op.draftId }, include: { paragraphs: { orderBy: { order: "asc" } } } });
+  const ok = op.fixes.filter((f) => f.status === "ok");
+  if (!ok.length) {
+    await db.opinion.update({ where: { id: op.id }, data: { status: "done" } });
+    await setStatus(projectId, "draft_customer_review");
+    return;
+  }
+  const list = numbered(draft.paragraphs);
+  const byPara: Sentence[][] = draft.paragraphs.map(() => []);
+  const inserts = (n: number) => ok.filter((f) => f.kind === "insert" && f.sentenceNo === n).map((f) => ({ s: f.after, y: 1 as const }));
+  if (byPara.length) byPara[0].push(...inserts(-1));
+  for (const x of list) {
+    const f = ok.find((k) => k.kind !== "insert" && k.sentenceNo === x.n);
+    if (!f) byPara[x.para].push({ s: x.s });
+    else if (f.kind === "change") byPara[x.para].push({ s: f.after, y: 1 });
+    byPara[x.para].push(...inserts(x.n));
+  }
+  const paras = byPara.filter((p) => p.length);
+  const n = ok.length;
+  const d = await newDraft(projectId, "polished", draft.title, paras, `말씀하신 대로 ${n}곳을 고쳤어요. 고친 곳은 노란색이에요.`, []);
+  await db.$transaction([
+    db.draft.update({ where: { id: draft.id }, data: { status: "superseded" } }),
+    db.draft.update({ where: { id: d.id }, data: { status: "customer_review" } }),
+    db.opinion.update({ where: { id: op.id }, data: { status: "done" } }),
+  ]);
+  await setStatus(projectId, "draft_customer_review");
+  await logEvent(projectId, "fixes_applied", { count: n, draftId: d.id });
+}
+
+// --- ② E: decide ---------------------------------------------------------------
+
+/** "…정할까요?" → the chosen text is fixed and the video scenario starts (stage 6). */
+export async function approveText(projectId: string, kind: "own" | "polished") {
+  const draft = await db.draft.findFirst({
+    where: { projectId, kind, status: { in: ["customer_review", "superseded"] } },
+    orderBy: { version: "desc" },
+  });
+  if (!draft) throw new Error("정할 글이 없어요.");
+  await db.$transaction([
+    db.draft.updateMany({ where: { projectId, id: { not: draft.id }, status: { in: ["customer_review", "tim_review"] } }, data: { status: "superseded" } }),
+    db.draft.update({ where: { id: draft.id }, data: { status: "approved", approvedAt: new Date() } }),
+    db.project.update({ where: { id: projectId }, data: { textMode: kind, stage: 6, status: "scenario_generating" } }),
+  ]);
+  await logEvent(projectId, "draft_approved", { version: draft.version, kind });
+}
+
+export async function startScenario(projectId: string) {
+  await generateScenario(projectId);
+}

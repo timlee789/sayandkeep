@@ -36,6 +36,27 @@ export const STATUS: Record<string, { label: string; next: "customer" | "tim" | 
   video_customer_review: { label: "고객이 영상 보는 중", next: "customer" },
   video_comment: { label: "영상에 고객 의견 (Tim 확인)", next: "tim" },
   video_approved: { label: "영상 승인 완료", next: "wait" },
+  // Customer UI v9 (design v9)
+  hearing: { label: "받아쓰기·안 들린 곳 찾는 중", next: "wait" },
+  hearing_failed: { label: "받아쓰기 실패 (Tim 확인)", next: "tim" },
+  unclear: { label: "고객이 안 들린 곳 확인 중", next: "customer" },
+  own_making: { label: "말씀 그대로 글 만드는 중", next: "wait" },
+  own_review: { label: "고객이 말씀 글 보고 다듬을지 고르는 중", next: "customer" },
+  polishing: { label: "AI가 글 다듬는 중", next: "wait" },
+  fixing: { label: "고객 의견으로 고칠 곳 찾는 중", next: "wait" },
+  fix_review: { label: "고객이 고칠 곳 하나씩 확인 중", next: "customer" },
+  youtube_preparing: { label: "YouTube 제목·설명·썸네일 만드는 중", next: "wait" },
+  youtube_review: { label: "고객이 YouTube 올릴 것 보는 중", next: "customer" },
+  youtube_failed: { label: "YouTube 준비 실패 (Tim 확인)", next: "tim" },
+  done: { label: "완성 (YouTube 올릴 것 승인)", next: "tim" },
 };
 
 export const statusLabel = (s: string) => STATUS[s]?.label ?? s;
+
+/** Which of the 4 steps a status belongs to (이야기 / 글 다듬기 / 장면 / 영상). */
+export function stepOf(status: string, hasTopic: boolean) {
+  if (status === "telling") return 0;
+  if (/^(scenario_|scene_)/.test(status)) return 2;
+  if (/^(collecting_assets|assets_ready|video_|youtube_|done)/.test(status)) return 3;
+  return hasTopic ? 1 : 0;
+}

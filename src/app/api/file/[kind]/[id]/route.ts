@@ -18,6 +18,12 @@ export async function GET(request: Request, ctx: RouteContext<"/api/file/[kind]/
   } else if (kind === "asset") {
     const a = await db.sceneAsset.findUnique({ where: { id }, include: { scene: { include: { scenario: true } } } });
     if (a) file = { projectId: a.scene.scenario.projectId, path: a.filePath, mime: a.mime, uploader: a.participantId };
+  } else if (kind === "thumb") {
+    // v9 YouTube thumbnails: /api/file/thumb/<projectId>-<n>
+    const [pid, n] = id.split("-");
+    const pack = await db.youtubePack.findUnique({ where: { projectId: pid } });
+    const path = Array.isArray(pack?.thumbs) ? (pack.thumbs as string[])[Number(n)] : undefined;
+    if (pack && path) file = { projectId: pack.projectId, path, mime: "image/png" };
   } else if (kind === "voice") {
     const t = await db.telling.findUnique({ where: { id } });
     if (t?.audioPath) file = { projectId: t.projectId, path: t.audioPath, mime: t.audioMime ?? "audio/webm" };

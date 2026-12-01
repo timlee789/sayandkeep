@@ -1,0 +1,140 @@
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
+import { useFormStatus } from "react-dom";
+
+/** Bottom sheet (or a dialog in the middle with center). */
+export function Sheet({ open, onClose, center, children }: { open: boolean; onClose: () => void; center?: boolean; children: ReactNode }) {
+  if (!open) return null;
+  return (
+    <div className={`k-shade${center ? " center" : ""}`} onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="k-sheet" role="dialog" aria-modal="true">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** [도움]: call or text the person in charge, bigger letters. No read-aloud (DEC-010). */
+export function HelpButton({ phone }: { phone: string }) {
+  const [open, setOpen] = useState(false);
+  const [big, setBig] = useState(false);
+  useEffect(() => {
+    const on = localStorage.getItem("sk_big") === "1";
+    document.querySelectorAll("[data-k]").forEach((el) => el.classList.toggle("big", on));
+  }, []);
+  const toggle = () => {
+    const on = !big;
+    setBig(on);
+    localStorage.setItem("sk_big", on ? "1" : "0");
+    document.querySelectorAll("[data-k]").forEach((el) => el.classList.toggle("big", on));
+  };
+  return (
+    <>
+      <button type="button" className="k-help" onClick={() => { setBig(localStorage.getItem("sk_big") === "1"); setOpen(true); }}>
+        도움
+      </button>
+      <Sheet open={open} onClose={() => setOpen(false)}>
+        <h3>무엇을 도와드릴까요?</h3>
+        {phone ? (
+          <>
+            <a className="k-btn k-white" href={`tel:${phone}`}>📞 담당자에게 전화하기</a>
+            <a className="k-btn k-white" href={`sms:${phone}`}>💬 문자 보내기</a>
+          </>
+        ) : (
+          <p className="k-mute">담당자 연락처를 준비하고 있어요.</p>
+        )}
+        <button type="button" className="k-btn k-white" onClick={toggle}>
+          🔠 글씨 {big ? "보통으로" : "크게"}
+        </button>
+        <button type="button" className="k-btn k-primary" onClick={() => setOpen(false)}>
+          닫기
+        </button>
+      </Sheet>
+    </>
+  );
+}
+
+/** A submit button that shows it is working. */
+export function Submit({ children, className = "k-btn k-primary", name, value }: { children: ReactNode; className?: string; name?: string; value?: string }) {
+  const { pending } = useFormStatus();
+  return (
+    <button className={className} disabled={pending} name={name} value={value}>
+      {pending ? "잠시만요…" : children}
+    </button>
+  );
+}
+
+/** A button that asks once ("…정할까요?") before running a server action. */
+export function ConfirmButton({
+  label,
+  className = "k-btn k-primary",
+  title,
+  body,
+  yes = "네",
+  no = "아니요",
+  action,
+}: {
+  label: ReactNode;
+  className?: string;
+  title: string;
+  body?: ReactNode;
+  yes?: string;
+  no?: string;
+  action: () => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className={className} onClick={() => setOpen(true)}>
+        {label}
+      </button>
+      <Sheet open={open} onClose={() => setOpen(false)} center>
+        <h3>{title}</h3>
+        {body && <p style={{ margin: 0 }}>{body}</p>}
+        <form action={action} className="k-stack">
+          <Submit>{yes}</Submit>
+        </form>
+        <button type="button" className="k-btn k-white" onClick={() => setOpen(false)}>
+          {no}
+        </button>
+      </Sheet>
+    </>
+  );
+}
+
+/** A button that opens a sheet with any content (forms inside are server actions). */
+export function SheetButton({
+  label,
+  className = "k-btn k-white",
+  children,
+  center,
+  closeOnSubmit,
+}: {
+  label: ReactNode;
+  className?: string;
+  children: ReactNode;
+  center?: boolean;
+  closeOnSubmit?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className={className} onClick={() => setOpen(true)}>
+        {label}
+      </button>
+      <Sheet open={open} onClose={() => setOpen(false)} center={center}>
+        {closeOnSubmit ? (
+          <div className="k-stack" onSubmit={() => setTimeout(() => setOpen(false), 400)}>
+            {children}
+          </div>
+        ) : (
+          children
+        )}
+        <button type="button" className="k-btn k-white" onClick={() => setOpen(false)}>
+          닫기
+        </button>
+      </Sheet>
+    </>
+  );
+}
