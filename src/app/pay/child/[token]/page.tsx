@@ -13,7 +13,7 @@ async function ChildPayInner({ params, searchParams }: PageProps<"/pay/child/[to
   const pay = await paymentByChildToken(token);
   if (!pay) {
     return (
-      <Shell who="SayAndKeep">
+      <Shell who="SayAndKeep" back="history">
         <h1>이 링크는 쓸 수 없어요</h1>
       </Shell>
     );
@@ -21,7 +21,7 @@ async function ChildPayInner({ params, searchParams }: PageProps<"/pay/child/[to
   const account = await db.account.findUniqueOrThrow({ where: { id: pay.accountId } });
   if (done || pay.status === "paid") {
     return (
-      <Shell who="SayAndKeep">
+      <Shell who="SayAndKeep" back="history">
         <div className="k-wait">
           <div className="big">✅</div>
           <h1>고맙습니다</h1>
@@ -31,7 +31,7 @@ async function ChildPayInner({ params, searchParams }: PageProps<"/pay/child/[to
     );
   }
   return (
-    <Shell who="SayAndKeep">
+    <Shell who="SayAndKeep" back="history">
       <h1>부모님의 이야기 영상 값을 내 주세요</h1>
       <p className="k-mute">{showPhone(account.phone)} 님이 부탁하셨어요.</p>
       <div className="k-price">

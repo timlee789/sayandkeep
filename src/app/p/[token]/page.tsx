@@ -19,7 +19,7 @@ async function Pick({ params, searchParams }: PageProps<"/p/[token]">) {
   if (found && found.project.flow === "v1") return <LegacyPage params={params} searchParams={searchParams} />;
   if (!found || found.participant.role !== "subject") {
     return (
-      <Shell who="SayAndKeep">
+      <Shell who="SayAndKeep" back="/">
         <h1>이 링크는 쓸 수 없어요</h1>
         <p>링크가 바뀌었을 수 있어요. 첫 화면에서 [이어서 하기]를 누르시거나 [도움]을 눌러 주세요.</p>
         <a className="k-btn k-primary" href="/start?back=1" style={{ marginTop: 16 }}>이어서 하기</a>

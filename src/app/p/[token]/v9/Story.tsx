@@ -1,11 +1,11 @@
 import { db } from "@/lib/db";
 import type { resolveToken } from "@/lib/access";
-import { Shell, Waiting } from "@/components/v9/Shell";
+import { Shell, Waiting, type Back } from "@/components/v9/Shell";
 import { stepOf } from "@/lib/status";
 import { ConfirmButton, SheetButton, Submit } from "@/components/v9/Client";
 import { AutoRefresh, Recorder } from "@/components/v9/Recorder";
 import { numbered, openFixes, readSeconds, readingText, showMinutes } from "@/lib/story";
-import { doneTelling, sayTopicAgain, tryAgain, useOwnWords, usePolished, useTopic, writeStory, writeTopic, askPolish } from "../v9actions";
+import { backFixes, backOwn, backTelling, backTopic, backUnclear, doneTelling, sayTopicAgain, tryAgain, useOwnWords, usePolished, useTopic, writeStory, writeTopic, askPolish } from "../v9actions";
 import { FixCard, OpinionArea, PhotoUpload, UnclearCard } from "./Parts";
 import { ScenesStage, VideoStage } from "./Later";
 
@@ -39,8 +39,17 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
   const who = `${participant.name && participant.name !== "고객" ? `${participant.name}님의` : "나의"} 이야기`;
   const status = project.status;
   const step = stepOf(status, Boolean(project.topic));
+  // "‹ 이전": one step back where that makes sense, otherwise out to 내 이야기 (or the first page)
+  const exit = project.accountId ? "/my" : "/";
+  const BACK: Record<string, Back> = {
+    unclear: backUnclear.bind(null, token),
+    own_review: backTelling.bind(null, token),
+    draft_customer_review: backOwn.bind(null, token),
+    fix_review: backFixes.bind(null, token),
+  };
+  const back: Back = status === "telling" ? (project.topic ? backTopic.bind(null, token) : exit) : (BACK[status] ?? exit);
   const frame = (children: React.ReactNode, foot?: React.ReactNode) => (
-    <Shell who={who} step={step} foot={foot}>
+    <Shell who={who} step={step} foot={foot} back={back}>
       {children}
     </Shell>
   );
@@ -292,8 +301,8 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
   }
 
   // ③ 장면 · ④ 영상
-  if (step === 2) return <ScenesStage token={token} found={found} who={who} sp={sp} />;
-  if (step === 3) return <VideoStage token={token} found={found} who={who} />;
+  if (step === 2) return <ScenesStage token={token} found={found} who={who} sp={sp} exit={exit} />;
+  if (step === 3) return <VideoStage token={token} found={found} who={who} exit={exit} />;
 
   return frame(<Waiting title="잠시만 기다려 주세요" body="담당자가 확인하고 있어요." />);
 }

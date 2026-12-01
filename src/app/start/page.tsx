@@ -11,7 +11,7 @@ async function StartInner({ searchParams }: PageProps<"/start">) {
   const a = await currentAccount();
   if (a) redirect(back ? "/my" : "/pay");
   return (
-    <Shell who="시작하기">
+    <Shell who="시작하기" back="/">
       <GateDots n={0} back={back} />
       <h1>전화번호를 넣어 주세요</h1>
       <PhoneForm back={back} />

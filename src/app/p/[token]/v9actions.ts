@@ -10,6 +10,12 @@ import {
   answerFix,
   answerUnclear,
   approveText,
+  backFromUnclear,
+  backToOwn,
+  backToTelling,
+  backToTopic,
+  stopFixes,
+  unparkPolished,
   confirmTopic,
   findFixes,
   heardTopic,
@@ -113,8 +119,11 @@ export async function useOwnWords(token: string) {
 export async function askPolish(token: string) {
   const { project } = await ctx(token, "own_review");
   await db.draft.updateMany({ where: { projectId: project.id, kind: "own", status: "customer_review" }, data: { status: "superseded" } });
-  await db.project.update({ where: { id: project.id }, data: { status: "polishing" } });
-  after(() => polish(project.id));
+  // came back from the polished text with "‹ 이전": show it again instead of polishing again
+  if (!(await unparkPolished(project.id))) {
+    await db.project.update({ where: { id: project.id }, data: { status: "polishing" } });
+    after(() => polish(project.id));
+  }
   refresh();
 }
 
@@ -274,4 +283,32 @@ export async function videoComment(token: string, words: string) {
   f.set("text", words);
   const { commentVideo } = await import("./actions");
   await commentVideo(token, f);
+}
+
+// "‹ 이전" ------------------------------------------------------------------
+
+export async function backTopic(token: string) {
+  const { project } = await ctx(token, "telling");
+  await backToTopic(project.id);
+  refresh();
+}
+export async function backUnclear(token: string) {
+  const { project } = await ctx(token, "unclear");
+  await backFromUnclear(project.id);
+  refresh();
+}
+export async function backTelling(token: string) {
+  const { project } = await ctx(token, "own_review");
+  await backToTelling(project.id);
+  refresh();
+}
+export async function backOwn(token: string) {
+  const { project } = await ctx(token, "draft_customer_review");
+  await backToOwn(project.id);
+  refresh();
+}
+export async function backFixes(token: string) {
+  const { project } = await ctx(token, "fix_review");
+  await stopFixes(project.id);
+  refresh();
 }

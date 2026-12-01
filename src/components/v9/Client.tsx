@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
+import { useRouter } from "next/navigation";
 
 /** Bottom sheet (or a dialog in the middle with center). */
 export function Sheet({ open, onClose, center, children }: { open: boolean; onClose: () => void; center?: boolean; children: ReactNode }) {
@@ -136,5 +137,19 @@ export function SheetButton({
         </button>
       </Sheet>
     </>
+  );
+}
+
+/** "‹ 이전" that goes to the browser's last page (or the first page when there is none). */
+export function BackHistory() {
+  const router = useRouter();
+  const go = () => {
+    if (window.history.length > 1) router.back();
+    else router.push("/");
+  };
+  return (
+    <button type="button" className="k-back" onClick={go}>
+      ‹ 이전
+    </button>
   );
 }

@@ -8,7 +8,7 @@ async function DoneInner({ searchParams }: PageProps<"/pay/done">) {
   const to = (await searchParams).to;
   const link = typeof to === "string" && to.startsWith("/p/") ? to : "/my";
   return (
-    <Shell who="시작하기" foot={<Link className="k-btn k-primary" href={link}>이야기 시작하기</Link>}>
+    <Shell who="시작하기" back="/my" foot={<Link className="k-btn k-primary" href={link}>이야기 시작하기</Link>}>
       <div className="k-wait">
         <div className="big">✅</div>
         <h1>

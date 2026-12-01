@@ -20,7 +20,7 @@ async function CheckoutInner({ searchParams }: PageProps<"/pay/checkout">) {
   const pay = await db.payment.findFirst({ where: { id, accountId: a.id, status: "pending" } });
   if (!pay) redirect("/pay");
   return (
-    <Shell who="결제 (시험 화면)">
+    <Shell who="결제 (시험 화면)" back="/pay">
       <p className="k-warn">
         <b>시험용 가짜 결제 화면이에요.</b> 돈이 나가지 않고, 카드 번호도 받지 않아요. 나중에 이 자리에 Stripe 결제 화면이 들어가요.
       </p>
