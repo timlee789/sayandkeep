@@ -530,7 +530,7 @@ model Opinion {
   draftId    String
   text       String
   sentenceNo Int? // when the customer tapped a sentence first
-  status     String   @default("new") // new | working | done | not_found | to_tim
+  status     String   @default("new") // new | working | done | dropped (nothing changed) | not_found | to_tim
   createdAt  DateTime @default(now())
   fixes      Fix[]
 }

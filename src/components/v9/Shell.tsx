@@ -1,19 +1,25 @@
 import type { ReactNode } from "react";
 import { helpPhone } from "@/lib/customer";
-import { HelpButton } from "./Client";
+import Link from "next/link";
+import { BackHistory, HelpButton } from "./Client";
 
 export { STEPS } from "./steps";
 import { STEPS } from "./steps";
 
 /** The same frame on every customer screen: name · 4 steps · [도움] · one big button at the bottom. */
+/** Where "‹ 이전" goes: a page, a server action that steps the story back, or the browser's last page. */
+export type Back = string | (() => Promise<void>) | "history";
+
 export function Shell({
   who,
   step = -1,
+  back,
   banner,
   foot,
   children,
 }: {
   who: string;
+  back?: Back;
   step?: number;
   banner?: ReactNode;
   foot?: ReactNode;
@@ -23,7 +29,18 @@ export function Shell({
     <div className="k" data-k>
       <header>
         <div className="k-top">
-          <span className="k-who">{who}</span>
+          <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+            {back === "history" ? (
+              <BackHistory />
+            ) : typeof back === "string" ? (
+              <Link className="k-back" href={back}>‹ 이전</Link>
+            ) : back ? (
+              <form action={back}>
+                <button className="k-back">‹ 이전</button>
+              </form>
+            ) : null}
+            <span className="k-who">{who}</span>
+          </span>
           <HelpButton phone={helpPhone()} />
         </div>
         {step >= 0 && (

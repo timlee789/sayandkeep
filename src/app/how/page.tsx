@@ -11,7 +11,7 @@ const HOW = [
 /** H2 — how it works. Open to everyone. */
 export default function How() {
   return (
-    <Shell who="SayAndKeep" foot={<Link className="k-btn k-primary" href="/start">시작하기</Link>}>
+    <Shell who="SayAndKeep" back="/" foot={<Link className="k-btn k-primary" href="/start">시작하기</Link>}>
       <h1>이렇게 만들어요</h1>
       {HOW.map(([t, b], i) => (
         <div key={t} className="k-howstep">

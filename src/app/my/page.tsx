@@ -20,6 +20,7 @@ async function MyInner() {
   return (
     <Shell
       who="내 이야기"
+      back="/"
       foot={
         <form action={newStory}>
           <Submit className="k-btn k-white">+ 새 이야기 시작하기{credits ? ` (묶음 ${credits}편 남음)` : ""}</Submit>

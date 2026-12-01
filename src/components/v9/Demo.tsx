@@ -29,7 +29,16 @@ type Screen = { step: number; body: React.ReactNode; foot?: React.ReactNode };
 export function Demo() {
   const [i, setI] = useState(0);
   const [fixed, setFixed] = useState(false);
-  const go = (n: number) => { setI(n); window.scrollTo(0, 0); };
+  const [hist, setHist] = useState<number[]>([]);
+  const go = (n: number) => { setHist((h) => [...h, i]); setI(n); window.scrollTo(0, 0); };
+  const back = () => {
+    const prev = hist[hist.length - 1];
+    if (prev === undefined) return;
+    setHist((h) => h.slice(0, -1));
+    if (prev === 4 && i === 5) setFixed(false);
+    setI(prev);
+    window.scrollTo(0, 0);
+  };
   const text = (arr: string[], yellow?: number) => (
     <div className="k-text">
       <p style={{ fontWeight: 800 }}>{TOPIC}</p>
@@ -236,7 +245,14 @@ export function Demo() {
     <div className="k" data-k>
       <header>
         <div className="k-top">
-          <span className="k-who">견본 이야기</span>
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            {hist.length ? (
+              <button type="button" className="k-back" onClick={back}>‹ 이전</button>
+            ) : (
+              <Link className="k-back" href="/">‹ 이전</Link>
+            )}
+            <span className="k-who">견본 이야기</span>
+          </span>
         </div>
         <div className="k-steps">
           {STEPS.map((t, k) => (

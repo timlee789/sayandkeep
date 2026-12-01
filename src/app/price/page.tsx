@@ -8,7 +8,7 @@ import { BUNDLE_STORIES, bundleCents, dollars, INCLUDED, launchCents, launchLeft
 async function PriceInner() {
   const left = await launchLeft();
   return (
-    <Shell who="SayAndKeep" foot={<Link className="k-btn k-primary" href="/start">시작하기</Link>}>
+    <Shell who="SayAndKeep" back="/" foot={<Link className="k-btn k-primary" href="/start">시작하기</Link>}>
       <h1>가격</h1>
       <div className="k-price">
         <div className="amt">

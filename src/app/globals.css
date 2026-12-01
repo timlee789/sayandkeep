@@ -38,6 +38,7 @@ body {
 .k.big { --fs: 26px; }
 .k header { position: sticky; top: 0; z-index: 3; background: #faf7f2; padding: 14px 18px 10px; }
 .k .k-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.k .k-back { flex: none; border: 2px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; font-size: calc(var(--fs) * .75); font-weight: 800; color: #1c1917; }
 .k .k-who { font-weight: 800; font-size: calc(var(--fs) * .9); }
 .k .k-help { border: 2px solid var(--teal); color: var(--teal); background: #fff; border-radius: 999px; padding: 6px 16px; font-size: calc(var(--fs) * .8); font-weight: 800; }
 .k .k-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 10px; }

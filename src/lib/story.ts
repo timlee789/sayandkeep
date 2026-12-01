@@ -381,7 +381,7 @@ const POLISH_SYSTEM = `당신은 SayAndKeep의 글 다듬는 사람입니다. �
 - 영상 길이에 맞게 분량을 맞춥니다(소리 내어 읽기 1초에 5글자쯤). 짧은 이야기는 짧게 둡니다.
 형식
 - paragraphs: 문단마다 문장 목록(문단 2~5문장).
-- note: 고객에게 보여 줄 "AI가 한 일"을 한두 문장, 쉬운 존댓말로. 초·분 같은 숫자나 "영상 길이" 이야기는 쓰지 않습니다. 예: "말씀 순서를 정리하고 같은 말은 한 번만 넣었어요. 말투는 그대로예요."`;
+- note: 고객에게 보여 줄 "AI가 한 일"을 한두 문장, 쉬운 존댓말로. 초·분 같은 숫자나 "영상 길이" 이야기는 쓰지 않습니다. "더 들려주시면" 같은 제안도 하지 않습니다(DEC-010). 예: "말씀 순서를 정리하고 같은 말은 한 번만 넣었어요. 말투는 그대로예요."`;
 
 /** "AI가 다듬어 주세요" (DEC-016). Background. Tim's switch decides who sees it first (DEC-012 5절 3). */
 export async function polish(projectId: string) {
@@ -551,12 +551,13 @@ export async function redoFix(projectId: string, fixId: string, words: string) {
 }
 
 /** Put the confirmed fixes into a new version; changed sentences are yellow. */
-async function applyFixes(projectId: string, opinionId: string) {
+export async function applyFixes(projectId: string, opinionId: string) {
   const op = await db.opinion.findUniqueOrThrow({ where: { id: opinionId }, include: { fixes: true } });
   const draft = await db.draft.findUniqueOrThrow({ where: { id: op.draftId }, include: { paragraphs: { orderBy: { order: "asc" } } } });
   const ok = op.fixes.filter((f) => f.status === "ok");
   if (!ok.length) {
-    await db.opinion.update({ where: { id: op.id }, data: { status: "done" } });
+    // nothing was changed: not counted as a round of fixes
+    await db.opinion.update({ where: { id: op.id }, data: { status: "dropped" } });
     await setStatus(projectId, "draft_customer_review");
     return;
   }
@@ -592,7 +593,7 @@ export async function approveText(projectId: string, kind: "own" | "polished") {
   });
   if (!draft) throw new Error("정할 글이 없어요.");
   await db.$transaction([
-    db.draft.updateMany({ where: { projectId, id: { not: draft.id }, status: { in: ["customer_review", "tim_review"] } }, data: { status: "superseded" } }),
+    db.draft.updateMany({ where: { projectId, id: { not: draft.id }, status: { in: ["customer_review", "tim_review", "parked"] } }, data: { status: "superseded" } }),
     db.draft.update({ where: { id: draft.id }, data: { status: "approved", approvedAt: new Date() } }),
     db.project.update({ where: { id: projectId }, data: { textMode: kind, stage: 6, status: "scenario_generating" } }),
   ]);
@@ -601,4 +602,63 @@ export async function approveText(projectId: string, kind: "own" | "polished") {
 
 export async function startScenario(projectId: string) {
   await generateScenario(projectId);
+}
+
+// --- "‹ 이전": one step back (customer UI v9) ---------------------------------------
+
+/** 본론 → 주제: the topic can be said again. What was told so far is kept. */
+export async function backToTopic(projectId: string) {
+  await db.project.update({ where: { id: projectId }, data: { topic: null, status: "telling", stage: 1 } });
+  await db.scopeItem.updateMany({ where: { projectId, key: "what" }, data: { confirmed: false } });
+  await logEvent(projectId, "back", { to: "topic" });
+}
+
+/** 잘 안 들린 곳: back to the one before (it can be answered again); from the first one, back to telling. */
+export async function backFromUnclear(projectId: string) {
+  const spots = await db.unclearSpot.findMany({ where: { projectId }, orderBy: { order: "asc" } });
+  const open = spots.findIndex((x) => x.status === "open");
+  const prev = open > 0 ? spots[open - 1] : open < 0 ? spots[spots.length - 1] : null;
+  if (prev) {
+    await db.unclearSpot.update({ where: { id: prev.id }, data: { status: "open", fixedText: null } });
+    await setStatus(projectId, "unclear");
+  } else {
+    await db.unclearSpot.deleteMany({ where: { projectId } });
+    await setStatus(projectId, "telling", 1);
+  }
+  await logEvent(projectId, "back", { to: prev ? "unclear" : "telling" });
+}
+
+/** 말씀하신 글 → 본론: tell more. The own text is made again afterwards. */
+export async function backToTelling(projectId: string) {
+  await db.draft.updateMany({ where: { projectId, status: { in: ["customer_review", "parked"] } }, data: { status: "superseded" } });
+  await db.unclearSpot.deleteMany({ where: { projectId } });
+  await setStatus(projectId, "telling", 1);
+  await logEvent(projectId, "back", { to: "telling" });
+}
+
+/** 다듬은 글 → 말씀하신 글. The polished text is kept aside, so choosing "AI가 다듬어 주세요" again brings it back. */
+export async function backToOwn(projectId: string) {
+  await db.draft.updateMany({ where: { projectId, kind: "polished", status: { in: ["customer_review", "tim_review"] } }, data: { status: "parked" } });
+  const own = await db.draft.findFirst({ where: { projectId, kind: "own" }, orderBy: { version: "desc" } });
+  if (own) await db.draft.update({ where: { id: own.id }, data: { status: "customer_review" } });
+  await setStatus(projectId, "own_review");
+  await logEvent(projectId, "back", { to: "own" });
+}
+
+/** The polished text kept aside by backToOwn, if any. */
+export async function unparkPolished(projectId: string) {
+  const d = await db.draft.findFirst({ where: { projectId, kind: "polished", status: "parked" }, orderBy: { version: "desc" } });
+  if (!d) return false;
+  await db.draft.update({ where: { id: d.id }, data: { status: "customer_review" } });
+  await setStatus(projectId, "draft_customer_review");
+  return true;
+}
+
+/** 이렇게 고칠게요 → 다듬은 글: fixes already liked are kept, the rest are dropped. */
+export async function stopFixes(projectId: string) {
+  const op = await db.opinion.findFirst({ where: { projectId, status: "working" }, orderBy: { createdAt: "desc" } });
+  if (!op) return setStatus(projectId, "draft_customer_review");
+  await db.fix.updateMany({ where: { opinionId: op.id, status: "proposed" }, data: { status: "wrong" } });
+  await applyFixes(projectId, op.id);
+  await logEvent(projectId, "back", { to: "polished" });
 }

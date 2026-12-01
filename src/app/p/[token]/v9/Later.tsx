@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import type { resolveToken } from "@/lib/access";
-import { Shell, Waiting } from "@/components/v9/Shell";
+import { Shell, Waiting, type Back } from "@/components/v9/Shell";
 import { ConfirmButton, SheetButton, Submit } from "@/components/v9/Client";
 import { AutoRefresh } from "@/components/v9/Recorder";
 import AssetUpload from "@/components/AssetUpload";
@@ -54,10 +54,10 @@ const VOICES: [string, string, string][] = [
 
 // --- ③ 장면 -------------------------------------------------------------------------
 
-export async function ScenesStage({ token, found, who, sp }: { token: string; found: Found; who: string; sp: SP }) {
+export async function ScenesStage({ token, found, who, sp, exit }: { token: string; found: Found; who: string; sp: SP; exit: string }) {
   const { project } = found;
-  const frame = (children: React.ReactNode, foot?: React.ReactNode) => (
-    <Shell who={who} step={2} foot={foot}>
+  const frame = (children: React.ReactNode, foot?: React.ReactNode, back: Back = exit) => (
+    <Shell who={who} step={2} foot={foot} back={back}>
       {children}
     </Shell>
   );
@@ -106,6 +106,7 @@ export async function ScenesStage({ token, found, who, sp }: { token: string; fo
             action={approveScenario.bind(null, token)}
           />
         ),
+        `/p/${token}?s=${scenes.length - 1}`,
       );
     }
     const s = scenes[i];
@@ -130,6 +131,7 @@ export async function ScenesStage({ token, found, who, sp }: { token: string; fo
           {i + 1 < scenes.length ? "좋아요, 다음" : "다 봤어요"}
         </Link>
       </div>,
+      i > 0 ? `/p/${token}?s=${i - 1}` : exit,
     );
   }
 
@@ -159,6 +161,8 @@ export async function ScenesStage({ token, found, who, sp }: { token: string; fo
           ))}
           {voiceChosen > 0 && <Link className="k-btn k-white" href={`/p/${token}`} style={{ marginTop: 12 }}>장면 목록으로</Link>}
         </>,
+        undefined,
+        voiceChosen ? `/p/${token}` : exit,
       );
     }
 
@@ -203,6 +207,7 @@ export async function ScenesStage({ token, found, who, sp }: { token: string; fo
           <p className="k-mute k-small" style={{ marginTop: 8 }}>사진을 고르시면 이 영상에 써도 된다고 허락하신 걸로 할게요.</p>
         </>,
         <Link className="k-btn k-white" href={`/p/${token}`}>장면 목록으로</Link>,
+        `/p/${token}`,
       );
     }
 
@@ -253,6 +258,7 @@ export async function ScenesStage({ token, found, who, sp }: { token: string; fo
           action={confirmScenePlan.bind(null, token)}
         />
       ),
+      `/p/${token}?voice=1`,
     );
   }
 
@@ -261,10 +267,10 @@ export async function ScenesStage({ token, found, who, sp }: { token: string; fo
 
 // --- ④ 영상 -------------------------------------------------------------------------
 
-export async function VideoStage({ token, found, who }: { token: string; found: Found; who: string }) {
+export async function VideoStage({ token, found, who, exit }: { token: string; found: Found; who: string; exit: string }) {
   const { project } = found;
   const frame = (children: React.ReactNode, foot?: React.ReactNode) => (
-    <Shell who={who} step={3} foot={foot}>
+    <Shell who={who} step={3} foot={foot} back={exit}>
       {children}
     </Shell>
   );

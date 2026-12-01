@@ -5,6 +5,7 @@ import { GateDots, Shell } from "@/components/v9/Shell";
 import { SheetButton } from "@/components/v9/Client";
 import { ChildForm, CouponForm } from "@/components/v9/Forms";
 import { BUNDLE_MONTHS, BUNDLE_STORIES, bundleCents, currentAccount, dollars, openPayment, priceCents, storyPrice } from "@/lib/customer";
+import { db } from "@/lib/db";
 import { goCheckout } from "../start/actions";
 
 /** G3 — payment for one story (DEC-017). Stripe later; the checkout is a fake page for now (DEC-018). */
@@ -14,11 +15,13 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
   const sp = await searchParams;
   const pay = await openPayment(a.id);
   const price = await storyPrice();
+  const stories = await db.project.count({ where: { accountId: a.id } });
   const bundle = bundleCents();
   const child = typeof sp.child === "string" ? sp.child : null;
   return (
     <Shell
       who="시작하기"
+      back={stories ? "/my" : "/"}
       foot={
         <form action={goCheckout.bind(null, "wallet", "one")}>
           <button className="k-btn k-black">Apple Pay · Google Pay로 내기</button>
