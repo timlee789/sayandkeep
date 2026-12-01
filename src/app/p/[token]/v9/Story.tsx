@@ -4,7 +4,7 @@ import { Shell, Waiting, type Back } from "@/components/v9/Shell";
 import { stepOf } from "@/lib/status";
 import { ConfirmButton, SheetButton, Submit } from "@/components/v9/Client";
 import { AutoRefresh, Recorder } from "@/components/v9/Recorder";
-import { numbered, openFixes, readSeconds, readingText, showMinutes } from "@/lib/story";
+import { numbered, openFixes, readSeconds, readingText, RECORD_MAX_SEC, RECORD_NOTICE_SEC, showMinutes, storySeconds } from "@/lib/story";
 import { backFixes, backOwn, backTelling, backTopic, backUnclear, doneTelling, sayTopicAgain, tryAgain, useOwnWords, usePolished, useTopic, writeStory, writeTopic, askPolish } from "../v9actions";
 import { KeepText } from "@/components/v9/Keep";
 import { FixCard, OpinionArea, PhotoUpload, UnclearCard } from "./Parts";
@@ -91,16 +91,33 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
 
   // ① 이야기 · 본론 녹음
   if (status === "telling") {
-    const [n, photos] = await Promise.all([
+    const [n, photos, used] = await Promise.all([
       db.telling.count({ where: { projectId: project.id, part: "story", excluded: false } }),
       db.showing.count({ where: { projectId: project.id } }),
+      storySeconds(project.id),
     ]);
+    const left = RECORD_MAX_SEC - used;
+    const usedMin = Math.floor(used / 60);
     return frame(
       <>
         <h1 style={{ fontSize: "calc(var(--fs) * 1.1)" }}>그럼 ‘{project.topic}’에 대해 말씀해 주세요.</h1>
-        <p className="k-mute" style={{ margin: 0 }}>편하게, 생각나는 대로요. 몇 번에 나눠 하셔도 돼요.</p>
-        {n > 0 && <p className="k-note">잘 받았어요. 더 하실 말씀이 있으면 이어서 해 주세요.</p>}
-        <Recorder token={token} part="story" maxSec={600} />
+        <p className="k-mute" style={{ margin: 0 }}>
+          편하게, 생각나는 대로요. 몇 번에 나눠 하셔도 돼요.
+          <br />
+          {showMinutes(project.targetSec)} 영상에는 {project.targetSec > 180 ? "10–20분" : "5–10분"} 말씀이면 충분해요.
+        </p>
+        {left <= 0 ? (
+          <p className="k-warn">
+            이 이야기는 녹음을 30분까지 받아요. 다 채우셨어요. 아래 [다 했어요]를 눌러 주세요. 남은 이야기는 다음 편에서 하시면 돼요.
+          </p>
+        ) : used >= RECORD_NOTICE_SEC ? (
+          <p className="k-note">
+            벌써 {usedMin}분 말씀하셨어요. 영상 한 편에는 충분해요. 더 하실 이야기는 다음 편으로 남겨 두셔도 돼요.
+          </p>
+        ) : (
+          n > 0 && <p className="k-note">잘 받았어요. 더 하실 말씀이 있으면 이어서 해 주세요.</p>
+        )}
+        {left > 0 && <Recorder token={token} part="story" maxSec={Math.min(600, left)} />}
         <div className="k-row">
           <WriteSheet k={`${project.id}:story`} title="글로 써 주세요" action={writeStory.bind(null, token)} placeholder="생각나는 대로 적으시면 돼요." />
           <PhotoButton token={token} />
@@ -108,7 +125,7 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
         {(n > 0 || photos > 0) && (
           <div className="k-history">
             <span>
-              지금까지 {n}번 말씀하셨어요{photos ? ` · 사진 ${photos}장` : ""}
+              지금까지 {n}번{used >= 60 ? ` · ${usedMin}분` : ""} 말씀하셨어요{photos ? ` · 사진 ${photos}장` : ""}
             </span>
           </div>
         )}

@@ -607,6 +607,14 @@ export async function approveText(projectId: string, kind: "own" | "polished") {
 
 const LENGTH_SLACK_SEC = 20;
 
+/** DEC-022: one story's recordings — a notice after 15 minutes, no more after 30. */
+export const RECORD_NOTICE_SEC = 15 * 60;
+export const RECORD_MAX_SEC = 30 * 60;
+export async function storySeconds(projectId: string) {
+  const r = await db.telling.aggregate({ where: { projectId, kind: "voice", part: "story", excluded: false }, _sum: { durationSec: true } });
+  return r._sum.durationSec ?? 0;
+}
+
 /** Only when the scenario is really due (not while the length question is open). */
 export async function startScenario(projectId: string) {
   const p = await db.project.findUnique({ where: { id: projectId } });

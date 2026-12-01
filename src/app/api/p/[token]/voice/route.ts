@@ -4,7 +4,7 @@ import { afterTelling, logEvent } from "@/lib/flow";
 import { receiveUpload } from "@/lib/upload";
 import { validPlanItem } from "@/lib/plan";
 import { transcribeTelling } from "@/lib/transcribe";
-import { heardTopic } from "@/lib/story";
+import { heardTopic, RECORD_MAX_SEC, storySeconds } from "@/lib/story";
 
 const PARTS = ["topic", "story", "fix"] as const;
 
@@ -16,6 +16,10 @@ export async function POST(request: Request, ctx: RouteContext<"/api/p/[token]/v
   const v9 = up.project.flow === "v9";
   const wanted = String(up.form.get("part") ?? "story");
   const part = v9 && (PARTS as readonly string[]).includes(wanted) ? wanted : "story";
+  // DEC-022: one story takes up to 30 minutes of recording (a little slack for the timer)
+  if (v9 && part === "story" && (await storySeconds(up.project.id)) + (Number.isFinite(duration) ? duration : 0) > RECORD_MAX_SEC + 15) {
+    return NextResponse.json({ error: "이 이야기는 녹음을 30분까지 받아요." }, { status: 413 });
+  }
   const telling = await db.telling.create({
     data: {
       projectId: up.project.id,
