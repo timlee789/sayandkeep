@@ -17,7 +17,7 @@ export function Sheet({ open, onClose, center, children }: { open: boolean; onCl
 }
 
 /** [도움]: call or text the person in charge, bigger letters. No read-aloud (DEC-010). */
-export function HelpButton({ phone }: { phone: string }) {
+export function HelpButton({ phone, later }: { phone: string; later?: boolean }) {
   const [open, setOpen] = useState(false);
   const [big, setBig] = useState(false);
   useEffect(() => {
@@ -44,6 +44,11 @@ export function HelpButton({ phone }: { phone: string }) {
           </>
         ) : (
           <p className="k-mute">담당자 연락처를 준비하고 있어요.</p>
+        )}
+        {later && (
+          <a className="k-btn k-white" href="/later">
+            ⏸ 그만하고 나중에 할게요
+          </a>
         )}
         <button type="button" className="k-btn k-white" onClick={toggle}>
           🔠 글씨 {big ? "보통으로" : "크게"}

@@ -26,6 +26,7 @@ import {
   videoComment,
 } from "../v9actions";
 import { WordsSheet } from "./Parts";
+import { KeepText, RememberScene } from "@/components/v9/Keep";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 type SP = Record<string, string | string[] | undefined>;
@@ -69,9 +70,11 @@ export async function ScenesStage({ token, found, who, sp, exit }: { token: stri
     const scenes = sc.scenes;
     const comments = await db.scenarioComment.findMany({ where: { scenarioId: sc.id, status: "new" }, orderBy: { createdAt: "asc" } });
     const i = Math.min(Math.max(Number(sp.s ?? 0) || 0, 0), scenes.length);
+    const remember = <RememberScene token={token} pid={project.id} at={sp.s !== undefined ? i : null} />;
     if (i === scenes.length) {
       return frame(
         <>
+          {remember}
           <h1>{scenes.length}장면 모두 보셨어요</h1>
           {comments.length ? (
             <>
@@ -113,6 +116,7 @@ export async function ScenesStage({ token, found, who, sp, exit }: { token: stri
     const mine = comments.filter((c) => c.sceneId === s.id);
     return frame(
       <>
+        {remember}
         <div style={{ display: "flex", justifyContent: "space-between", marginTop: 14 }}>
           <b>장면 {i + 1} / {scenes.length}</b>
           <span className="k-mute">{s.durationSec}초쯤</span>
@@ -126,7 +130,7 @@ export async function ScenesStage({ token, found, who, sp, exit }: { token: stri
         ))}
       </>,
       <div className="k-row">
-        <WordsSheet token={token} label="✎ 고칠래요" title="이 장면을 어떻게 고칠까요?" act={sceneComment.bind(null, token, s.id)} />
+        <WordsSheet token={token} pid={project.id} label="✎ 고칠래요" title="이 장면을 어떻게 고칠까요?" act={sceneComment.bind(null, token, s.id)} />
         <Link className="k-btn k-primary" href={`/p/${token}?s=${i + 1}`}>
           {i + 1 < scenes.length ? "좋아요, 다음" : "다 봤어요"}
         </Link>
@@ -284,7 +288,7 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
         {video}
       </>,
       <>
-        <WordsSheet token={token} label="고칠 곳 말하기" title="어디를 어떻게 고칠까요?" hint="예: 세 번째 장면 그림을 더 밝게" act={videoComment.bind(null, token)} />
+        <WordsSheet token={token} pid={project.id} label="고칠 곳 말하기" title="어디를 어떻게 고칠까요?" hint="예: 세 번째 장면 그림을 더 밝게" act={videoComment.bind(null, token)} />
         <form action={likeVideo.bind(null, token)}>
           <Submit>좋아요</Submit>
         </form>
@@ -330,14 +334,14 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
         ))}
         {pack.title && !titles.includes(pack.title) && <div className="k-pick on">{pack.title}</div>}
         <div style={{ marginTop: 10 }}>
-          <WordsSheet token={token} label="🎤 제목을 제가 말할게요" title="제목을 말씀해 주세요" act={pickTitle.bind(null, token)} />
+          <WordsSheet token={token} pid={project.id} label="🎤 제목을 제가 말할게요" title="제목을 말씀해 주세요" act={pickTitle.bind(null, token)} />
         </div>
         <p className="k-label">설명</p>
         <div className="k-text" style={{ whiteSpace: "pre-wrap" }}>{pack.description}</div>
         <SheetButton label="✎ 설명 고칠래요" closeOnSubmit>
           <h3>설명을 고쳐 주세요</h3>
           <form action={editDescription.bind(null, token)} className="k-stack">
-            <textarea className="k-input" name="text" defaultValue={pack.description} />
+            <KeepText k={`${project.id}:description`} defaultValue={pack.description} />
             <Submit>고쳤어요</Submit>
           </form>
         </SheetButton>
@@ -401,9 +405,9 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
             <p className="k-mute">{s.visual}</p>
             <div className="k-row" style={{ marginTop: 10 }}>
               {r.redos < MAX_AI_REDOS ? (
-                <WordsSheet token={token} label="다시 그려 주세요" title="어떻게 바꿀까요?" hint="예: 더 밝게 · 가게 앞이 보이게" act={redoPicture.bind(null, token, v.id)} />
+                <WordsSheet token={token} pid={project.id} label="다시 그려 주세요" title="어떻게 바꿀까요?" hint="예: 더 밝게 · 가게 앞이 보이게" act={redoPicture.bind(null, token, v.id)} />
               ) : (
-                <WordsSheet token={token} label="마음에 안 들어요" title="어떤 점이 마음에 안 드세요?" hint="담당자가 보고 연락드릴게요." act={redoPicture.bind(null, token, v.id)} />
+                <WordsSheet token={token} pid={project.id} label="마음에 안 들어요" title="어떤 점이 마음에 안 드세요?" hint="담당자가 보고 연락드릴게요." act={redoPicture.bind(null, token, v.id)} />
               )}
               <form action={approveAsset.bind(null, token, v.id)}>
                 <Submit>좋아요</Submit>

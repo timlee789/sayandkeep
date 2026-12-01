@@ -12,7 +12,7 @@ import { logEvent } from "./flow";
  */
 
 const COOKIE = "sk_customer";
-const KEEP_DAYS = 90;
+const KEEP_DAYS = 365; // seniors often come back weeks later: stay logged in on this phone for a year
 const CODE_MINUTES = 10;
 const CODE_TRIES = 5;
 

@@ -36,6 +36,15 @@ export function Recorder({
 
   useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
 
+  // A recording not sent yet would be lost if the page is closed: ask first.
+  const unsent = mode === "rec" || mode === "done" || mode === "sending";
+  useEffect(() => {
+    if (!unsent) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsent]);
+
   async function start() {
     setError(null);
     try {
@@ -117,6 +126,7 @@ export function Recorder({
     return (
       <div className="k-card k-stack">
         <b>녹음했어요 ({fmt(clip.seconds)})</b>
+        <span className="k-mute k-small">아직 보내지 않았어요. [보내기]를 누르셔야 저장돼요.</span>
         <audio controls src={clip.url} style={{ width: "100%" }} />
         {error && <p className="k-warn">{error}</p>}
         <div className="k-row">
