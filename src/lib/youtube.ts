@@ -79,7 +79,7 @@ ${lines.map((l, i) => `<text x="60" y="${top + 30 + i * size * 1.2}" font-size="
   return new Resvg(svg, { font: { fontFiles: [FONT], loadSystemFonts: false, defaultFontFamily: FONT_FAMILY } }).render().asPng();
 }
 
-/** Make (or remake) the pack. Background. */
+/** Make (or remake) the pack. Background. The three thumbnails differ by picture; the letters are the topic. */
 export async function makeYoutubePack(projectId: string) {
   try {
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
@@ -105,7 +105,7 @@ export async function makeYoutubePack(projectId: string) {
           image = null;
         }
       }
-      thumbs.push(await saveFile(projectId, "image/png", Buffer.from(thumbnail(image, titles[i] ?? topic))));
+      thumbs.push(await saveFile(projectId, "image/png", Buffer.from(thumbnail(image, topic || titles[0]))));
     }
     await db.youtubePack.upsert({
       where: { projectId },

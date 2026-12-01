@@ -119,7 +119,7 @@ export async function ScenesStage({ token, found, who, sp }: { token: string; fo
         <p className="k-label">보이는 것</p>
         <div className="k-text">{s.visual}</div>
         <p className="k-label">들리는 말</p>
-        <div className="k-text">“{s.narration}”</div>
+        <div className="k-text">{s.narration.trim() ? `“${s.narration}”` : <span className="k-mute">(말 없이 음악만 나와요)</span>}</div>
         {mine.map((c) => (
           <p key={c.id} className="k-warn">고칠 곳: {c.text}</p>
         ))}
