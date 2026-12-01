@@ -39,6 +39,10 @@ model Project {
   topic          String? // ① 이야기: the topic in the customer's own words
   textMode       String? // ② 글 다듬기: own (말씀 그대로) | polished (AI가 다듬은 글)
   opinionRounds  Int       @default(0) // DEC-013 4절 2: hidden limit of 20, then Tim
+  // DEC-021: 3 minutes, 12 AI pictures, 3 moving scenes; "긴 이야기" (+$20) doubles them, "+3 움직이는 장면" (+$9)
+  aiImageMax     Int       @default(12)
+  aiVideoMax     Int       @default(3)
+  longPaid       Boolean   @default(false)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -482,7 +486,9 @@ model Payment {
   projectId   String?   @unique
   project     Project?  @relation(fields: [projectId], references: [id])
   amountCents Int
-  stories     Int       @default(1) // DEC-020: 3 for the bundle
+  stories     Int       @default(1) // DEC-020: 3 for the bundle. 0 for an add-on
+  kind        String    @default("story") // story | long (긴 이야기, DEC-021) | clips (움직이는 장면 3개 더)
+  addonFor    String? // add-ons: the story (project id) it is for
   status      String // pending | paid | refunded | canceled
   method      String? // card | wallet | coupon | child
   provider    String    @default("fake") // fake | stripe

@@ -178,7 +178,7 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
         </div>
         <TextView title={project.topic ?? ""} paragraphs={own.paragraphs.map((p) => p.text)} />
         <p className="k-time">
-          소리 내어 읽으면 {showMinutes(sec)}쯤{sec > project.targetSec + 30 ? ` · 말씀 그대로 쓰시면 영상이 ${showMinutes(sec)}쯤 돼요` : ""}
+          소리 내어 읽으면 {showMinutes(sec)}쯤{sec > project.targetSec + 20 ? ` · 영상은 ${showMinutes(project.targetSec)}까지예요. 정하신 뒤에 여쭤 볼게요` : ""}
         </p>
         <p style={{ marginTop: 18, fontWeight: 700 }}>
           이 글을 AI가 다듬어 드릴까요,

@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { Opening } from "@/components/v9/Shell";
 import Link from "next/link";
 import { Shell } from "@/components/v9/Shell";
-import { BUNDLE_STORIES, bundleCents, dollars, INCLUDED, launchCents, launchLeft, priceCents } from "@/lib/customer";
+import { BUNDLE_STORIES, bundleCents, CLIP_PACK, clipsCents, dollars, INCLUDED, launchCents, launchLeft, longCents, priceCents } from "@/lib/customer";
 
 /** H3 — price. Open to everyone. The amount comes from PRICE_CENTS (Tim decides). */
 async function PriceInner() {
@@ -25,8 +25,12 @@ async function PriceInner() {
         </ul>
       </div>
       <p style={{ marginTop: 14 }}>
-        시작할 때 <b>한 번</b> 내시면 그 뒤에 더 내는 돈은 없어요.
+        시작할 때 <b>한 번</b> 내세요. 더 내는 돈은 직접 고르실 때만이에요.
       </p>
+      <ul className="k-mute" style={{ margin: "0 0 8px", paddingLeft: 20 }}>
+        <li>이야기가 3분보다 길면: 6분까지 {dollars(longCents())} 더</li>
+        <li>움직이는 장면을 더 넣고 싶으면: {CLIP_PACK}개에 {dollars(clipsCents())}</li>
+      </ul>
       <p className="k-mute">글로 만들기 전에 그만두시면 모두 돌려 드려요.</p>
       {left > 0 && <p className="k-note">시작 기념가예요. 처음 {left}분 남았어요.</p>}
       <p className="k-mute">이야기 {BUNDLE_STORIES}편 묶음은 {dollars(bundleCents())}이에요 (12개월 안에).</p>

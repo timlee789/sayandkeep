@@ -1,0 +1,8 @@
+-- AlterTable
+ALTER TABLE "Payment" ADD COLUMN     "addonFor" TEXT,
+ADD COLUMN     "kind" TEXT NOT NULL DEFAULT 'story';
+
+-- AlterTable
+ALTER TABLE "Project" ADD COLUMN     "aiImageMax" INTEGER NOT NULL DEFAULT 12,
+ADD COLUMN     "aiVideoMax" INTEGER NOT NULL DEFAULT 3,
+ADD COLUMN     "longPaid" BOOLEAN NOT NULL DEFAULT false;

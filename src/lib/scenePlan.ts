@@ -80,14 +80,20 @@ export async function prepareScenePlan(projectId: string) {
     await db.project.update({ where: { id: projectId }, data: { narrationVoice: DEFAULT_VOICE } });
   }
 
-  // 1. Code: proposed choice per scene.
+  // 1. Code: proposed choice per scene, within the story's AI counts (DEC-021):
+  //    moving scenes past the count become pictures, pictures past the count become title cards.
+  let images = sc.scenes.filter((s) => s.choice === "ai_image").length;
+  let videos = sc.scenes.filter((s) => s.choice === "ai_video").length;
   for (const s of sc.scenes) {
     if (s.choice) continue;
     const ids = (s.showingIds as string[]) ?? [];
-    await db.scene.update({
-      where: { id: s.id },
-      data: { choice: proposeChoice(s.method, ids), choiceShowingIds: ids },
-    });
+    let choice = proposeChoice(s.method, ids);
+    const capped = project.flow === "v9";
+    if (capped && choice === "ai_video" && videos >= project.aiVideoMax) choice = "ai_image";
+    if (capped && choice === "ai_image" && images >= project.aiImageMax) choice = "title_card";
+    if (choice === "ai_video") videos++;
+    if (choice === "ai_image") images++;
+    await db.scene.update({ where: { id: s.id }, data: { choice, choiceShowingIds: ids } });
   }
 
   // 2. Claude: shooting guide and AI prompt for every scene.
@@ -152,6 +158,17 @@ export async function prepareScenePlan(projectId: string) {
 
 export const withGuard = (prompt: string) => (prompt.includes(AI_GUARD) ? prompt : `${prompt}\n\nAvoid: ${AI_GUARD}.`);
 
+/** AI pictures and moving scenes still free in this story (DEC-021), not counting `exceptSceneId`. */
+export async function aiLeft(projectId: string, exceptSceneId?: string) {
+  const [project, scenes] = await Promise.all([
+    db.project.findUniqueOrThrow({ where: { id: projectId } }),
+    db.scene.findMany({ where: { scenario: { projectId, status: "approved" }, id: exceptSceneId ? { not: exceptSceneId } : undefined } }),
+  ]);
+  const images = scenes.filter((s) => s.choice === "ai_image").length;
+  const videos = scenes.filter((s) => s.choice === "ai_video").length;
+  return { images: project.aiImageMax - images, videos: project.aiVideoMax - videos, imageMax: project.aiImageMax, videoMax: project.aiVideoMax };
+}
+
 /** What still blocks "이렇게 정할게요" (code only). */
 export async function planIssues(projectId: string) {
   const [sc, project, showings] = await Promise.all([
@@ -173,6 +190,10 @@ export async function planIssues(projectId: string) {
       issues.push(`장면 ${i + 1}에 쓸 사진이 없어요. 사진을 올리시거나 다른 방법을 골라 주세요.`);
     }
   });
+  const images = sc.scenes.filter((s) => s.choice === "ai_image").length;
+  const videos = sc.scenes.filter((s) => s.choice === "ai_video").length;
+  if (project.flow === "v9" && images > project.aiImageMax) issues.push(`그림은 ${project.aiImageMax}장까지예요. ${images - project.aiImageMax}장을 사진이나 글자로 바꿔 주세요.`);
+  if (project.flow === "v9" && videos > project.aiVideoMax) issues.push(`움직이는 장면은 ${project.aiVideoMax}개까지예요. ${videos - project.aiVideoMax}개를 그림으로 바꾸시거나 더 받으세요.`);
   const usesAi = sc.scenes.some((s) => s.choice === "ai_image" || s.choice === "ai_video");
   const usesMedia = showings.some((x) => x.familyOk);
   if (usesAi && usesMedia && project.aiRefConsent === null) {

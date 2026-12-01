@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { helpPhone, INCLUDED, launchCents, launchLeft, priceCents, bundleCents, dollars } from "@/lib/customer";
+import { helpPhone, INCLUDED, launchCents, launchLeft, priceCents, bundleCents, dollars, longCents, clipsCents, CLIP_PACK } from "@/lib/customer";
 import { Dock, HelpButton } from "./Client";
 
 /**
@@ -83,6 +83,7 @@ const STEPS = [
 const FAQ = [
   ["녹음하는 게 어려우면요?", "큰 🎤 버튼 하나만 누르시면 돼요. 어려우시면 글로 쓰셔도 되고, 언제든 [도움]을 눌러 담당자에게 전화하실 수 있어요."],
   ["한 번에 다 해야 하나요?", "아니요. 몇 번에 나눠 하셔도 돼요. 하신 것은 모두 저장되고, 다음에 오시면 멈춘 곳부터 이어져요."],
+  ["영상은 몇 분인가요?", "3분까지 만들어 드려요. 이야기가 길어지면 그때 여쭤 봐요. 3분으로 줄이시거나, 조금 더 내고 6분까지 만드실 수 있어요."],
   ["사진이 없어도 되나요?", "네. 사진이 없는 장면은 그림으로 그려 드리거나 글자로 보여 드려요."],
   ["제 말투가 바뀌지 않나요?", "말씀 그대로 쓰실 수도 있고, 다듬더라도 말투는 그대로 두고 문장만 다듬어요. 바꾼 곳은 하나씩 보여 드리고 허락받아요."],
   ["YouTube에는 누가 올리나요?", "올리기 전에 제목, 설명, 썸네일을 직접 보시고 정하세요. 정하신 대로 담당자가 파일을 준비해 드려요."],
@@ -239,6 +240,9 @@ export async function Landing() {
                     <li key={x}>{x}</li>
                   ))}
                 </ul>
+                <p style={{ margin: "10px 0 0", fontSize: ".85em", color: "#57534e" }}>
+                  고르실 때만: 6분까지 {dollars(longCents())} 더 · 움직이는 장면 {CLIP_PACK}개 {dollars(clipsCents())}
+                </p>
               </div>
               <div className="card">
                 <span style={{ fontWeight: 800 }}>이야기 3편 묶음</span>

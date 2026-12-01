@@ -115,6 +115,7 @@
   - ④ 영상: 할 일 하나씩 → 영상 확인 → YouTube 올리기 준비(썸네일 3·제목 3·설명) → 완성
 - **Tim 시험 화면**은 첫 화면에서 `/test`로 옮겼다.
 - 가격(DEC-019·020): 정가 `PRICE_CENTS`=4900, 시작 기념가 `LAUNCH_PRICE_CENTS`=2500을 처음 `LAUNCH_LIMIT`=30분까지(`LAUNCH_UNTIL` 날짜로 끝낼 수도), 3편 묶음 `BUNDLE_CENTS`=11900(12개월). 교회·단체 쿠폰: `npm run coupon -- HAPPY-2027 "행복대학" 20 50` (20% = $39, 끄기는 `-- HAPPY-2027 off`). 쿠폰과 시작 기념가는 더 싼 쪽 하나만, 묶음에는 쿠폰 없음.
+- 길이와 AI 장면 수(DEC-021): 영상 3분까지, AI 그림 12장·움직이는 장면 3개. 글이 3분을 넘으면 정한 뒤에 묻는다(3분으로 줄이기 / `LONG_CENTS`=2000 더 내고 6분, 그림·움직이는 장면 두 배). 움직이는 장면 3개 더 `CLIP_PACK_CENTS`=900. 새 흐름(v9) 이야기에만 적용.
 - 설정: `PRICE_CENTS`(한 편 값), `HELP_PHONE`([도움]의 전화·문자), `FIX_MODEL`(고치기에 쓰는 빠른 모델, 기본 claude-sonnet-5-5), `SMS_PROVIDER`(아직 비움).
 - 코드: `src/lib/customer.ts`(로그인·결제), `src/lib/story.ts`(①②), `src/lib/youtube.ts`, `src/app/p/[token]/v9/`, `src/components/v9/`.
 
