@@ -44,7 +44,7 @@ function extFor(mime: string): string {
   return "webm";
 }
 
-async function callProvider(p: SttProvider, audio: Buffer, mime: string): Promise<{ text: string; model: string }> {
+async function callProvider(p: SttProvider, audio: Buffer, mime: string): Promise<{ text: string; model: string; unsure?: Unsure[] }> {
   const model = process.env.STT_MODEL || DEFAULT_MODEL[p];
   const key = process.env[KEY_ENV[p]]!;
   const file = new Blob([new Uint8Array(audio)], { type: mime.split(";")[0] });
@@ -57,6 +57,8 @@ async function callProvider(p: SttProvider, audio: Buffer, mime: string): Promis
     form.append("language", "ko");
     form.append("prompt", HINT);
     form.append("response_format", "json");
+    // v9 (DEC-014): ask how sure the service was about each piece, to find words it may have misheard.
+    if (model.startsWith("gpt-4o")) form.append("include[]", "logprobs");
     res = await fetch("https://api.openai.com/v1/audio/transcriptions", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}` },
@@ -74,8 +76,26 @@ async function callProvider(p: SttProvider, audio: Buffer, mime: string): Promis
     const body = (await res.text()).slice(0, 300);
     throw new Error(`${p} ${res.status}: ${body}`);
   }
-  const json = (await res.json()) as { text?: string };
-  return { text: (json.text ?? "").trim(), model };
+  const json = (await res.json()) as { text?: string; logprobs?: { token: string; logprob: number }[] };
+  const text = (json.text ?? "").trim();
+  return { text, model, unsure: unsurePieces(text, json.logprobs) };
+}
+
+export type Unsure = { t: string; p: number; at: number }; // piece, probability, character position in the text
+
+/** Pieces the service was not sure about (probability under 0.5), with where they are in the text. */
+function unsurePieces(text: string, logprobs?: { token: string; logprob: number }[]): Unsure[] | undefined {
+  if (!logprobs?.length) return undefined;
+  const out: Unsure[] = [];
+  let at = 0;
+  for (const lp of logprobs) {
+    const p = Math.exp(lp.logprob);
+    const piece = lp.token.trim();
+    const found = piece ? text.indexOf(piece, Math.max(0, at - 2)) : -1;
+    if (found >= 0) at = found + piece.length;
+    if (piece && /[\p{L}\p{N}]/u.test(piece) && p < 0.5) out.push({ t: piece, p: Math.round(p * 100) / 100, at: found >= 0 ? found : at });
+  }
+  return out;
 }
 
 /** Transcribe one stored file with one provider. Used by the comparison script too. */
@@ -108,7 +128,7 @@ export async function transcribeTelling(tellingId: string, provider = configured
 
   try {
     const audio = await loadFile(telling.audioPath);
-    const { text, model } = await callProvider(provider, audio, telling.audioMime ?? "audio/webm");
+    const { text, model, unsure } = await callProvider(provider, audio, telling.audioMime ?? "audio/webm");
     await db.job.create({
       data: {
         projectId: telling.projectId,
@@ -123,7 +143,7 @@ export async function transcribeTelling(tellingId: string, provider = configured
     if (!text) return null;
     await db.telling.update({
       where: { id: tellingId },
-      data: { text, transcribed: true, sttProvider: provider },
+      data: { text, transcribed: true, sttProvider: provider, ...(unsure ? { words: unsure } : {}) },
     });
     return text;
   } catch (error) {

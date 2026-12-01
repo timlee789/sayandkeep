@@ -1,0 +1,465 @@
+import Link from "next/link";
+import { db } from "@/lib/db";
+import type { resolveToken } from "@/lib/access";
+import { Shell, Waiting } from "@/components/v9/Shell";
+import { ConfirmButton, SheetButton, Submit } from "@/components/v9/Client";
+import { AutoRefresh } from "@/components/v9/Recorder";
+import AssetUpload from "@/components/AssetUpload";
+import SceneRecorder from "@/components/SceneRecorder";
+import SceneUpload from "@/components/SceneUpload";
+import { currentScenario } from "@/lib/scenario";
+import { planIssues } from "@/lib/scenePlan";
+import { collectProgress, MAX_AI_REDOS } from "@/lib/collect";
+import { approveAsset, approveScenario, confirmScenePlan, removeSceneComment, sendSceneComments, setAiRefConsent, setNarrationVoice } from "../actions";
+import {
+  approveYoutube,
+  chooseSceneV9,
+  editDescription,
+  howWasIt,
+  likeVideo,
+  pickThumb,
+  pickTitle,
+  redoPicture,
+  retryYoutube,
+  sceneComment,
+  useShowingForScene,
+  videoComment,
+} from "../v9actions";
+import { WordsSheet } from "./Parts";
+
+type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
+type SP = Record<string, string | string[] | undefined>;
+
+/** Plain-word labels for the customer (design v1 §④: "성우 목소리", "그림으로 그리기"). */
+const SHOW: Record<string, string> = {
+  customer_media: "📷 보여 주신 사진",
+  shoot_self: "🎥 제가 찍을게요",
+  shoot_tim: "🎥 담당자가 찍어요",
+  ai_image: "🖼 그림으로 그리기",
+  ai_video: "🎞 움직이는 그림으로",
+  title_card: "🔤 글자로 보여 주기",
+};
+const PICKS: [string, string, string][] = [
+  ["ai_image", "🖼 그림으로 그려 주세요", "컴퓨터(AI)가 장면에 맞게 그려요"],
+  ["customer_media", "📷 제 사진을 쓸게요", "보여 주신 사진이나 새로 올리는 사진"],
+  ["shoot_self", "🎥 제가 찍을게요", "휴대폰으로 짧게 찍어 올려요"],
+  ["ai_video", "🎞 움직이는 그림으로", "그림이 조금 움직여요"],
+  ["title_card", "🔤 글자로 보여 주세요", "말씀이 글자로 나와요"],
+];
+const VOICES: [string, string, string][] = [
+  ["typecast", "성우 목소리로 읽어 드려요 (추천)", "또박또박 듣기 좋게 읽어요"],
+  ["self", "제 목소리로 직접 읽을게요", "장면마다 읽어서 녹음해요"],
+  ["mix", "제 말과 성우 목소리를 섞어 주세요", "녹음하신 말씀을 넣고 나머지는 성우가"],
+];
+
+// --- ③ 장면 -------------------------------------------------------------------------
+
+export async function ScenesStage({ token, found, who, sp }: { token: string; found: Found; who: string; sp: SP }) {
+  const { project } = found;
+  const frame = (children: React.ReactNode, foot?: React.ReactNode) => (
+    <Shell who={who} step={2} foot={foot}>
+      {children}
+    </Shell>
+  );
+
+  // ③-1 영상 장면 보기: one scene a page
+  if (project.status === "scenario_customer_review") {
+    const sc = await currentScenario(project.id);
+    if (!sc) return frame(<Waiting title="장면을 준비하고 있어요" />);
+    const scenes = sc.scenes;
+    const comments = await db.scenarioComment.findMany({ where: { scenarioId: sc.id, status: "new" }, orderBy: { createdAt: "asc" } });
+    const i = Math.min(Math.max(Number(sp.s ?? 0) || 0, 0), scenes.length);
+    if (i === scenes.length) {
+      return frame(
+        <>
+          <h1>{scenes.length}장면 모두 보셨어요</h1>
+          {comments.length ? (
+            <>
+              <p>고칠 곳이 {comments.length}개 있어요.</p>
+              {comments.map((c) => {
+                const n = scenes.findIndex((s) => s.id === c.sceneId);
+                return (
+                  <div key={c.id} className="k-warn" style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                    <span>{n >= 0 ? `장면 ${n + 1}: ` : "전체: "}{c.text}</span>
+                    <form action={removeSceneComment.bind(null, token, c.id)}>
+                      <button className="k-link">지우기</button>
+                    </form>
+                  </div>
+                );
+              })}
+            </>
+          ) : (
+            <p>고칠 곳이 없으면 이대로 정하시면 돼요.</p>
+          )}
+          <Link className="k-link" href={`/p/${token}?s=0`} style={{ display: "block", marginTop: 12 }}>처음 장면부터 다시 보기</Link>
+        </>,
+        comments.length ? (
+          <form action={sendSceneComments.bind(null, token)}>
+            <Submit>고칠 곳 {comments.length}개 보내기</Submit>
+          </form>
+        ) : (
+          <ConfirmButton
+            label="이대로 정할게요"
+            title="이 장면들로 정할까요?"
+            body="정하시면 장면마다 보여 줄 것을 함께 정해요."
+            yes="네, 정할게요"
+            action={approveScenario.bind(null, token)}
+          />
+        ),
+      );
+    }
+    const s = scenes[i];
+    const mine = comments.filter((c) => c.sceneId === s.id);
+    return frame(
+      <>
+        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 14 }}>
+          <b>장면 {i + 1} / {scenes.length}</b>
+          <span className="k-mute">{s.durationSec}초쯤</span>
+        </div>
+        <p className="k-label">보이는 것</p>
+        <div className="k-text">{s.visual}</div>
+        <p className="k-label">들리는 말</p>
+        <div className="k-text">“{s.narration}”</div>
+        {mine.map((c) => (
+          <p key={c.id} className="k-warn">고칠 곳: {c.text}</p>
+        ))}
+      </>,
+      <div className="k-row">
+        <WordsSheet token={token} label="✎ 고칠래요" title="이 장면을 어떻게 고칠까요?" act={sceneComment.bind(null, token, s.id)} />
+        <Link className="k-btn k-primary" href={`/p/${token}?s=${i + 1}`}>
+          {i + 1 < scenes.length ? "좋아요, 다음" : "다 봤어요"}
+        </Link>
+      </div>,
+    );
+  }
+
+  // ③-2 장면마다 보여 줄 것
+  if (project.status === "scene_planning") {
+    const [sc, showings, voiceChosen, hasVoice, issues] = await Promise.all([
+      db.scenario.findFirst({ where: { projectId: project.id, status: "approved" }, orderBy: { version: "desc" }, include: { scenes: { orderBy: { order: "asc" } } } }),
+      db.showing.findMany({ where: { projectId: project.id }, orderBy: { createdAt: "asc" } }),
+      db.event.count({ where: { projectId: project.id, type: "narration_voice" } }),
+      db.telling.count({ where: { projectId: project.id, kind: "voice", part: "story", excluded: false } }),
+      planIssues(project.id),
+    ]);
+    if (!sc) return frame(<Waiting title="장면을 준비하고 있어요" />);
+
+    // question 1: whose voice
+    if (!voiceChosen || sp.voice === "1") {
+      return frame(
+        <>
+          <h1>영상 속 목소리는 누구 목소리로 할까요?</h1>
+          {VOICES.filter(([v]) => v !== "mix" || hasVoice).map(([v, t, sub]) => (
+            <form key={v} action={setNarrationVoice.bind(null, token, v)}>
+              <button className={`k-pick${voiceChosen && project.narrationVoice === v ? " on" : ""}`}>
+                {t}
+                <small>{sub}</small>
+              </button>
+            </form>
+          ))}
+          {voiceChosen > 0 && <Link className="k-btn k-white" href={`/p/${token}`} style={{ marginTop: 12 }}>장면 목록으로</Link>}
+        </>,
+      );
+    }
+
+    // one scene: [바꾸기]
+    const scene = typeof sp.scene === "string" ? sc.scenes.find((x) => x.id === sp.scene) : undefined;
+    if (scene) {
+      const n = sc.scenes.indexOf(scene) + 1;
+      const usedIds = (scene.choiceShowingIds as string[] | null) ?? [];
+      return frame(
+        <>
+          <b style={{ display: "block", marginTop: 14 }}>장면 {n}</b>
+          <div className="k-text">{scene.visual}</div>
+          <p style={{ fontWeight: 700, marginTop: 14 }}>어떻게 보여 드릴까요?</p>
+          {PICKS.map(([c, t, sub]) => (
+            <form key={c} action={chooseSceneV9.bind(null, token, scene.id, c)}>
+              <button className={`k-pick${scene.choice === c ? " on" : ""}`}>
+                {t}
+                <small>{sub}</small>
+              </button>
+            </form>
+          ))}
+          {showings.some((x) => x.mime.startsWith("image/")) && (
+            <>
+              <p className="k-label">보여 주신 사진 중에서 고르기</p>
+              <div className="k-row">
+                {showings
+                  .filter((x) => x.mime.startsWith("image/"))
+                  .map((x) => (
+                    <form key={x.id} action={useShowingForScene.bind(null, token, scene.id, x.id)}>
+                      <button style={{ width: "100%", border: usedIds.includes(x.id) ? "4px solid var(--teal)" : "2px solid var(--line)", borderRadius: 14, padding: 0, overflow: "hidden", background: "#fff" }}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={`/api/file/showing/${x.id}?t=${encodeURIComponent(token)}`} alt="보여 주신 사진" style={{ width: "100%", height: 120, objectFit: "cover", display: "block" }} />
+                      </button>
+                    </form>
+                  ))}
+              </div>
+            </>
+          )}
+          <div style={{ marginTop: 12 }}>
+            <SceneUpload token={token} sceneId={scene.id} />
+          </div>
+          <p className="k-mute k-small" style={{ marginTop: 8 }}>사진을 고르시면 이 영상에 써도 된다고 허락하신 걸로 할게요.</p>
+        </>,
+        <Link className="k-btn k-white" href={`/p/${token}`}>장면 목록으로</Link>,
+      );
+    }
+
+    // the list: "저희가 장면마다 골라 두었어요"
+    const needRef = issues.some((x) => x.includes("참고"));
+    const firstIssue = issues.find((x) => !x.includes("참고"));
+    return frame(
+      <>
+        <h1>저희가 장면마다 골라 두었어요</h1>
+        <p className="k-mute" style={{ margin: 0 }}>바꾸고 싶은 장면만 누르세요.</p>
+        <div className="k-history">
+          <span>목소리: {VOICES.find(([v]) => v === project.narrationVoice)?.[1].replace(" (추천)", "") ?? "성우"}</span>
+          <Link className="k-link" href={`/p/${token}?voice=1`}>바꾸기</Link>
+        </div>
+        {sc.scenes.map((s, i) => (
+          <div key={s.id} className="k-scene">
+            <div>
+              <b>장면 {i + 1}</b>
+              <div>{s.visual.length > 40 ? `${s.visual.slice(0, 40)}…` : s.visual}</div>
+              <div className="k-mute">{s.choice ? SHOW[s.choice] ?? s.choice : "아직 안 골랐어요"}</div>
+            </div>
+            <Link className="k-btn k-white" style={{ minHeight: 48, width: "auto", padding: "8px 12px", fontSize: "calc(var(--fs) * .75)" }} href={`/p/${token}?scene=${s.id}`}>
+              바꾸기
+            </Link>
+          </div>
+        ))}
+        {needRef && (
+          <div className="k-q" style={{ marginTop: 16 }}>
+            보여 주신 사진을 그림 그릴 때 참고해도 될까요?
+            <div className="k-row" style={{ marginTop: 10 }}>
+              <form action={setAiRefConsent.bind(null, token, false)}>
+                <button className="k-btn k-white">쓰지 말아 주세요</button>
+              </form>
+              <form action={setAiRefConsent.bind(null, token, true)}>
+                <button className="k-btn k-primary">써도 돼요</button>
+              </form>
+            </div>
+          </div>
+        )}
+        {firstIssue && <p className="k-warn">{firstIssue}</p>}
+      </>,
+      issues.length ? undefined : (
+        <ConfirmButton
+          label="이렇게 정할게요"
+          title="이렇게 정할까요?"
+          body="그림은 저희가 만들고, 다 되면 먼저 보여 드릴게요."
+          yes="네, 정할게요"
+          action={confirmScenePlan.bind(null, token)}
+        />
+      ),
+    );
+  }
+
+  return frame(<Waiting title="잠시만 기다려 주세요" body="담당자가 확인하고 있어요." />);
+}
+
+// --- ④ 영상 -------------------------------------------------------------------------
+
+export async function VideoStage({ token, found, who }: { token: string; found: Found; who: string }) {
+  const { project } = found;
+  const frame = (children: React.ReactNode, foot?: React.ReactNode) => (
+    <Shell who={who} step={3} foot={foot}>
+      {children}
+    </Shell>
+  );
+  const video = <video className="k-video" src={`/api/file/video/${project.id}?t=${encodeURIComponent(token)}`} controls playsInline />;
+
+  if (project.status === "video_customer_review") {
+    return frame(
+      <>
+        <h1>영상이 나왔어요</h1>
+        <p className="k-mute" style={{ margin: 0 }}>끝까지 보시고 괜찮으시면 [좋아요]를 눌러 주세요.</p>
+        {video}
+      </>,
+      <>
+        <WordsSheet token={token} label="고칠 곳 말하기" title="어디를 어떻게 고칠까요?" hint="예: 세 번째 장면 그림을 더 밝게" act={videoComment.bind(null, token)} />
+        <form action={likeVideo.bind(null, token)}>
+          <Submit>좋아요</Submit>
+        </form>
+      </>,
+    );
+  }
+  if (project.status === "youtube_preparing") {
+    return frame(<><AutoRefresh /><Waiting title="YouTube에 올릴 준비를 하고 있어요" body="제목, 설명, 썸네일을 만들고 있어요. 1분쯤 걸려요." /></>);
+  }
+  if (project.status === "youtube_failed") {
+    return frame(
+      <>
+        <Waiting icon="🙏" title="담당자가 확인하고 있어요" />
+        <form action={retryYoutube.bind(null, token)}>
+          <Submit className="k-btn k-white">다시 해 보기</Submit>
+        </form>
+      </>,
+    );
+  }
+  if (project.status === "youtube_review") {
+    const pack = await db.youtubePack.findUniqueOrThrow({ where: { projectId: project.id } });
+    const titles = (pack.titles as string[]) ?? [];
+    const thumbs = (pack.thumbs as string[]) ?? [];
+    return frame(
+      <>
+        <h1>YouTube에 올릴 준비를 했어요</h1>
+        <p className="k-label">썸네일 (하나 고르세요)</p>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 8 }}>
+          {thumbs.map((_, n) => (
+            <form key={n} action={pickThumb.bind(null, token, n)}>
+              <button style={{ width: "100%", padding: 0, borderRadius: 14, overflow: "hidden", border: pack.thumb === n ? "5px solid var(--teal)" : "2px solid var(--line)" }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={`/api/file/thumb/${project.id}-${n}?t=${encodeURIComponent(token)}`} alt={`썸네일 ${n + 1}`} style={{ width: "100%", display: "block" }} />
+              </button>
+            </form>
+          ))}
+        </div>
+        <p className="k-label">제목 (하나 고르세요)</p>
+        {titles.map((t) => (
+          <form key={t} action={pickTitle.bind(null, token, t)}>
+            <button className={`k-pick${pack.title === t ? " on" : ""}`}>{t}</button>
+          </form>
+        ))}
+        {pack.title && !titles.includes(pack.title) && <div className="k-pick on">{pack.title}</div>}
+        <div style={{ marginTop: 10 }}>
+          <WordsSheet token={token} label="🎤 제목을 제가 말할게요" title="제목을 말씀해 주세요" act={pickTitle.bind(null, token)} />
+        </div>
+        <p className="k-label">설명</p>
+        <div className="k-text" style={{ whiteSpace: "pre-wrap" }}>{pack.description}</div>
+        <SheetButton label="✎ 설명 고칠래요" closeOnSubmit>
+          <h3>설명을 고쳐 주세요</h3>
+          <form action={editDescription.bind(null, token)} className="k-stack">
+            <textarea className="k-input" name="text" defaultValue={pack.description} />
+            <Submit>고쳤어요</Submit>
+          </form>
+        </SheetButton>
+      </>,
+      <ConfirmButton label="이대로 좋아요" title="이대로 정할까요?" body="썸네일, 제목, 설명을 이대로 YouTube에 올릴 준비를 해요." yes="네, 좋아요" action={approveYoutube.bind(null, token)} />,
+    );
+  }
+  if (project.status === "done") {
+    const asked = await db.feedback.count({ where: { projectId: project.id } });
+    return frame(
+      <>
+        <div className="k-wait" style={{ paddingTop: 10 }}>
+          <div className="big">🎉</div>
+          <h1>모두 준비됐어요</h1>
+          <p>영상과 YouTube에 올릴 것이 모두 준비됐어요. 담당자가 파일을 전해 드릴게요. 함께해 주셔서 고맙습니다.</p>
+        </div>
+        {video}
+        {!asked && (
+          <div className="k-q" style={{ marginTop: 16 }}>
+            해 보시니 어떠셨어요?
+            <div className="k-stack" style={{ marginTop: 10 }}>
+              {[
+                [3, "쉬웠어요"],
+                [2, "보통이에요"],
+                [1, "어려웠어요"],
+              ].map(([n, t]) => (
+                <form key={n} action={howWasIt.bind(null, token, n as number)}>
+                  <button className="k-btn k-white">{t}</button>
+                </form>
+              ))}
+            </div>
+          </div>
+        )}
+        <Link className="k-btn k-white" href="/my" style={{ marginTop: 16 }}>내 이야기로</Link>
+      </>,
+    );
+  }
+
+  // collecting_assets: one task at a time (design v1 §④)
+  const p = await collectProgress(project.id);
+  if (!p) return frame(<Waiting title="잠시만요" body="장면 계획을 다시 확인하고 있어요." />);
+  const { rows, done, total } = p;
+  type Task = { key: string; n: number; node: React.ReactNode };
+  const tasks: Task[] = [];
+  rows.forEach((r, i) => {
+    const s = r.scene;
+    const v = r.latestVisual;
+    if (r.visual === "review" && v) {
+      tasks.push({
+        key: `v${s.id}`,
+        n: i,
+        node: (
+          <>
+            <p style={{ fontWeight: 700 }}>장면 {i + 1} 그림이 나왔어요. 괜찮으세요?</p>
+            {v.mime.startsWith("image/") ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img className="k-img" src={`/api/file/asset/${v.id}?t=${encodeURIComponent(token)}`} alt={`장면 ${i + 1} 그림`} />
+            ) : (
+              <video className="k-video" src={`/api/file/asset/${v.id}?t=${encodeURIComponent(token)}`} controls playsInline />
+            )}
+            <p className="k-mute">{s.visual}</p>
+            <div className="k-row" style={{ marginTop: 10 }}>
+              {r.redos < MAX_AI_REDOS ? (
+                <WordsSheet token={token} label="다시 그려 주세요" title="어떻게 바꿀까요?" hint="예: 더 밝게 · 가게 앞이 보이게" act={redoPicture.bind(null, token, v.id)} />
+              ) : (
+                <WordsSheet token={token} label="마음에 안 들어요" title="어떤 점이 마음에 안 드세요?" hint="담당자가 보고 연락드릴게요." act={redoPicture.bind(null, token, v.id)} />
+              )}
+              <form action={approveAsset.bind(null, token, v.id)}>
+                <Submit>좋아요</Submit>
+              </form>
+            </div>
+          </>
+        ),
+      });
+    }
+    if (r.visual === "waiting_customer" && (s.choice === "shoot_self" || s.choice === "customer_media")) {
+      tasks.push({
+        key: `s${s.id}`,
+        n: i,
+        node: (
+          <>
+            <p style={{ fontWeight: 700 }}>{s.choice === "shoot_self" ? `장면 ${i + 1}을 찍어 주세요` : `장면 ${i + 1}에 쓸 사진을 올려 주세요`}</p>
+            <div className="k-text">{s.shotGuide || s.visual}</div>
+            <div style={{ marginTop: 10 }}>
+              <AssetUpload token={token} sceneId={s.id} kind="visual" accept="image/*,video/*" label={s.choice === "shoot_self" ? "📷 찍은 것 올리기" : "📷 사진 올리기"} primary />
+            </div>
+          </>
+        ),
+      });
+    }
+    if (r.narrationBy === "customer" && !r.narrationAsset) {
+      tasks.push({
+        key: `n${s.id}`,
+        n: i,
+        node: (
+          <>
+            <p style={{ fontWeight: 700 }}>장면 {i + 1}에서 읽을 말이에요</p>
+            <div className="k-text" style={{ fontSize: "calc(var(--fs) * 1.25)", fontWeight: 600 }}>{s.narration}</div>
+            <div style={{ marginTop: 10 }}>
+              <SceneRecorder token={token} sceneId={s.id} />
+            </div>
+          </>
+        ),
+      });
+    }
+  });
+  const dots = (
+    <div className="k-mini" aria-label={`장면 ${total}개 중 ${done}개 준비`}>
+      {rows.map((_, i) => (
+        <span key={i} className={i < done ? "done" : ""}>&nbsp;</span>
+      ))}
+    </div>
+  );
+  if (!tasks.length) {
+    return frame(
+      <>
+        <AutoRefresh every={15000} />
+        <Waiting title="지금은 하실 일이 없어요" body={`그림과 목소리를 만들고 있어요 (장면 ${total}개 중 ${done}개 준비). 다 되면 영상으로 엮어 보여 드릴게요.`} />
+        {dots}
+      </>,
+    );
+  }
+  return frame(
+    <>
+      <h1>할 일 {tasks.length}개 남았어요</h1>
+      <p className="k-mute" style={{ margin: 0 }}>장면 {total}개 중 {done}개 준비</p>
+      {dots}
+      <div className="k-card">{tasks[0].node}</div>
+    </>,
+  );
+}

@@ -1,0 +1,48 @@
+import { Suspense } from "react";
+import { Opening } from "@/components/v9/Shell";
+import { redirect } from "next/navigation";
+import { Shell } from "@/components/v9/Shell";
+import { Submit } from "@/components/v9/Client";
+import { db } from "@/lib/db";
+import { currentAccount, dollars } from "@/lib/customer";
+import { fakePay } from "../../start/actions";
+
+/**
+ * Fake checkout (DEC-018). Stands where the Stripe Checkout page will be.
+ * Nothing is charged, nothing is sent anywhere, no card number is asked for.
+ */
+async function CheckoutInner({ searchParams }: PageProps<"/pay/checkout">) {
+  const a = await currentAccount();
+  if (!a) redirect("/start");
+  const sp = await searchParams;
+  const id = typeof sp.id === "string" ? sp.id : "";
+  const method = sp.m === "wallet" ? "wallet" : "card";
+  const pay = await db.payment.findFirst({ where: { id, accountId: a.id, status: "pending" } });
+  if (!pay) redirect("/pay");
+  return (
+    <Shell who="결제 (시험 화면)">
+      <p className="k-warn">
+        <b>시험용 가짜 결제 화면이에요.</b> 돈이 나가지 않고, 카드 번호도 받지 않아요. 나중에 이 자리에 Stripe 결제 화면이 들어가요.
+      </p>
+      <div className="k-price">
+        <div className="amt">
+          <span>SayAndKeep · 이야기 한 편</span>
+          <span>{dollars(pay.amountCents)}</span>
+        </div>
+        <p className="k-mute" style={{ margin: "6px 0 0" }}>{method === "wallet" ? "Apple Pay · Google Pay" : "카드"}</p>
+      </div>
+      <form action={fakePay.bind(null, pay.id, method)} className="k-stack" style={{ marginTop: 16 }}>
+        <Submit>시험으로 결제하기</Submit>
+      </form>
+      <a className="k-btn k-white" href="/pay" style={{ marginTop: 10 }}>돌아가기</a>
+    </Shell>
+  );
+}
+
+export default function Checkout(props: PageProps<"/pay/checkout">) {
+  return (
+    <Suspense fallback={<Opening />}>
+      <CheckoutInner {...props} />
+    </Suspense>
+  );
+}

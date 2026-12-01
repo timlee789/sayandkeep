@@ -65,12 +65,15 @@ export async function gather(projectId: string) {
     db.projectGuide.findUnique({ where: { projectId } }),
     db.followUp.findMany({ where: { projectId }, orderBy: { createdAt: "asc" } }),
   ]);
-  if (!plan) throw new Error("no confirmed plan");
+  // v9 (customer UI v9): no plan; one topic, the customer picks photos per scene (choosing one = permission, DEC-018).
+  const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  const v9 = project.flow === "v9";
+  if (!plan && !v9) throw new Error("no confirmed plan");
   const share = scope.find((s) => s.key === "share");
-  const isPublic = Boolean(share?.confirmed && share.value && /누구나|공개|유튜브|YouTube/i.test(share.value));
-  const usable = (s: (typeof showings)[number]) => (isPublic ? s.publicOk === true : s.familyOk === true);
+  const isPublic = v9 || Boolean(share?.confirmed && share.value && /누구나|공개|유튜브|YouTube/i.test(share.value));
+  const usable = (s: (typeof showings)[number]) => v9 || (isPublic ? s.publicOk === true : s.familyOk === true);
 
-  const t: Ref[] = tellings.filter((x) => x.text).map((x, i) => ({ ref: `T${i + 1}`, id: x.id, text: x.text! }));
+  const t: Ref[] = tellings.filter((x) => x.text && x.part !== "topic").map((x, i) => ({ ref: `T${i + 1}`, id: x.id, text: x.text! }));
   const answered = followUps.filter((f) => f.status === "answered" && f.answer && f.kind !== "usage");
   const f: Ref[] = answered.map((x, i) => ({ ref: `F${i + 1}`, id: x.id, text: `${x.text} → ${x.answer}` }));
   const unresolved = followUps.filter((x) => x.status === "exception" || x.status === "skipped").map((x) => x.text);
@@ -80,8 +83,10 @@ export async function gather(projectId: string) {
     ok: usable(x),
     text: `${x.mime.startsWith("image/") ? "사진" : x.mime.startsWith("video/") ? "영상" : "자료"} — ${x.note ?? "설명 없음"} — ${usable(x) ? "사용 가능" : "사용 안 함"}`,
   }));
-  const kept = plan.items.filter((i) => !i.excluded);
-  const groups = kept.map((item, i) => {
+  const kept = plan ? plan.items.filter((i) => !i.excluded) : [];
+  const groups = !plan
+    ? [{ ref: "G1", id: "topic", title: project.topic ?? "", summary: "", tellings: t.map((r) => r.ref), showings: s.map((r) => r.ref) }]
+    : kept.map((item, i) => {
     const b = belongs(item);
     return {
       ref: `G${i + 1}`,
@@ -101,7 +106,8 @@ export async function gather(projectId: string) {
       const d = (flags.find((e) => (e.detail as SensitiveFlag | null)?.tellingId === x.tellingId)?.detail as SensitiveFlag | null) ?? {};
       return { note: d.note ?? x.text, words: (d.words ?? []).filter(Boolean) };
     });
-  return { plan, t, f, s, groups, scope, guide, unresolved, isPublic, excludedTellings, leaveOut };
+  const planOrTopic = plan ?? ({ chosenTitle: project.topic, items: [] } as unknown as NonNullable<typeof plan>);
+  return { plan: planOrTopic, t, f, s, groups, scope, guide, unresolved, isPublic, excludedTellings, leaveOut };
 }
 export type Material = Awaited<ReturnType<typeof gather>>;
 

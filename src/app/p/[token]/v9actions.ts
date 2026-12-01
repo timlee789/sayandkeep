@@ -1,0 +1,277 @@
+"use server";
+
+import { refresh } from "next/cache";
+import { redirect } from "next/navigation";
+import { after } from "next/server";
+import { db } from "@/lib/db";
+import { resolveToken } from "@/lib/access";
+import { logEvent } from "@/lib/flow";
+import {
+  answerFix,
+  answerUnclear,
+  approveText,
+  confirmTopic,
+  findFixes,
+  heardTopic,
+  makeOwn,
+  polish,
+  redoFix,
+  sendOpinion,
+  startHearing,
+  startScenario,
+} from "@/lib/story";
+
+/** Customer UI v9 actions. Every one checks the link and the step it is allowed in. */
+async function ctx(token: string, ...statuses: string[]) {
+  const found = await resolveToken(token);
+  if (!found || found.participant.role !== "subject" || found.project.flow !== "v9") throw new Error("이 링크로는 할 수 없는 일입니다.");
+  if (statuses.length && !statuses.includes(found.project.status)) throw new Error("지금은 할 수 없는 일이에요. 화면을 새로 열어 주세요.");
+  return found;
+}
+
+const text = (f: FormData, k = "text", max = 20000) => String(f.get(k) ?? "").trim().slice(0, max);
+
+// ① 이야기 ---------------------------------------------------------------
+
+/** ✍ 주제를 글로 쓰기 */
+export async function writeTopic(token: string, formData: FormData) {
+  const { project, participant } = await ctx(token, "telling");
+  const t = text(formData, "text", 2000);
+  if (!t) return;
+  const telling = await db.telling.create({ data: { projectId: project.id, participantId: participant.id, kind: "text", part: "topic", text: t } });
+  await heardTopic(project.id, telling.id);
+  refresh();
+}
+
+export async function sayTopicAgain(token: string) {
+  const { project } = await ctx(token, "telling");
+  await db.scopeItem.deleteMany({ where: { projectId: project.id, key: "what", confirmed: false } });
+  refresh();
+}
+
+export async function useTopic(token: string) {
+  const { project } = await ctx(token, "telling");
+  await confirmTopic(project.id);
+  refresh();
+}
+
+/** ✍ 이야기를 글로 쓰기 */
+export async function writeStory(token: string, formData: FormData) {
+  const { project, participant } = await ctx(token, "telling");
+  const t = text(formData);
+  if (!t) return;
+  await db.telling.create({ data: { projectId: project.id, participantId: participant.id, kind: "text", part: "story", text: t } });
+  await logEvent(project.id, "telling", { kind: "text", part: "story" });
+  refresh();
+}
+
+/** "다 했어요, 글로 만들어 주세요" */
+export async function doneTelling(token: string) {
+  const { project } = await ctx(token, "telling");
+  if (!project.topic) return;
+  const n = await db.telling.count({ where: { projectId: project.id, part: "story", excluded: false } });
+  if (!n) throw new Error("아직 들려주신 이야기가 없어요.");
+  await db.project.update({ where: { id: project.id }, data: { status: "hearing", stage: 5 } });
+  after(() => startHearing(project.id));
+  refresh();
+}
+
+// ② 글 다듬기 -------------------------------------------------------------
+
+export async function unclearOk(token: string, spotId: string) {
+  const { project } = await ctx(token, "unclear");
+  await answerUnclear(project.id, spotId, "ok");
+  if ((await db.project.findUniqueOrThrow({ where: { id: project.id } })).status === "own_making") after(() => makeOwn(project.id));
+  refresh();
+}
+
+export async function unclearRemove(token: string, spotId: string) {
+  const { project } = await ctx(token, "unclear");
+  await answerUnclear(project.id, spotId, "removed");
+  if ((await db.project.findUniqueOrThrow({ where: { id: project.id } })).status === "own_making") after(() => makeOwn(project.id));
+  refresh();
+}
+
+export async function unclearFix(token: string, spotId: string, words: string) {
+  const { project } = await ctx(token, "unclear");
+  const w = words.trim().slice(0, 1000);
+  if (!w) return;
+  await answerUnclear(project.id, spotId, { fixed: w });
+  if ((await db.project.findUniqueOrThrow({ where: { id: project.id } })).status === "own_making") after(() => makeOwn(project.id));
+  refresh();
+}
+
+/** B1 [🗣 말씀 그대로 쓸게요] (after the confirm) — and the small button on B2 */
+export async function useOwnWords(token: string) {
+  const { project } = await ctx(token, "own_review", "draft_customer_review");
+  await approveText(project.id, "own");
+  after(() => startScenario(project.id));
+  refresh();
+}
+
+/** B1 [✨ AI가 다듬어 주세요] */
+export async function askPolish(token: string) {
+  const { project } = await ctx(token, "own_review");
+  await db.draft.updateMany({ where: { projectId: project.id, kind: "own", status: "customer_review" }, data: { status: "superseded" } });
+  await db.project.update({ where: { id: project.id }, data: { status: "polishing" } });
+  after(() => polish(project.id));
+  refresh();
+}
+
+/** C — the opinion (typed, or said and written down by the recorder). */
+export async function giveOpinion(token: string, words: string, sentenceNo: number | null) {
+  const { project } = await ctx(token, "draft_customer_review");
+  const w = words.trim();
+  if (!w) return;
+  const id = await sendOpinion(project.id, w, sentenceNo);
+  if (id) after(() => findFixes(project.id, id));
+  refresh();
+}
+
+/** D [좋아요] / [여기가 아니에요] */
+export async function fixAnswer(token: string, fixId: string, answer: "ok" | "wrong"): Promise<"next" | "done" | "pick" | "gone"> {
+  const { project } = await ctx(token, "fix_review");
+  const r = await answerFix(project.id, fixId, answer);
+  refresh();
+  return r;
+}
+
+/** D [다르게 고쳐 주세요] */
+export async function fixAgain(token: string, fixId: string, words: string) {
+  const { project } = await ctx(token, "fix_review");
+  if (!words.trim()) return;
+  await redoFix(project.id, fixId, words.trim().slice(0, 1000));
+  refresh();
+}
+
+/** E — "다듬은 글로 정할까요?" */
+export async function usePolished(token: string) {
+  const { project } = await ctx(token, "draft_customer_review");
+  await approveText(project.id, "polished");
+  after(() => startScenario(project.id));
+  refresh();
+}
+
+/** On a "담당자가 확인하고 있어요" screen after a failure: try again. */
+export async function tryAgain(token: string) {
+  const { project } = await ctx(token, "hearing_failed", "draft_failed");
+  if (project.status === "draft_failed") {
+    await db.project.update({ where: { id: project.id }, data: { status: "polishing" } });
+    after(() => polish(project.id));
+  } else {
+    after(() => startHearing(project.id));
+  }
+  refresh();
+}
+
+// ④ 영상 · YouTube 올리기 준비 ---------------------------------------------------
+
+/** [좋아요] on the finished video → the YouTube pack is made (DEC-012). */
+export async function likeVideo(token: string) {
+  const { project } = await ctx(token, "video_customer_review");
+  await db.project.update({ where: { id: project.id }, data: { status: "youtube_preparing" } });
+  await logEvent(project.id, "video_approved");
+  const { makeYoutubePack } = await import("@/lib/youtube");
+  after(() => makeYoutubePack(project.id));
+  refresh();
+}
+
+export async function retryYoutube(token: string) {
+  const { project } = await ctx(token, "youtube_failed");
+  await db.project.update({ where: { id: project.id }, data: { status: "youtube_preparing" } });
+  const { makeYoutubePack } = await import("@/lib/youtube");
+  after(() => makeYoutubePack(project.id));
+  refresh();
+}
+
+export async function pickThumb(token: string, n: number) {
+  const { project } = await ctx(token, "youtube_review");
+  if (![0, 1, 2].includes(n)) return;
+  await db.youtubePack.update({ where: { projectId: project.id }, data: { thumb: n } });
+  refresh();
+}
+
+export async function pickTitle(token: string, title: string) {
+  const { project } = await ctx(token, "youtube_review");
+  const t = title.trim().slice(0, 100);
+  if (!t) return;
+  await db.youtubePack.update({ where: { projectId: project.id }, data: { title: t } });
+  refresh();
+}
+
+export async function editDescription(token: string, formData: FormData) {
+  const { project } = await ctx(token, "youtube_review");
+  const d = text(formData, "text", 5000);
+  if (!d) return;
+  await db.youtubePack.update({ where: { projectId: project.id }, data: { description: d } });
+  refresh();
+}
+
+/** "이대로 좋아요" — title, description and thumbnail approved at once. */
+export async function approveYoutube(token: string) {
+  const { project } = await ctx(token, "youtube_review");
+  await db.youtubePack.update({ where: { projectId: project.id }, data: { approvedAt: new Date() } });
+  await db.project.update({ where: { id: project.id }, data: { status: "done" } });
+  await logEvent(project.id, "youtube_approved");
+  refresh();
+}
+
+/** The last question (쉬웠어요 / 보통 / 어려웠어요). */
+export async function howWasIt(token: string, ease: number) {
+  const { project } = await ctx(token, "done");
+  if (![1, 2, 3].includes(ease)) return;
+  await db.feedback.create({ data: { projectId: project.id, ease } });
+  await logEvent(project.id, "feedback");
+  refresh();
+}
+
+// ③ 장면 ------------------------------------------------------------------
+
+/** [✎ 고칠래요] on one scene (or the whole video flow when sceneId is null). */
+export async function sceneComment(token: string, sceneId: string | null, words: string) {
+  await ctx(token, "scenario_customer_review");
+  const f = new FormData();
+  f.set("text", words);
+  const { addSceneComment } = await import("./actions");
+  await addSceneComment(token, sceneId, f);
+}
+
+/** [바꾸기] → pick how one scene is shown, then back to the list. */
+export async function chooseSceneV9(token: string, sceneId: string, choice: string) {
+  await ctx(token, "scene_planning");
+  const { chooseScene } = await import("./actions");
+  await chooseScene(token, sceneId, choice);
+  redirect(`/p/${token}`);
+}
+
+/** Use one of the photos the customer showed for this scene. Choosing it is the permission (DEC-018). */
+export async function useShowingForScene(token: string, sceneId: string, showingId: string) {
+  const { project } = await ctx(token, "scene_planning");
+  const [scene, showing] = await Promise.all([
+    db.scene.findFirst({ where: { id: sceneId, scenario: { projectId: project.id, status: "approved" } } }),
+    db.showing.findFirst({ where: { id: showingId, projectId: project.id } }),
+  ]);
+  if (!scene || !showing) return;
+  await db.showing.update({ where: { id: showing.id }, data: { familyOk: true, publicOk: true } });
+  await db.scene.update({ where: { id: scene.id }, data: { choice: "customer_media", choiceShowingIds: [showing.id] } });
+  await logEvent(project.id, "scene_choice", { sceneId, choice: "customer_media", showingId });
+  redirect(`/p/${token}`);
+}
+
+// ④ 영상 ------------------------------------------------------------------
+
+export async function redoPicture(token: string, assetId: string, words: string) {
+  await ctx(token, "collecting_assets");
+  const f = new FormData();
+  f.set("note", words);
+  const { redoAsset } = await import("./actions");
+  await redoAsset(token, assetId, f);
+}
+
+export async function videoComment(token: string, words: string) {
+  await ctx(token, "video_customer_review");
+  const f = new FormData();
+  f.set("text", words);
+  const { commentVideo } = await import("./actions");
+  await commentVideo(token, f);
+}
