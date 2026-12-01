@@ -6,6 +6,7 @@ import { ConfirmButton, SheetButton, Submit } from "@/components/v9/Client";
 import { AutoRefresh, Recorder } from "@/components/v9/Recorder";
 import { numbered, openFixes, readSeconds, readingText, showMinutes } from "@/lib/story";
 import { backFixes, backOwn, backTelling, backTopic, backUnclear, doneTelling, sayTopicAgain, tryAgain, useOwnWords, usePolished, useTopic, writeStory, writeTopic, askPolish } from "../v9actions";
+import { KeepText } from "@/components/v9/Keep";
 import { FixCard, OpinionArea, PhotoUpload, UnclearCard } from "./Parts";
 import { ScenesStage, VideoStage } from "./Later";
 
@@ -76,7 +77,7 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
         ) : (
           <>
             <Recorder token={token} part="topic" maxSec={30} label="주제 말하기" />
-            <WriteSheet title="주제를 글로 써 주세요" action={writeTopic.bind(null, token)} placeholder="예: 자식들에게 하고 싶은 말" />
+            <WriteSheet k={`${project.id}:topic`} title="주제를 글로 써 주세요" action={writeTopic.bind(null, token)} placeholder="예: 자식들에게 하고 싶은 말" />
           </>
         )}
       </>,
@@ -101,7 +102,7 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
         {n > 0 && <p className="k-note">잘 받았어요. 더 하실 말씀이 있으면 이어서 해 주세요.</p>}
         <Recorder token={token} part="story" maxSec={600} />
         <div className="k-row">
-          <WriteSheet title="글로 써 주세요" action={writeStory.bind(null, token)} placeholder="생각나는 대로 적으시면 돼요." />
+          <WriteSheet k={`${project.id}:story`} title="글로 써 주세요" action={writeStory.bind(null, token)} placeholder="생각나는 대로 적으시면 돼요." />
           <PhotoButton token={token} />
         </div>
         {(n > 0 || photos > 0) && (
@@ -233,6 +234,7 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
         {lastOp?.status === "not_found" && <p className="k-warn">어느 문장인지 잘 모르겠어요. 글에서 그 문장을 눌러 주세요.</p>}
         <OpinionArea
           token={token}
+          pid={project.id}
           title={draft.title || project.topic || ""}
           paras={draft.paragraphs.map((_, pi) => list.filter((x) => x.para === pi).map((x) => ({ n: x.n, s: x.s, y: x.y })))}
         />
@@ -318,12 +320,12 @@ function TextView({ title, paragraphs }: { title: string; paragraphs: string[] }
   );
 }
 
-function WriteSheet({ title, action, placeholder }: { title: string; action: (f: FormData) => Promise<void>; placeholder?: string }) {
+function WriteSheet({ k, title, action, placeholder }: { k: string; title: string; action: (f: FormData) => Promise<void>; placeholder?: string }) {
   return (
     <SheetButton label="✍ 글로 쓰기" closeOnSubmit>
       <h3>{title}</h3>
       <form action={action} className="k-stack">
-        <textarea className="k-input" name="text" placeholder={placeholder} required />
+        <KeepText k={k} placeholder={placeholder} />
         <Submit>보내기</Submit>
       </form>
     </SheetButton>

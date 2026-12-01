@@ -41,7 +41,7 @@ export function Shell({
             ) : null}
             <span className="k-who">{who}</span>
           </span>
-          <HelpButton phone={helpPhone()} />
+          <HelpButton phone={helpPhone()} later={step >= 0} />
         </div>
         {step >= 0 && (
           <div className="k-steps" aria-label={`지금 ${STEPS[step]}`}>
@@ -54,7 +54,17 @@ export function Shell({
         )}
         {banner}
       </header>
-      <main>{children}</main>
+      <main>
+        {children}
+        {step >= 0 && (
+          <p className="k-mute k-small" style={{ textAlign: "center", marginTop: 28 }}>
+            하신 것은 저장돼요.{" "}
+            <Link className="k-link" href="/later">
+              나중에 이어서 할게요
+            </Link>
+          </p>
+        )}
+      </main>
       {foot && <footer>{foot}</footer>}
     </div>
   );

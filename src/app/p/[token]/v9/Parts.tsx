@@ -4,11 +4,13 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/v9/Client";
 import { Recorder } from "@/components/v9/Recorder";
+import { useKeptText } from "@/components/v9/Keep";
 import { fixAgain, fixAnswer, giveOpinion, unclearFix, unclearOk, unclearRemove } from "../v9actions";
 
 /** 🎤 말로 하기 / ✍ 글로 쓰기 → the words (said words are written down first so the customer can see them). */
-function SayOrWrite({ token, onWords, busy }: { token: string; onWords: (w: string) => void; busy?: boolean }) {
-  const [words, setWords] = useState<string | null>(null);
+function SayOrWrite({ token, k, onWords, busy }: { token: string; k: string; onWords: (w: string) => void; busy?: boolean }) {
+  // what was said or typed stays on this phone until it is sent
+  const [words, setWords] = useKeptText(k);
   const [writing, setWriting] = useState(false);
   const [lost, setLost] = useState(false);
   if (words !== null || writing) {
@@ -16,7 +18,7 @@ function SayOrWrite({ token, onWords, busy }: { token: string; onWords: (w: stri
       <div className="k-stack">
         {words !== null && <p className="k-mute" style={{ margin: 0 }}>이렇게 받아 적었어요. 고치셔도 돼요.</p>}
         <textarea className="k-input" value={words ?? ""} onChange={(e) => setWords(e.target.value)} autoFocus />
-        <button type="button" className="k-btn k-primary" disabled={busy || !(words ?? "").trim()} onClick={() => onWords((words ?? "").trim())}>
+        <button type="button" className="k-btn k-primary" disabled={busy || !(words ?? "").trim()} onClick={() => { const w = (words ?? "").trim(); setWords(null); onWords(w); }}>
           {busy ? "잠시만요…" : "보내기"}
         </button>
       </div>
@@ -88,7 +90,7 @@ export function UnclearCard({
       </div>
       <Sheet open={open} onClose={() => setOpen(false)}>
         <h3>{spot.whole ? "그 부분을 다시 말씀해 주세요" : `‘${spot.heard}’ 대신 뭐라고 하셨나요?`}</h3>
-        <SayOrWrite token={token} busy={pending} onWords={(w) => start(async () => { await unclearFix(token, spot.id, w); setOpen(false); })} />
+        <SayOrWrite token={token} k={`unclear:${spot.id}`} busy={pending} onWords={(w) => start(async () => { await unclearFix(token, spot.id, w); setOpen(false); })} />
         <button type="button" className="k-btn k-white" onClick={() => setOpen(false)}>닫기</button>
       </Sheet>
     </>
@@ -99,7 +101,7 @@ export function UnclearCard({
 
 type S = { n: number; s: string; y?: boolean };
 
-export function OpinionArea({ token, title, paras }: { token: string; title: string; paras: S[][] }) {
+export function OpinionArea({ token, pid, title, paras }: { token: string; pid: string; title: string; paras: S[][] }) {
   const [sheet, setSheet] = useState<"opinion" | "sentence" | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
   const [pending, start] = useTransition();
@@ -138,7 +140,7 @@ export function OpinionArea({ token, title, paras }: { token: string; title: str
             </p>
           </>
         )}
-        <SayOrWrite token={token} busy={pending} onWords={send} />
+        <SayOrWrite token={token} k={sheet === "sentence" ? `${pid}:sentence:${picked}` : `${pid}:opinion`} busy={pending} onWords={send} />
         <button type="button" className="k-btn k-white" onClick={() => { setSheet(null); setPicked(null); }}>닫기</button>
       </Sheet>
     </>
@@ -237,7 +239,7 @@ export function FixCard({
       </Sheet>
       <Sheet open={sheet === "again"} onClose={() => setSheet(null)}>
         <h3>어떻게 고치면 좋을까요?</h3>
-        <SayOrWrite token={token} busy={pending} onWords={(w) => start(async () => { await fixAgain(token, fix.id, w); setSheet(null); router.refresh(); })} />
+        <SayOrWrite token={token} k={`fix:${fix.id}`} busy={pending} onWords={(w) => start(async () => { await fixAgain(token, fix.id, w); setSheet(null); router.refresh(); })} />
         <button type="button" className="k-btn k-white" onClick={() => setSheet(null)}>닫기</button>
       </Sheet>
       <Sheet open={sheet === "pick"} onClose={() => setSheet(null)} center>
@@ -290,6 +292,7 @@ export function PhotoUpload({ token }: { token: string }) {
 /** A button that opens "🎤 말로 하기 / ✍ 글로 쓰기" and sends the words to a server action. */
 export function WordsSheet({
   token,
+  pid,
   label,
   title,
   hint,
@@ -297,6 +300,7 @@ export function WordsSheet({
   act,
 }: {
   token: string;
+  pid: string;
   label: string;
   title: string;
   hint?: string;
@@ -312,7 +316,7 @@ export function WordsSheet({
       <Sheet open={open} onClose={() => setOpen(false)}>
         <h3>{title}</h3>
         {hint && <p className="k-mute k-small" style={{ margin: 0 }}>{hint}</p>}
-        <SayOrWrite token={token} busy={pending} onWords={(w) => start(async () => { await act(w); setOpen(false); router.refresh(); })} />
+        <SayOrWrite token={token} k={`${pid}:words:${title}`} busy={pending} onWords={(w) => start(async () => { await act(w); setOpen(false); router.refresh(); })} />
         <button type="button" className="k-btn k-white" onClick={() => setOpen(false)}>닫기</button>
       </Sheet>
     </>
