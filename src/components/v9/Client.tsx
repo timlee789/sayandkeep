@@ -1,18 +1,24 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
 
 /** Bottom sheet (or a dialog in the middle with center). */
 export function Sheet({ open, onClose, center, children }: { open: boolean; onClose: () => void; center?: boolean; children: ReactNode }) {
   if (!open) return null;
-  return (
-    <div className={`k-shade${center ? " center" : ""}`} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="k-sheet" role="dialog" aria-modal="true">
-        {children}
+  // Drawn at the end of the page so a sticky header (with blur) cannot clip it.
+  const big = typeof document !== "undefined" && document.querySelector("[data-k].big") ? " big" : "";
+  return createPortal(
+    <div className={`k${big}`} data-k style={{ display: "contents" }}>
+      <div className={`k-shade${center ? " center" : ""}`} onClick={(e) => e.target === e.currentTarget && onClose()}>
+        <div className="k-sheet" role="dialog" aria-modal="true">
+          {children}
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -157,4 +163,16 @@ export function BackHistory() {
       ‹ 이전
     </button>
   );
+}
+
+/** The fixed [시작하기] at the bottom appears only after the first one has scrolled away. */
+export function Dock({ children }: { children: ReactNode }) {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const on = () => setShow(window.scrollY > 520);
+    on();
+    window.addEventListener("scroll", on, { passive: true });
+    return () => window.removeEventListener("scroll", on);
+  }, []);
+  return <div className={`dock${show ? "" : " hide"}`}>{children}</div>;
 }

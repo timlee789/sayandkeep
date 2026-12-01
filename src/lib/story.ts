@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { db } from "./db";
+import { BASE_SEC } from "./customer";
 import { claudeModel, describeError, hasClaudeCredentials } from "./ai";
 import { logEvent } from "./flow";
 import { transcribeTelling, type Unsure } from "./transcribe";
@@ -592,16 +593,47 @@ export async function approveText(projectId: string, kind: "own" | "polished") {
     orderBy: { version: "desc" },
   });
   if (!draft) throw new Error("정할 글이 없어요.");
+  // DEC-021: a text longer than about 3 minutes → ask first (shorten / 6 minutes for $20 more)
+  const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  const paras = await db.draftParagraph.findMany({ where: { draftId: draft.id } });
+  const long = !project.longPaid && readSeconds(paras.map((p) => p.text).join(" ")) > BASE_SEC + LENGTH_SLACK_SEC;
   await db.$transaction([
     db.draft.updateMany({ where: { projectId, id: { not: draft.id }, status: { in: ["customer_review", "tim_review", "parked"] } }, data: { status: "superseded" } }),
     db.draft.update({ where: { id: draft.id }, data: { status: "approved", approvedAt: new Date() } }),
-    db.project.update({ where: { id: projectId }, data: { textMode: kind, stage: 6, status: "scenario_generating" } }),
+    db.project.update({ where: { id: projectId }, data: { textMode: kind, stage: 6, status: long ? "scenario_length" : "scenario_generating" } }),
   ]);
   await logEvent(projectId, "draft_approved", { version: draft.version, kind });
 }
 
+const LENGTH_SLACK_SEC = 20;
+
+/** DEC-022: one story's recordings — a notice after 15 minutes, no more after 30. */
+export const RECORD_NOTICE_SEC = 15 * 60;
+export const RECORD_MAX_SEC = 30 * 60;
+export async function storySeconds(projectId: string) {
+  const r = await db.telling.aggregate({ where: { projectId, kind: "voice", part: "story", excluded: false }, _sum: { durationSec: true } });
+  return r._sum.durationSec ?? 0;
+}
+
+/** Only when the scenario is really due (not while the length question is open). */
 export async function startScenario(projectId: string) {
+  const p = await db.project.findUnique({ where: { id: projectId } });
+  if (p?.status !== "scenario_generating") return;
   await generateScenario(projectId);
+}
+
+/** DEC-021 "3분으로 줄여 주세요" — the scenario keeps to 3 minutes. */
+export async function keepShort(projectId: string) {
+  const n = await db.project.updateMany({ where: { id: projectId, status: "scenario_length" }, data: { status: "scenario_generating", targetSec: BASE_SEC } });
+  if (n.count) await logEvent(projectId, "length_choice", { choice: "short" });
+  return n.count > 0;
+}
+
+/** After "긴 이야기" is paid: on to the scenario (6 minutes). */
+export async function afterLongPaid(projectId: string) {
+  const n = await db.project.updateMany({ where: { id: projectId, status: "scenario_length" }, data: { status: "scenario_generating" } });
+  if (n.count) await logEvent(projectId, "length_choice", { choice: "long" });
+  return n.count > 0;
 }
 
 // --- "‹ 이전": one step back (customer UI v9) ---------------------------------------

@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { Shell } from "@/components/v9/Shell";
 import { Submit } from "@/components/v9/Client";
 import { db } from "@/lib/db";
-import { currentAccount, dollars } from "@/lib/customer";
+import { ADDON_LABEL, currentAccount, dollars } from "@/lib/customer";
 import { fakePay } from "../../start/actions";
 
 /**
@@ -20,13 +20,13 @@ async function CheckoutInner({ searchParams }: PageProps<"/pay/checkout">) {
   const pay = await db.payment.findFirst({ where: { id, accountId: a.id, status: "pending" } });
   if (!pay) redirect("/pay");
   return (
-    <Shell who="결제 (시험 화면)" back="/pay">
+    <Shell who="결제 (시험 화면)" back={pay.kind !== "story" ? "history" : "/pay"}>
       <p className="k-warn">
         <b>시험용 가짜 결제 화면이에요.</b> 돈이 나가지 않고, 카드 번호도 받지 않아요. 나중에 이 자리에 Stripe 결제 화면이 들어가요.
       </p>
       <div className="k-price">
         <div className="amt">
-          <span>SayAndKeep · 이야기 {pay.stories > 1 ? `${pay.stories}편 묶음` : "한 편"}</span>
+          <span>SayAndKeep · {pay.kind !== "story" ? ADDON_LABEL[pay.kind] ?? pay.kind : `이야기 ${pay.stories > 1 ? `${pay.stories}편 묶음` : "한 편"}`}</span>
           <span>{dollars(pay.amountCents)}</span>
         </div>
         <p className="k-mute" style={{ margin: "6px 0 0" }}>{method === "wallet" ? "Apple Pay · Google Pay" : "카드"}</p>
@@ -34,7 +34,7 @@ async function CheckoutInner({ searchParams }: PageProps<"/pay/checkout">) {
       <form action={fakePay.bind(null, pay.id, method)} className="k-stack" style={{ marginTop: 16 }}>
         <Submit>시험으로 결제하기</Submit>
       </form>
-      <a className="k-btn k-white" href="/pay" style={{ marginTop: 10 }}>돌아가기</a>
+      {pay.kind === "story" && <a className="k-btn k-white" href="/pay" style={{ marginTop: 10 }}>돌아가기</a>}
     </Shell>
   );
 }

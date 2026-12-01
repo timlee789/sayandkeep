@@ -45,6 +45,7 @@ export const STATUS: Record<string, { label: string; next: "customer" | "tim" | 
   polishing: { label: "AI가 글 다듬는 중", next: "wait" },
   fixing: { label: "고객 의견으로 고칠 곳 찾는 중", next: "wait" },
   fix_review: { label: "고객이 고칠 곳 하나씩 확인 중", next: "customer" },
+  scenario_length: { label: "글이 3분 넘음 — 고객이 길이 고르는 중", next: "customer" },
   youtube_preparing: { label: "YouTube 제목·설명·썸네일 만드는 중", next: "wait" },
   youtube_review: { label: "고객이 YouTube 올릴 것 보는 중", next: "customer" },
   youtube_failed: { label: "YouTube 준비 실패 (Tim 확인)", next: "tim" },

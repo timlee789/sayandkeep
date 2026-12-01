@@ -27,6 +27,14 @@ export const launchCents = () => envCents("LAUNCH_PRICE_CENTS", 2500);
 export const launchLimit = () => envCents("LAUNCH_LIMIT", 30);
 export const bundleCents = () => envCents("BUNDLE_CENTS", 11900);
 export const BUNDLE_STORIES = 3;
+/** DEC-021: the video is up to 3 minutes; "긴 이야기" makes it up to 6 for $20 more; 3 more moving scenes for $9. */
+export const BASE_SEC = 180;
+export const LONG_SEC = 360;
+export const longCents = () => envCents("LONG_CENTS", 2000);
+export const clipsCents = () => envCents("CLIP_PACK_CENTS", 900);
+export const AI_IMAGE_BASE = 12;
+export const AI_VIDEO_BASE = 3;
+export const CLIP_PACK = 3;
 export const BUNDLE_MONTHS = 12;
 
 /** The launch price holds for the first LAUNCH_LIMIT paid customers and, if LAUNCH_UNTIL is set, until that day. */
@@ -43,7 +51,7 @@ export async function storyPrice() {
   return left > 0 ? { cents: Math.min(launchCents(), priceCents()), launch: true, left } : { cents: priceCents(), launch: false, left: 0 };
 }
 /** What one story includes (DEC-017 4절 7). */
-export const INCLUDED = ["글 다듬기 대화", "장면 그림", "성우 목소리", "영상 만들기", "YouTube 올리기 준비"];
+export const INCLUDED = ["영상 3분까지", "글 다듬기 대화", `장면 그림 ${AI_IMAGE_BASE}장 · 움직이는 장면 ${AI_VIDEO_BASE}개까지`, "성우 목소리", "YouTube 올리기 준비"];
 
 export const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 
@@ -205,6 +213,36 @@ export async function markPaid(paymentId: string, method: string, extra: { coupo
   await db.project.update({ where: { id: project.id }, data: { paidAt: new Date() } });
   await logEvent(project.id, "paid", { method, cents: pay.amountCents, provider: pay.provider });
   return linkFor(pay.accountId, project.id);
+}
+
+// --- add-ons (DEC-021) ---------------------------------------------------------
+
+export const ADDON_LABEL: Record<string, string> = { long: "긴 이야기 (6분까지)", clips: `움직이는 장면 ${CLIP_PACK}개 더` };
+
+/** A pending add-on payment for a story. Reuses the open one. */
+export async function openAddon(accountId: string, projectId: string, kind: "long" | "clips") {
+  const amountCents = kind === "long" ? longCents() : clipsCents();
+  const open = await db.payment.findFirst({ where: { accountId, status: "pending", kind, addonFor: projectId } });
+  if (open) return open.amountCents === amountCents ? open : db.payment.update({ where: { id: open.id }, data: { amountCents } });
+  return db.payment.create({ data: { accountId, amountCents, stories: 0, kind, addonFor: projectId, status: "pending" } });
+}
+
+/** Paid: the story gets what was bought. Returns the story's project id. */
+export async function applyAddon(paymentId: string, method: string) {
+  const pay = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
+  if (!pay.addonFor || pay.kind === "story") throw new Error("not an add-on");
+  if (pay.status === "paid") return pay.addonFor;
+  await db.payment.update({ where: { id: pay.id }, data: { status: "paid", method, paidAt: new Date() } });
+  const p = await db.project.findUniqueOrThrow({ where: { id: pay.addonFor } });
+  if (pay.kind === "long" && !p.longPaid) {
+    await db.project.update({
+      where: { id: p.id },
+      data: { longPaid: true, targetSec: LONG_SEC, aiImageMax: { increment: AI_IMAGE_BASE }, aiVideoMax: { increment: AI_VIDEO_BASE } },
+    });
+  }
+  if (pay.kind === "clips") await db.project.update({ where: { id: p.id }, data: { aiVideoMax: { increment: CLIP_PACK } } });
+  await logEvent(p.id, "addon_paid", { kind: pay.kind, cents: pay.amountCents, method });
+  return p.id;
 }
 
 /** A new story (project) for this account, like the admin "새 이야기". */

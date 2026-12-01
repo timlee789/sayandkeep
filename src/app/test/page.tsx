@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { db } from "@/lib/db";
 import { isAdmin } from "@/lib/access";
 import { STATUS, statusLabel } from "@/lib/status";
+import { costAlertUsd, jobUsd } from "@/lib/cost";
 import { login, openStoryHere, startTestStory } from "../admin/actions";
 import { LoginForm } from "@/components/AdminForms";
 
@@ -42,6 +43,14 @@ async function TestPanel() {
     orderBy: { createdAt: "desc" },
     include: { participants: { where: { role: "subject" } } },
   });
+  // DEC-022: AI cost per story, and which passed the alert line
+  const [jobs, alerts] = await Promise.all([
+    db.job.findMany({ select: { projectId: true, model: true, inputTokens: true, outputTokens: true, audioSeconds: true } }),
+    db.event.findMany({ where: { type: "cost_alert" }, select: { projectId: true } }),
+  ]);
+  const cost = new Map<string, number>();
+  for (const j of jobs) cost.set(j.projectId, (cost.get(j.projectId) ?? 0) + jobUsd(j));
+  const alerted = new Set(alerts.map((a) => a.projectId));
 
   return (
     <section className="mt-10 space-y-4 rounded-3xl bg-amber-50 p-5 ring-1 ring-amber-200">
@@ -81,6 +90,10 @@ async function TestPanel() {
               </div>
               <p className="text-stone-600">
                 {p.stage} / 8 단계 · {statusLabel(p.status)}
+              </p>
+              <p className={alerted.has(p.id) ? "font-bold text-red-700" : "text-sm text-stone-500"}>
+                AI 비용 약 ${(cost.get(p.id) ?? 0).toFixed(2)}
+                {alerted.has(p.id) ? ` · ${costAlertUsd()}달러 넘음 — 확인해 주세요` : ""}
               </p>
               <div className="mt-3 grid grid-cols-2 gap-2">
                 {subject ? (

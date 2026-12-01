@@ -2,8 +2,11 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
+import { afterLongPaid, startScenario } from "@/lib/story";
 import { db } from "@/lib/db";
 import {
+  applyAddon,
   couponCents,
   childPayLink,
   clearCustomerCookie,
@@ -87,6 +90,12 @@ export async function fakePay(paymentId: string, method: string) {
   const a = await needAccount();
   const pay = await db.payment.findFirst({ where: { id: paymentId, accountId: a.id, status: "pending" } });
   if (!pay) redirect("/my");
+  if (pay.kind !== "story") {
+    // DEC-021 add-on: back to the story, which goes on from where it was
+    const projectId = await applyAddon(pay.id, method === "wallet" ? "wallet" : "card");
+    if (pay.kind === "long" && (await afterLongPaid(projectId))) after(() => startScenario(projectId));
+    redirect(await linkFor(a.id, projectId));
+  }
   const link = await markPaid(pay.id, method === "wallet" ? "wallet" : "card");
   redirect(`/pay/done?to=${encodeURIComponent(link)}`);
 }

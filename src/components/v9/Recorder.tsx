@@ -91,7 +91,8 @@ export function Recorder({
     const res = await fetch(`/api/p/${token}/voice`, { method: "POST", body: form });
     if (!res.ok) {
       setMode("done");
-      setError("보내지 못했어요. 한 번 더 눌러 주세요. 녹음은 그대로 있어요.");
+      const msg = res.status === 413 ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
+      setError(msg ? `${msg} 더 짧게 녹음하시거나 [다 했어요]를 눌러 주세요.` : "보내지 못했어요. 한 번 더 눌러 주세요. 녹음은 그대로 있어요.");
       return;
     }
     const body = (await res.json().catch(() => null)) as { text?: string | null } | null;

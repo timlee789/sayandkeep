@@ -12,7 +12,23 @@ function make() {
   // Locally: one connection, released quickly so test scripts can get in too.
   const local = /@(localhost|127\.0\.0\.1)[:/]/.test(connectionString);
   const adapter = new PrismaPg(local ? { connectionString, max: 1, idleTimeoutMillis: 500 } : { connectionString });
-  return new PrismaClient({ adapter });
+  return withCostCheck(new PrismaClient({ adapter }));
+}
+
+/** DEC-022: every AI job written also checks the story's AI cost (alert for Tim over $5). */
+function withCostCheck(client: PrismaClient) {
+  return client.$extends({
+    query: {
+      job: {
+        async create({ args, query }) {
+          const row = await query(args);
+          const projectId = (row as { projectId?: string }).projectId ?? (args.data as { projectId?: string }).projectId;
+          if (projectId) void import("./cost").then((m) => m.checkCost(projectId)).catch(() => {});
+          return row;
+        },
+      },
+    },
+  }) as unknown as PrismaClient;
 }
 
 export const db =

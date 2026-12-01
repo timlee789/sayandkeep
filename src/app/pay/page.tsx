@@ -39,7 +39,8 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
           </span>
         </div>
         {price.launch && !pay.couponCode && <p className="k-note" style={{ marginBottom: 0 }}>시작 기념가예요. 처음 {price.left}분 남았어요.</p>}
-        <p className="k-mute" style={{ margin: "6px 0 0" }}>글 다듬기 · 장면 그림 · 성우 목소리 · 영상</p>
+        <p className="k-mute" style={{ margin: "6px 0 0" }}>영상 3분까지 · 글 다듬기 · 장면 그림 · 성우 목소리</p>
+        <p className="k-mute k-small" style={{ margin: "4px 0 0" }}>이야기가 3분보다 길어지면 그때 여쭤 볼게요.</p>
         {pay.couponCode && typeof sp.coupon === "string" && (
           <p className="k-note" style={{ marginBottom: 0 }}>‘{sp.coupon}’ 번호를 넣었어요.</p>
         )}

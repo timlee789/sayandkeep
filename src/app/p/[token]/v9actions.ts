@@ -25,7 +25,9 @@ import {
   sendOpinion,
   startHearing,
   startScenario,
+  keepShort,
 } from "@/lib/story";
+import { openAddon } from "@/lib/customer";
 
 /** Customer UI v9 actions. Every one checks the link and the step it is allowed in. */
 async function ctx(token: string, ...statuses: string[]) {
@@ -247,7 +249,12 @@ export async function sceneComment(token: string, sceneId: string | null, words:
 
 /** [바꾸기] → pick how one scene is shown, then back to the list. */
 export async function chooseSceneV9(token: string, sceneId: string, choice: string) {
-  await ctx(token, "scene_planning");
+  const { project } = await ctx(token, "scene_planning");
+  if (choice === "ai_image" || choice === "ai_video") {
+    const { aiLeft } = await import("@/lib/scenePlan");
+    const left = await aiLeft(project.id, sceneId);
+    if ((choice === "ai_image" ? left.images : left.videos) <= 0) redirect(`/p/${token}?scene=${sceneId}&full=${choice}`);
+  }
   const { chooseScene } = await import("./actions");
   await chooseScene(token, sceneId, choice);
   redirect(`/p/${token}`);
@@ -265,6 +272,23 @@ export async function useShowingForScene(token: string, sceneId: string, showing
   await db.scene.update({ where: { id: scene.id }, data: { choice: "customer_media", choiceShowingIds: [showing.id] } });
   await logEvent(project.id, "scene_choice", { sceneId, choice: "customer_media", showingId });
   redirect(`/p/${token}`);
+}
+
+// ③ 길이와 움직이는 장면 (DEC-021) ------------------------------------------------
+
+/** [3분으로 줄여 주세요] */
+export async function lengthShort(token: string) {
+  const { project } = await ctx(token, "scenario_length");
+  if (await keepShort(project.id)) after(() => startScenario(project.id));
+  refresh();
+}
+
+/** [$20 더 내고 6분으로 할게요] / [움직이는 장면 3개 더] → the (fake, for now) checkout. */
+export async function buyAddon(token: string, kind: "long" | "clips") {
+  const { project } = await ctx(token, ...(kind === "long" ? ["scenario_length"] : ["scene_planning"]));
+  if (!project.accountId) throw new Error("담당자에게 말씀해 주세요.");
+  const pay = await openAddon(project.accountId, project.id, kind);
+  redirect(`/pay/checkout?id=${pay.id}&m=card`);
 }
 
 // ④ 영상 ------------------------------------------------------------------

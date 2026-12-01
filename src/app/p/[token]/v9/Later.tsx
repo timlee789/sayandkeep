@@ -8,12 +8,16 @@ import AssetUpload from "@/components/AssetUpload";
 import SceneRecorder from "@/components/SceneRecorder";
 import SceneUpload from "@/components/SceneUpload";
 import { currentScenario } from "@/lib/scenario";
-import { planIssues } from "@/lib/scenePlan";
+import { aiLeft, planIssues } from "@/lib/scenePlan";
+import { CLIP_PACK, clipsCents, dollars, LONG_SEC, longCents } from "@/lib/customer";
+import { readSeconds, showMinutes } from "@/lib/story";
 import { collectProgress, MAX_AI_REDOS } from "@/lib/collect";
 import { approveAsset, approveScenario, confirmScenePlan, removeSceneComment, sendSceneComments, setAiRefConsent, setNarrationVoice } from "../actions";
 import {
   approveYoutube,
+  buyAddon,
   chooseSceneV9,
+  lengthShort,
   editDescription,
   howWasIt,
   likeVideo,
@@ -62,6 +66,41 @@ export async function ScenesStage({ token, found, who, sp, exit }: { token: stri
       {children}
     </Shell>
   );
+
+  // ③-0 글이 3분을 넘어요 (DEC-021)
+  if (project.status === "scenario_length") {
+    const draft = await db.draft.findFirst({ where: { projectId: project.id, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: true } });
+    const sec = readSeconds((draft?.paragraphs ?? []).map((p) => p.text).join(" "));
+    return frame(
+      <>
+        <h1>이야기가 길어요</h1>
+        <p>
+          글을 그대로 읽으면 <b>{showMinutes(sec)}쯤</b> 돼요. 영상은 3분까지 만들어 드려요.
+        </p>
+        <div className="k-stack" style={{ marginTop: 14 }}>
+          <form action={lengthShort.bind(null, token)}>
+            <button className="k-pick">
+              3분으로 줄여 주세요
+              <small>중요한 이야기를 남기고 줄여요. 줄인 장면을 먼저 보여 드려요. 돈은 더 들지 않아요.</small>
+            </button>
+          </form>
+          {project.accountId ? (
+            <form action={buyAddon.bind(null, token, "long")}>
+              <button className="k-pick">
+                {dollars(longCents())} 더 내고 {LONG_SEC / 60}분까지 할게요
+                <small>그림과 움직이는 장면도 두 배로 넣어 드려요.</small>
+              </button>
+            </form>
+          ) : (
+            <p className="k-mute">더 길게 만들고 싶으시면 [도움]을 눌러 담당자에게 말씀해 주세요.</p>
+          )}
+        </div>
+        <p className="k-mute k-small" style={{ marginTop: 14 }}>
+          {LONG_SEC / 60}분보다 더 긴 이야기는 두 편으로 나눠 만드시는 걸 권해요. 남는 이야기는 다음 편에 쓰시면 돼요.
+        </p>
+      </>,
+    );
+  }
 
   // ③-1 영상 장면 보기: one scene a page
   if (project.status === "scenario_customer_review") {
@@ -175,6 +214,10 @@ export async function ScenesStage({ token, found, who, sp, exit }: { token: stri
     if (scene) {
       const n = sc.scenes.indexOf(scene) + 1;
       const usedIds = (scene.choiceShowingIds as string[] | null) ?? [];
+      const left = await aiLeft(project.id, scene.id);
+      const full = (c: string) => scene.choice !== c && ((c === "ai_image" && left.images <= 0) || (c === "ai_video" && left.videos <= 0));
+      const count = (c: string) =>
+        c === "ai_image" ? ` · ${left.imageMax}장 중 ${Math.max(0, left.images)}장 남음` : c === "ai_video" ? ` · ${left.videoMax}개 중 ${Math.max(0, left.videos)}개 남음` : "";
       return frame(
         <>
           <b style={{ display: "block", marginTop: 14 }}>장면 {n}</b>
@@ -182,12 +225,19 @@ export async function ScenesStage({ token, found, who, sp, exit }: { token: stri
           <p style={{ fontWeight: 700, marginTop: 14 }}>어떻게 보여 드릴까요?</p>
           {PICKS.map(([c, t, sub]) => (
             <form key={c} action={chooseSceneV9.bind(null, token, scene.id, c)}>
-              <button className={`k-pick${scene.choice === c ? " on" : ""}`}>
+              <button className={`k-pick${scene.choice === c ? " on" : ""}`} disabled={full(c)} style={full(c) ? { opacity: 0.5 } : undefined}>
                 {t}
-                <small>{sub}</small>
+                <small>
+                  {full(c) ? (c === "ai_image" ? `그림 ${left.imageMax}장을 다 쓰셨어요` : `움직이는 장면 ${left.videoMax}개를 다 쓰셨어요`) : `${sub}${count(c)}`}
+                </small>
               </button>
             </form>
           ))}
+          {(full("ai_video") || sp.full === "ai_video") && project.accountId && (
+            <form action={buyAddon.bind(null, token, "clips")}>
+              <button className="k-btn k-white">🎞 움직이는 장면 {CLIP_PACK}개 더 받기 · {dollars(clipsCents())}</button>
+            </form>
+          )}
           {showings.some((x) => x.mime.startsWith("image/")) && (
             <>
               <p className="k-label">보여 주신 사진 중에서 고르기</p>
@@ -216,6 +266,7 @@ export async function ScenesStage({ token, found, who, sp, exit }: { token: stri
     }
 
     // the list: "저희가 장면마다 골라 두었어요"
+    const counts = await aiLeft(project.id);
     const needRef = issues.some((x) => x.includes("참고"));
     const firstIssue = issues.find((x) => !x.includes("참고"));
     return frame(
@@ -226,6 +277,9 @@ export async function ScenesStage({ token, found, who, sp, exit }: { token: stri
           <span>목소리: {VOICES.find(([v]) => v === project.narrationVoice)?.[1].replace(" (추천)", "") ?? "성우"}</span>
           <Link className="k-link" href={`/p/${token}?voice=1`}>바꾸기</Link>
         </div>
+        <p className="k-mute k-small" style={{ margin: "4px 0 0" }}>
+          그림 {counts.imageMax - counts.images}/{counts.imageMax}장 · 움직이는 장면 {counts.videoMax - counts.videos}/{counts.videoMax}개 썼어요
+        </p>
         {sc.scenes.map((s, i) => (
           <div key={s.id} className="k-scene">
             <div>
