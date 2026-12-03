@@ -2,7 +2,8 @@ import path from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { db } from "./db";
 import { claudeModel, hasClaudeCredentials } from "./ai";
-import { saveFile } from "./storage";
+import { loadFile, saveFile } from "./storage";
+import { smartPaste, type Mark } from "./sceneFix";
 import { addAsset, maybeReady } from "./collect";
 import { AI_GUARD, withGuard } from "./scenePlan";
 import {
@@ -24,6 +25,8 @@ import {
  *   image: wake → ready → t2i (Krea 2) → import
  *   video: wake → ready → t2i → copy → i2v (LTX 2.5) → import
  *          (copy_up → upscale with SeedVR2 only when VIDEO_UPSCALE=on — it froze the PC in the first test)
+ *   edit:  wake → ready → copy → edit (Qwen Image Edit 2511, fast LoRA, original size) → import (smart paste)
+ *          — feature A, 설계 v2 2절 / DEC-031
  *   ("ready" waits for ComfyUI on port 8188 after the PC boots, and starts it if needed — KB-013 3절)
  *
  * Each step writes one request and waits for its result file; a runner
@@ -36,9 +39,14 @@ const WF = {
   t2i: "30_Workflows/ComfyUI/Workflow-API/T2I-image_krea2_turbo_t2i -API.json",
   i2v: "30_Workflows/ComfyUI/Workflow-API/I2V-video_ltx2_5_i2v - API.json",
   upscale: "30_Workflows/ComfyUI/Workflow-API/V2V-video_seedvr2_7b_upscale - API.json",
+  // T10: the stock edit workflow without the FluxKontextImageScale node, so the result keeps the original size
+  edit: "30_Workflows/ComfyUI/Workflow-API/I2I-image_qwen_image_edit_2511_int8_noscale - API.json",
 };
-const STEP_TIMEOUT_MIN = { wake: 6, ready: 8, t2i: 20, copy: 5, i2v: 40, copy_up: 5, upscale: 50 } as Record<string, number>;
-const ACTIVE = ["wake", "ready", "start", "t2i", "copy", "i2v", "copy_up", "upscale", "import"];
+type EditInfo = { sourceAssetId: string; inputPath: string; mark: Mark; scope: "normal" | "wide" };
+const editInfo = (job: { edit: unknown }) => job.edit as EditInfo;
+const editInput = (job: { id: string }, tag: string) => `sayandkeep_${tag}_edit_${job.id.slice(-6)}.png`;
+const STEP_TIMEOUT_MIN = { wake: 6, ready: 8, t2i: 20, copy: 5, i2v: 40, copy_up: 5, upscale: 50, edit: 10 } as Record<string, number>;
+const ACTIVE = ["wake", "ready", "start", "t2i", "copy", "i2v", "copy_up", "upscale", "edit", "import"];
 const READY_RETRY_SEC = 20;
 const START_COMFY_AFTER_MIN = 2;
 
@@ -126,7 +134,7 @@ async function advance(jobId: string): Promise<boolean> {
       const r = await readJob(job.request);
       if (r === null) return checkTimeout(job);
       if (r === "failed") return fail(job.id, "입력 파일 복사 실패 (Jobs 로그 확인)");
-      return next(job.id, job.step === "copy" ? "i2v" : "upscale");
+      return next(job.id, job.kind === "edit" ? "edit" : job.step === "copy" ? "i2v" : "upscale");
     }
     const res = await readResult(job.request);
     if (!res) return checkTimeout(job);
@@ -135,7 +143,7 @@ async function advance(jobId: string): Promise<boolean> {
       return next(job.id, "ready");
     }
     if (job.step === "ready") {
-      if (res.ok && res.result?.windows_port_8188_open) return next(job.id, job.kind === "video" && job.videoPath ? "upscale" : "t2i");
+      if (res.ok && res.result?.windows_port_8188_open) return next(job.id, job.kind === "edit" ? "copy" : job.kind === "video" && job.videoPath ? "upscale" : "t2i");
       // Not up yet: ask again after a short wait; after 2 minutes start ComfyUI once (KB-013 5절 B).
       const waited = (Date.now() - job.createdAt.getTime()) / 60000;
       const sentStart = job.runs.includes("-start-");
@@ -172,6 +180,12 @@ async function advance(jobId: string): Promise<boolean> {
       await mark(job.id, { imagePath: img });
       return next(job.id, job.kind === "video" ? "copy" : "import");
     }
+    if (job.step === "edit") {
+      const img = pickFile(files, /\.(png|jpe?g|webp)$/i, `${tag}_edit`);
+      if (!img) return fail(job.id, "고친 그림 파일이 없음");
+      await mark(job.id, { imagePath: img });
+      return next(job.id, "import");
+    }
     if (job.step === "i2v") {
       const vid = pickFile(files, /\.(mp4|mov|webm)$/i, `${tag}_i2v`);
       if (!vid) return fail(job.id, "영상 파일이 없음");
@@ -191,7 +205,7 @@ async function advance(jobId: string): Promise<boolean> {
   }
 
   // Nothing sent yet for this step: send it.
-  if (job.step === "import") return importResult(job.id, project.code);
+  if (job.step === "import") return job.kind === "edit" ? importEdit(job.id, project.code) : importResult(job.id, project.code);
   if (!(await relayAlive())) {
     await mark(job.id, { error: "중계가 꺼져 있음 — Tim이 Mac Terminal에서 ~/ClaudeRelay/start_relay.command 실행 (KB-013)" });
     return true; // keep waiting; picked up when the relay is back
@@ -215,6 +229,23 @@ async function advance(jobId: string): Promise<boolean> {
       },
       wait: true,
       timeout: 900,
+    });
+  } else if (job.step === "copy" && job.kind === "edit") {
+    await sendJob(name, copyToComfyInputScript(editInfo(job).inputPath, editInput(job, tag)));
+  } else if (job.step === "edit") {
+    await sendRequest(name, {
+      action: "comfy",
+      workflow: WF.edit,
+      set: {
+        "41.inputs.image": editInput(job, tag),
+        "170:151.inputs.prompt": job.prompt,
+        "170:149.inputs.prompt": "",
+        "170:169.inputs.seed": job.seed,
+        "170:168.inputs.value": true, // fast 4-step LoRA: 9–12 s, same quality for edits (T11)
+        "195.inputs.filename_prefix": `${prefix}_edit`,
+      },
+      wait: true,
+      timeout: 540,
     });
   } else if (job.step === "copy" || job.step === "copy_up") {
     const src = job.step === "copy" ? job.imagePath! : job.videoPath!;
@@ -289,6 +320,36 @@ async function importResult(jobId: string, code: string) {
   for (const name of job.runs.split(",").filter(Boolean)) await archiveRun(code, name).catch(() => null);
   await mark(job.id, { step: "done", request: null, ...(job.error?.startsWith("업스케일") ? {} : { error: null }) });
   await db.event.create({ data: { projectId: job.projectId, type: "ai_job_done", detail: { sceneId: job.sceneId, kind: job.kind } } });
+  await maybeReady(job.projectId);
+  return false;
+}
+
+/** Feature A: paste only what changed near the circle onto the original, then show it to the customer. */
+async function importEdit(jobId: string, code: string) {
+  const job = await db.aiJob.findUniqueOrThrow({ where: { id: jobId } });
+  const info = editInfo(job);
+  if (!job.imagePath || !info) return fail(job.id, "가져올 고친 그림이 없음");
+  const fromName = job.imagePath.match(/Relay\/out\/(.+?)_files\//)?.[1];
+  const archive = fromName
+    ? path.join(WORK(), "10_Projects", "5_SayAndKeep", "_ai_runs", code, `${fromName.match(/-(\d{8})-/)?.[1] ?? "run"}_${fromName}`)
+    : undefined;
+  const edited = await readWorkFile(job.imagePath, archive);
+  const source = await db.sceneAsset.findUniqueOrThrow({ where: { id: info.sourceAssetId } });
+  const t0 = job.createdAt.getTime();
+  const { png, outsidePct, outsideMean } = await smartPaste(await loadFile(source.filePath), edited, info.mark, info.scope);
+  const filePath = await saveFile(job.projectId, "image/png", png);
+  const asset = await addAsset({ sceneId: job.sceneId, kind: "visual", source: "ai", filePath, mime: "image/png", originalName: path.basename(job.imagePath), tool: "ComfyUI Qwen Edit" });
+  // Before showing (설계 v2 6절): Qwen changing a lot outside the circle means the words and the
+  // circle probably did not match (T10 E6: 22.7%). The smart paste already threw that away; Tim is told.
+  const check = { outsidePct, outsideMean, sec: Math.round((Date.now() - t0) / 1000) };
+  await db.sceneAsset.update({
+    where: { id: asset.id },
+    data: { parentAssetId: source.id, mark: info.mark, editPlan: source.editPlan, editPrompt: source.editPrompt, editScope: source.editScope, check },
+  });
+  for (const name of job.runs.split(",").filter(Boolean)) await archiveRun(code, name).catch(() => null);
+  await mark(job.id, { step: "done", request: null, error: null });
+  await db.event.create({ data: { projectId: job.projectId, type: "ai_fix_done", detail: { sceneId: job.sceneId, ...check } } });
+  if (outsidePct > 10) await db.event.create({ data: { projectId: job.projectId, type: "ai_fix_check", detail: { sceneId: job.sceneId, assetId: asset.id, outsidePct } } });
   await maybeReady(job.projectId);
   return false;
 }

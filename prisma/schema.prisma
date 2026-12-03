@@ -416,6 +416,15 @@ model SceneAsset {
   match         Float? // narration: how close it is to the script (0..1)
   status        String // review (customer to check) | ok | redo | replaced | rejected
   note          String? // customer's words when asking to redo
+  // Feature A (설계 v2 2절, DEC-031): circle + words → fix only that part.
+  // On the picture the customer circled: the request. On the fixed picture: parentAssetId points back.
+  mark          Json? // circle in 0..1 of the picture: { cx, cy, rx, ry, tap? }
+  editPlan      String? // the one line shown to the customer ("이렇게 고칠게요")
+  editPrompt    String? // English instruction for Qwen Image Edit
+  editScope     String? // normal | wide (wide: something big is added or removed)
+  editAsk       Json? // A4-2: { question, found: { cx, cy, rx, ry }, plan, prompt } when words and circle do not match
+  check         Json? // before showing: { outsidePct, outsideMean, sec }
+  parentAssetId String? // the picture this one was fixed from
   createdAt     DateTime @default(now())
 }
 
@@ -437,14 +446,15 @@ model AiJob {
   project   Project  @relation(fields: [projectId], references: [id])
   sceneId   String
   provider  String // comfyui | atlas
-  kind      String // image | video
-  step      String // t2i | copy | i2v | copy_up | upscale | import | done | failed
+  kind      String // image | video | edit
+  step      String // t2i | copy | i2v | copy_up | upscale | edit | import | done | failed
   request   String? // current relay/jobs request name
   runs      String   @default("") // every relay request of this job, comma-separated (archived at the end)
   imagePath String? // Work-relative path of the generated still (first step)
   videoPath String? // Work-relative path of the generated clip
   prompt    String
   seed      Int
+  edit      Json? // kind "edit" (feature A): { sourceAssetId, inputPath, mark, scope }
   error     String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
