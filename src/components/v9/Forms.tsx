@@ -8,7 +8,7 @@ function Err({ s }: { s: FormState }) {
   return s?.error ? <p className="k-warn" role="alert">{s.error}</p> : null;
 }
 
-export function PhoneForm({ back }: { back: boolean }) {
+export function PhoneForm({ back, testMode = false }: { back: boolean; testMode?: boolean }) {
   const [s, act] = useActionState(askCode, null);
   return (
     <form action={act} className="k-stack">
@@ -18,9 +18,9 @@ export function PhoneForm({ back }: { back: boolean }) {
       <p className="k-mute" style={{ margin: "4px 0 8px" }}>
         비밀번호는 없어요.
         <br />
-        문자로 확인 번호를 보내 드려요.
+        {testMode ? "시험 기간이라 문자 없이 바로 들어가요." : "문자로 확인 번호를 보내 드려요."}
       </p>
-      <Submit>문자로 확인 번호 받기</Submit>
+      <Submit>{testMode ? "들어가기" : "문자로 확인 번호 받기"}</Submit>
     </form>
   );
 }

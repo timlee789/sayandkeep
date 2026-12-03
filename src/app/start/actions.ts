@@ -41,10 +41,23 @@ export async function askCode(_prev: FormState, formData: FormData): Promise<For
     return { error: e instanceof Error ? e.message : "확인 번호를 보내지 못했어요." };
   }
   const c = await cookies();
+  // SMS test mode (no SMS service yet, Tim 2026-12-03): skip the code page and log in at once.
+  // The site is behind the pilot code, and in test mode the code was shown on screen anyway.
+  // When SMS_PROVIDER is set, testCode is undefined and the code page is used as before.
+  if (testCode && (await verifyLoginCode(phone, testCode)) === "ok") {
+    redirect(await afterLogin(phone, !!formData.get("back")));
+  }
   c.set(PHONE, phone, short);
   if (testCode) c.set(TESTCODE, testCode, short);
   c.set(BACK, formData.get("back") ? "1" : "0", short);
   redirect("/start/code");
+}
+
+/** First time → payment, coming back (or has stories) → 내 이야기. */
+async function afterLogin(phone: string, back: boolean) {
+  const account = await db.account.findUniqueOrThrow({ where: { phone } });
+  const stories = await db.project.count({ where: { accountId: account.id } });
+  return back || stories ? "/my" : "/pay";
 }
 
 /** G2: the 6 digits. First time → payment, coming back → 내 이야기. */
@@ -58,9 +71,7 @@ export async function checkCode(_prev: FormState, formData: FormData): Promise<F
   const back = c.get(BACK)?.value === "1";
   c.delete(TESTCODE);
   c.delete(BACK);
-  const account = await db.account.findUniqueOrThrow({ where: { phone } });
-  const stories = await db.project.count({ where: { accountId: account.id } });
-  redirect(back || stories ? "/my" : "/pay");
+  redirect(await afterLogin(phone, back));
 }
 
 export async function resendCode() {
