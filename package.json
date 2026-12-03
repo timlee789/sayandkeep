@@ -15,13 +15,15 @@
     "show": "tsx scripts/show-project.ts",
     "draft": "tsx scripts/write-draft.ts",
     "scenario": "tsx scripts/write-scenario.ts",
-    "coupon": "tsx scripts/coupon.ts"
+    "coupon": "tsx scripts/coupon.ts",
+    "worker": "tsx scripts/worker.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "@resvg/resvg-js": "^2.6.2",
+    "@vercel/blob": "^2.9.0",
     "next": "16.4.6",
     "pg": "^8.23.1",
     "react": "19.3.0",

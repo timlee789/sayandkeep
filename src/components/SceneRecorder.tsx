@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { postWithFile } from "@/lib/sendUpload";
 
 const MAX_SEC = 120;
 
@@ -55,12 +56,10 @@ export default function SceneRecorder({ token, sceneId, redo }: { token: string;
   async function send() {
     if (!blob.current) return;
     setState("sending");
-    const form = new FormData();
     const type = blob.current.type.split(";")[0] || "audio/webm";
-    form.set("file", new File([blob.current], `scene.${type.includes("mp4") ? "m4a" : "webm"}`, { type }));
-    form.set("sceneId", sceneId);
-    form.set("kind", "narration");
-    const res = await fetch(`/api/p/${token}/scene-asset`, { method: "POST", body: form });
+    const file = new File([blob.current], `scene.${type.includes("mp4") ? "m4a" : "webm"}`, { type });
+    const res = await postWithFile(token, "scene-asset", "file", file, { sceneId, kind: "narration" }).catch(() => null);
+    if (!res) return setState("error");
     if (!res.ok) return setState("error");
     setState("idle");
     router.refresh();

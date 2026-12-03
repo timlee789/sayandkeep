@@ -6,6 +6,7 @@ import { Sheet } from "@/components/v9/Client";
 import { Recorder } from "@/components/v9/Recorder";
 import { useKeptText } from "@/components/v9/Keep";
 import { fixAgain, fixAnswer, giveOpinion, unclearFix, unclearOk, unclearRemove } from "../v9actions";
+import { postWithFile } from "@/lib/sendUpload";
 
 /** 🎤 말로 하기 / ✍ 글로 쓰기 → the words (said words are written down first so the customer can see them). */
 export function SayOrWrite({ token, k, onWords, busy }: { token: string; k: string; onWords: (w: string) => void; busy?: boolean }) {
@@ -261,13 +262,10 @@ export function PhotoUpload({ token }: { token: string }) {
     if (!file) return;
     setBusy(true);
     setMsg(null);
-    const form = new FormData();
-    form.append("file", file);
-    form.append("note", "");
-    const res = await fetch(`/api/p/${token}/show`, { method: "POST", body: form });
+    const res = await postWithFile(token, "show", "file", file, { note: "" }).catch(() => null);
     setBusy(false);
-    if (!res.ok) {
-      const b = await res.json().catch(() => null);
+    if (!res?.ok) {
+      const b = res ? await res.json().catch(() => null) : null;
       setMsg(b?.error ?? "보내지 못했어요. 한 번 더 해 주세요.");
       return;
     }

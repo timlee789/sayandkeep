@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { postWithFile } from "@/lib/sendUpload";
 
 /** Stage 7: "맞는 사진이 있어요" — upload a photo or video for one scene. */
 export default function SceneUpload({ token, sceneId }: { token: string; sceneId: string }) {
@@ -11,11 +12,8 @@ export default function SceneUpload({ token, sceneId }: { token: string; sceneId
 
   async function send(file: File) {
     setState("sending");
-    const form = new FormData();
-    form.set("file", file);
-    form.set("sceneId", sceneId);
-    const res = await fetch(`/api/p/${token}/show`, { method: "POST", body: form });
-    if (!res.ok) return setState("error");
+    const res = await postWithFile(token, "show", "file", file, { sceneId }).catch(() => null);
+    if (!res?.ok) return setState("error");
     setState("idle");
     router.refresh();
   }

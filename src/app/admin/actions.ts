@@ -15,6 +15,7 @@ import { currentDraft, generateDraft, recheckDraft } from "@/lib/draft";
 import { currentScenario, generateScenario, METHODS, recheckScenario } from "@/lib/scenario";
 import { CHOICES, prepareScenePlan, withGuard } from "@/lib/scenePlan";
 import { addAsset, exportPackage, maybeReady } from "@/lib/collect";
+import { onVercel } from "@/lib/where";
 import { renderAutoVideo } from "@/lib/autoEdit";
 import { queueAllAiScenes, queueScene, runAiJobs } from "@/lib/aiGen";
 import { allowedMime, saveFile } from "@/lib/storage";
@@ -590,6 +591,11 @@ export async function rejectAsset(projectId: string, assetId: string) {
 /** Write the production package into the Work folder (never overwrites). */
 export async function exportProjectPackage(projectId: string, _prev: string | null, formData: FormData): Promise<string | null> {
   await requireAdmin();
+  if (onVercel()) {
+    // The Work drive is on the Mac: the worker (scripts/worker.ts) writes the package.
+    await db.event.create({ data: { projectId, type: "export_wanted", detail: { name: String(formData.get("name") ?? "") } } });
+    return "Mac에서 내보내는 중이에요. 잠시 뒤 이 화면을 새로 고치면 보여요.";
+  }
   try {
     const { dir, files } = await exportPackage(projectId, String(formData.get("name") ?? ""));
     await db.project.update({ where: { id: projectId }, data: { exportedTo: dir } });

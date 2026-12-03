@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { resolveToken } from "./access";
-import { allowedMime, saveFile } from "./storage";
+import { allowedMime, fileInfo, loadFile, saveFile } from "./storage";
+
+/** What the upload routes read from a received file (a File, or a file already in Blob). */
+export type Uploaded = { type: string; name: string; size: number; arrayBuffer: () => Promise<ArrayBuffer> };
 
 export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 
@@ -13,6 +16,22 @@ export async function receiveUpload(token: string, request: Request, field: stri
     return { error: NextResponse.json({ error: "이 링크로는 올릴 수 없습니다." }, { status: 403 }) };
   }
   const form = await request.formData();
+  // Production: the browser already sent the file to Vercel Blob (sendUpload.ts); only its key comes here.
+  const blobKey = String(form.get("blobKey") ?? "");
+  if (blobKey) {
+    const info = blobKey.startsWith(`${found.project.id}/`) ? await fileInfo(blobKey) : null;
+    const type = info?.contentType || String(form.get("blobType") ?? "");
+    if (!info || info.size === 0) return { error: NextResponse.json({ error: "파일이 없습니다." }, { status: 400 }) };
+    if (info.size > MAX_UPLOAD_BYTES) return { error: NextResponse.json({ error: "파일이 너무 큽니다." }, { status: 413 }) };
+    if (!allowedMime(type)) return { error: NextResponse.json({ error: "이 종류의 파일은 받을 수 없습니다." }, { status: 415 }) };
+    const file: Uploaded = {
+      type: type.split(";")[0],
+      name: String(form.get("blobName") ?? "file").slice(0, 200),
+      size: info.size,
+      arrayBuffer: async () => new Uint8Array(await loadFile(blobKey)).buffer,
+    };
+    return { ...found, form, file, path: blobKey };
+  }
   const file = form.get(field);
   if (!(file instanceof File) || file.size === 0) {
     return { error: NextResponse.json({ error: "파일이 없습니다." }, { status: 400 }) };
@@ -24,5 +43,5 @@ export async function receiveUpload(token: string, request: Request, field: stri
     return { error: NextResponse.json({ error: "이 종류의 파일은 받을 수 없습니다." }, { status: 415 }) };
   }
   const path = await saveFile(found.project.id, file.type, Buffer.from(await file.arrayBuffer()));
-  return { ...found, form, file, path };
+  return { ...found, form, file: file as Uploaded, path };
 }

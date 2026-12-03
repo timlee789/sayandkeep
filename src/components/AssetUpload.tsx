@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { postWithFile } from "@/lib/sendUpload";
 
 /** Stage 8: send a picture/clip (or an audio file) for one scene. */
 export default function AssetUpload(props: {
@@ -19,11 +20,11 @@ export default function AssetUpload(props: {
 
   async function send(file: File) {
     setState("sending");
-    const form = new FormData();
-    form.set("file", file);
-    form.set("sceneId", props.sceneId);
-    form.set("kind", props.kind);
-    const res = await fetch(`/api/p/${props.token}/scene-asset`, { method: "POST", body: form });
+    const res = await postWithFile(props.token, "scene-asset", "file", file, { sceneId: props.sceneId, kind: props.kind }).catch(() => null);
+    if (!res) {
+      setError("올리지 못했어요.");
+      return setState("error");
+    }
     if (!res.ok) {
       setError(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "올리지 못했어요.");
       return setState("error");

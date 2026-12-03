@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { postWithFile } from "@/lib/sendUpload";
 
 type Props = {
   token: string;
@@ -77,14 +78,11 @@ export default function TellPanel({ token, tell, askCard, showHint, planItemId }
     if (!clip) return;
     setBusy(true);
     setError(null);
-    const form = new FormData();
     const ext = clip.blob.type.includes("mp4") ? "m4a" : "webm";
-    form.append("audio", new File([clip.blob], `voice.${ext}`, { type: clip.blob.type.split(";")[0] }));
-    form.append("duration", String(clip.seconds));
-    if (planItemId) form.append("planItemId", planItemId);
-    const res = await fetch(`/api/p/${token}/voice`, { method: "POST", body: form });
+    const audio = new File([clip.blob], `voice.${ext}`, { type: clip.blob.type.split(";")[0] });
+    const res = await postWithFile(token, "voice", "audio", audio, { duration: String(clip.seconds), ...(planItemId ? { planItemId } : {}) }).catch(() => null);
     setBusy(false);
-    if (!res.ok) {
+    if (!res?.ok) {
       setError("보내지 못했어요. 한 번 더 눌러 주세요. 녹음은 그대로 있습니다.");
       return;
     }
@@ -102,14 +100,10 @@ export default function TellPanel({ token, tell, askCard, showHint, planItemId }
     if (!picked) return;
     setBusy(true);
     setError(null);
-    const form = new FormData();
-    form.append("file", picked);
-    form.append("note", note);
-    if (planItemId) form.append("planItemId", planItemId);
-    const res = await fetch(`/api/p/${token}/show`, { method: "POST", body: form });
+    const res = await postWithFile(token, "show", "file", picked, { note, ...(planItemId ? { planItemId } : {}) }).catch(() => null);
     setBusy(false);
-    if (!res.ok) {
-      const body = await res.json().catch(() => null);
+    if (!res?.ok) {
+      const body = res ? await res.json().catch(() => null) : null;
       setError(body?.error ?? "보내지 못했어요. 한 번 더 눌러 주세요.");
       return;
     }

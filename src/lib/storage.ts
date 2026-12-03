@@ -1,13 +1,18 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
+import { get, head, issueSignedToken, presignUrl, put } from "@vercel/blob";
 
 /**
- * Private file storage. Local disk in development; swap these two functions
- * for Cloudflare R2 in production (design v3 §5). Files are never public:
- * they are served only through /api/file after an access check.
+ * Private file storage. Files are never public: they are served only through
+ * /api/file after an access check.
+ * - BLOB_READ_WRITE_TOKEN set (Vercel and the Mac worker in production): Vercel Blob, private store.
+ * - Not set (development on the Mac): local disk under UPLOAD_DIR.
+ * Either way a file is known by the same key, "<projectId>/<time>-<random>.<ext>".
  */
 const root = () => path.resolve(process.env.UPLOAD_DIR || ".data/uploads");
+export const usesBlob = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
 
 const EXT: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -28,24 +33,82 @@ export function allowedMime(mime: string): boolean {
   return mime.split(";")[0] in EXT;
 }
 
-export async function saveFile(projectId: string, mime: string, data: Buffer): Promise<string> {
+export const allowedMimes = () => Object.keys(EXT);
+
+/** A new key for a project's file. */
+export function newKey(projectId: string, mime: string): string {
   const ext = EXT[mime.split(";")[0]] ?? "bin";
-  const rel = path.join(projectId, `${Date.now()}-${randomBytes(6).toString("hex")}.${ext}`);
-  const abs = path.join(root(), rel);
-  await mkdir(path.dirname(abs), { recursive: true });
-  await writeFile(abs, data);
-  return rel;
+  return `${projectId}/${Date.now()}-${randomBytes(6).toString("hex")}.${ext}`;
 }
 
-/** Absolute path of a stored file (for ffmpeg). Same safety check as loadFile. */
-export function absolutePath(rel: string): string {
-  const abs = path.resolve(root(), rel);
-  if (!abs.startsWith(root() + path.sep)) throw new Error("bad path");
+/** Keys are made by newKey; anything else (.., absolute paths, odd characters) is refused. */
+function checkKey(key: string): string {
+  if (!/^[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+$/.test(key) || key.includes("..")) throw new Error("bad path");
+  return key;
+}
+
+export async function saveFile(projectId: string, mime: string, data: Buffer): Promise<string> {
+  const key = newKey(projectId, mime);
+  if (usesBlob()) {
+    await put(key, data, { access: "private", contentType: mime.split(";")[0], addRandomSuffix: false });
+    return key;
+  }
+  const abs = path.join(root(), key);
+  await mkdir(path.dirname(abs), { recursive: true });
+  await writeFile(abs, data);
+  return key;
+}
+
+export async function loadFile(key: string): Promise<Buffer> {
+  checkKey(key);
+  if (usesBlob()) {
+    const res = await get(key, { access: "private" });
+    if (!res || res.statusCode !== 200) throw new Error("file not found");
+    return Buffer.from(await new Response(res.stream).arrayBuffer());
+  }
+  return readFile(path.join(root(), key));
+}
+
+/** Size and type of a stored file, or null when it is not there (used after a direct upload). */
+export async function fileInfo(key: string): Promise<{ size: number; contentType: string } | null> {
+  checkKey(key);
+  try {
+    if (usesBlob()) {
+      const h = await head(key);
+      return { size: h.size, contentType: h.contentType };
+    }
+    const buf = await readFile(path.join(root(), key));
+    return { size: buf.length, contentType: "" };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A path on this machine's disk (for ffmpeg). On Blob the file is downloaded once
+ * into a cache folder; on disk it is the file itself.
+ */
+export async function localPath(key: string): Promise<string> {
+  checkKey(key);
+  if (!usesBlob()) return path.join(root(), key);
+  const abs = path.join(process.env.FILE_CACHE_DIR || path.join(os.tmpdir(), "sayandkeep-files"), key);
+  try {
+    await access(abs);
+  } catch {
+    await mkdir(path.dirname(abs), { recursive: true });
+    await writeFile(abs, await loadFile(key));
+  }
   return abs;
 }
 
-export async function loadFile(rel: string): Promise<Buffer> {
-  const abs = path.resolve(root(), rel);
-  if (!abs.startsWith(root() + path.sep)) throw new Error("bad path");
-  return readFile(abs);
+/**
+ * Blob only: a link that works for a short time, for the browser to load a big file
+ * (video) straight from storage. Vercel functions cannot send more than 4.5 MB.
+ */
+export async function signedUrl(key: string, minutes = 60): Promise<string> {
+  checkKey(key);
+  const validUntil = Date.now() + minutes * 60 * 1000;
+  const t = await issueSignedToken({ pathname: key, operations: ["get"], validUntil });
+  const { presignedUrl } = await presignUrl(t, { operation: "get", pathname: key, access: "private", validUntil });
+  return presignedUrl;
 }

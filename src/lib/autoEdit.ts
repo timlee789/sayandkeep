@@ -6,7 +6,8 @@ import { promisify } from "node:util";
 import { Resvg } from "@resvg/resvg-js";
 import { db } from "./db";
 import { collectProgress } from "./collect";
-import { absolutePath, saveFile } from "./storage";
+import { localPath, saveFile } from "./storage";
+import { onVercel } from "./where";
 
 /**
  * DEC-008: by default the site edits the video itself ("AI 자동 편집"); editing
@@ -91,6 +92,12 @@ export async function renderAutoVideo(projectId: string) {
   const p = await collectProgress(projectId);
   if (!p) return;
   await db.project.update({ where: { id: projectId }, data: { status: "video_rendering" } });
+  // On Vercel: no ffmpeg and only a few minutes per call. "video_rendering" is the request;
+  // the Mac worker (scripts/worker.ts) renders it.
+  if (onVercel()) {
+    await db.event.create({ data: { projectId, type: "render_wanted" } });
+    return;
+  }
   const dir = await mkdtemp(path.join(os.tmpdir(), "sayandkeep-render-"));
   try {
     const [showings, tellings, plan] = await Promise.all([
@@ -107,10 +114,10 @@ export async function renderAutoVideo(projectId: string) {
 
       // Sound: narration asset, or the customer's real voice, or silence.
       let audio: string | null = null;
-      if (r.narrationAsset) audio = absolutePath(r.narrationAsset.filePath);
+      if (r.narrationAsset) audio = await localPath(r.narrationAsset.filePath);
       else if (s.sound === "original" && s.originalTellingId) {
         const t = tellings.find((x) => x.id === s.originalTellingId);
-        if (t?.audioPath) audio = absolutePath(t.audioPath);
+        if (t?.audioPath) audio = await localPath(t.audioPath);
       }
       const audioSec = audio ? await duration(audio) : 0;
       const dur = Math.max(s.durationSec, audioSec + 0.8, 2.5);
@@ -127,10 +134,10 @@ export async function renderAutoVideo(projectId: string) {
         await writeFile(visual, titleCard(cardText(s.visual, i === 0 ? title : "")));
         still = true;
       } else if (s.choice === "customer_media" && media) {
-        visual = absolutePath(media.filePath);
+        visual = await localPath(media.filePath);
         isVideo = media.mime.startsWith("video/");
       } else if (r.latestVisual && r.latestVisual.status === "ok") {
-        visual = absolutePath(r.latestVisual.filePath);
+        visual = await localPath(r.latestVisual.filePath);
         isVideo = r.latestVisual.mime.startsWith("video/");
       } else {
         visual = path.join(dir, `missing${i}.png`);

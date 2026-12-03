@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { db } from "./db";
 import { claudeModel, hasClaudeCredentials } from "./ai";
 import { loadFile, saveFile } from "./storage";
+import { onVercel } from "./where";
 import { smartPaste, type Mark } from "./sceneFix";
 import { addAsset, maybeReady } from "./collect";
 import { AI_GUARD, withGuard } from "./scenePlan";
@@ -46,7 +47,7 @@ type EditInfo = { sourceAssetId: string; inputPath: string; mark: Mark; scope: "
 const editInfo = (job: { edit: unknown }) => job.edit as EditInfo;
 const editInput = (job: { id: string }, tag: string) => `sayandkeep_${tag}_edit_${job.id.slice(-6)}.png`;
 const STEP_TIMEOUT_MIN = { wake: 6, ready: 8, t2i: 20, copy: 5, i2v: 40, copy_up: 5, upscale: 50, edit: 10 } as Record<string, number>;
-const ACTIVE = ["wake", "ready", "start", "t2i", "copy", "i2v", "copy_up", "upscale", "edit", "import"];
+export const ACTIVE = ["wake", "ready", "start", "t2i", "copy", "i2v", "copy_up", "upscale", "edit", "import"];
 const READY_RETRY_SEC = 20;
 const START_COMFY_AFTER_MIN = 2;
 
@@ -358,6 +359,8 @@ const running = new Set<string>();
 
 /** Advance all jobs of a project until none are left (or 90 minutes). Safe to call twice. */
 export async function runAiJobs(projectId: string) {
+  // On Vercel the job stays in the DB; the Mac worker (scripts/worker.ts) runs it next to the relay.
+  if (onVercel()) return;
   if (running.has(projectId)) return;
   running.add(projectId);
   try {

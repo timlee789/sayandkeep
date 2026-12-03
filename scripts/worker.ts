@@ -1,0 +1,90 @@
+import "dotenv/config";
+import { db } from "../src/lib/db";
+import { ACTIVE, runAiJobs } from "../src/lib/aiGen";
+import { renderAutoVideo } from "../src/lib/autoEdit";
+import { warmUpPc } from "../src/lib/sceneFix";
+import { exportPackage } from "../src/lib/collect";
+import { usesBlob } from "../src/lib/storage";
+
+/**
+ * Mac worker (사이트 올리기 계획 v1, 방법 A). The site runs on Vercel; this runs on the Mac
+ * next to the Work drive, the relay to the RTX 5090, and ffmpeg. It looks at the DB every
+ * 2 seconds and does what Vercel cannot:
+ *   - AI picture / video / fix jobs (AiJob rows)            → runAiJobs (relay)
+ *   - projects waiting in "video_rendering"                 → renderAutoVideo (ffmpeg)
+ *   - "pc_warm_wanted" events (customer tapped 고칠 곳)      → wake the PC early
+ *   - "export_wanted" events (admin: 제작 꾸러미 내보내기)   → write the package to Work
+ * Run with the production settings (DATABASE_URL of Neon, BLOB_READ_WRITE_TOKEN):
+ *   npm run worker
+ * Do not run it against the development DB while `npm run dev` is doing the same work.
+ */
+
+const rendering = new Set<string>();
+const seen = new Set<string>();
+const since = new Date(Date.now() - 30 * 60 * 1000); // notes left while the worker was off (30 min)
+const log = (m: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${m}`);
+
+async function tick() {
+  // 1. AI jobs: runAiJobs keeps one loop per project and returns at once if one is running.
+  const jobs = await db.aiJob.findMany({ where: { step: { in: ACTIVE } }, distinct: ["projectId"], select: { projectId: true } });
+  for (const { projectId } of jobs) {
+    void runAiJobs(projectId).catch((e) => log(`AI 일 오류 ${projectId}: ${e instanceof Error ? e.message : e}`));
+  }
+
+  // 2. Video renders (a failed render becomes "video_failed", so it is not tried again and again).
+  const renders = await db.project.findMany({ where: { status: "video_rendering" }, select: { id: true, code: true } });
+  for (const p of renders) {
+    if (rendering.has(p.id)) continue;
+    rendering.add(p.id);
+    log(`영상 엮기 시작 ${p.code}`);
+    void renderAutoVideo(p.id)
+      .then(() => log(`영상 엮기 끝 ${p.code}`))
+      .catch((e) => log(`영상 엮기 오류 ${p.code}: ${e instanceof Error ? e.message : e}`))
+      .finally(() => rendering.delete(p.id));
+  }
+
+  // 3. Notes from the site.
+  const notes = await db.event.findMany({
+    where: { type: { in: ["pc_warm_wanted", "export_wanted"] }, createdAt: { gt: since } },
+    orderBy: { createdAt: "asc" },
+    include: { project: { select: { id: true, code: true, aiProvider: true } } },
+  });
+  for (const n of notes) {
+    if (seen.has(n.id)) continue;
+    seen.add(n.id);
+    if (n.type === "pc_warm_wanted") {
+      log(`PC 미리 깨우기 ${n.project.code}`);
+      await warmUpPc(n.project).catch(() => {});
+      continue;
+    }
+    // export_wanted: skip when it was already done after this note (worker restarted).
+    const done = await db.event.findFirst({ where: { projectId: n.projectId, type: "package_exported", createdAt: { gt: n.createdAt } } });
+    if (done) continue;
+    try {
+      const name = String((n.detail as { name?: string } | null)?.name ?? "");
+      const { dir, files } = await exportPackage(n.projectId, name);
+      await db.project.update({ where: { id: n.projectId }, data: { exportedTo: dir } });
+      await db.event.create({ data: { projectId: n.projectId, type: "package_exported", detail: { dir, files } } });
+      log(`꾸러미 내보냄 ${n.project.code} → ${dir}`);
+    } catch (e) {
+      await db.event.create({ data: { projectId: n.projectId, type: "package_export_failed", detail: { error: e instanceof Error ? e.message.slice(0, 300) : "unknown" } } });
+      log(`꾸러미 오류 ${n.project.code}: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+}
+
+async function main() {
+  log(`일꾼 시작 (파일: ${usesBlob() ? "Vercel Blob" : "Mac 디스크"})`);
+  let beat = 0;
+  for (;;) {
+    try {
+      await tick();
+    } catch (e) {
+      log(`오류: ${e instanceof Error ? e.message : e}`); // DB or network hiccup: try again next tick
+    }
+    if (++beat % 30 === 0) log("살아 있음");
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
+
+void main();

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { postWithFile } from "@/lib/sendUpload";
 
 const fmt = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 
@@ -83,15 +84,12 @@ export function Recorder({
   async function send() {
     if (!clip) return;
     setMode("sending");
-    const form = new FormData();
     const ext = clip.blob.type.includes("mp4") ? "m4a" : "webm";
-    form.append("audio", new File([clip.blob], `voice.${ext}`, { type: clip.blob.type.split(";")[0] }));
-    form.append("duration", String(clip.seconds));
-    form.append("part", part);
-    const res = await fetch(`/api/p/${token}/voice`, { method: "POST", body: form });
-    if (!res.ok) {
+    const audio = new File([clip.blob], `voice.${ext}`, { type: clip.blob.type.split(";")[0] });
+    const res = await postWithFile(token, "voice", "audio", audio, { duration: String(clip.seconds), part }).catch(() => null);
+    if (!res?.ok) {
       setMode("done");
-      const msg = res.status === 413 ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
+      const msg = res?.status === 413 ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
       setError(msg ? `${msg} 더 짧게 녹음하시거나 [다 했어요]를 눌러 주세요.` : "보내지 못했어요. 한 번 더 눌러 주세요. 녹음은 그대로 있어요.");
       return;
     }

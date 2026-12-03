@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { isAdmin, resolveToken } from "@/lib/access";
-import { loadFile } from "@/lib/storage";
+import { loadFile, signedUrl, usesBlob } from "@/lib/storage";
 
 /** Private files: only the project's own link or the admin may read them. */
 export async function GET(request: Request, ctx: RouteContext<"/api/file/[kind]/[id]">) {
@@ -39,6 +39,11 @@ export async function GET(request: Request, ctx: RouteContext<"/api/file/[kind]/
   }
   if (!allowed) return new NextResponse("Not found", { status: 404 });
 
+  // Production (Vercel Blob): the check above is done, so send the browser to a short-lived link.
+  // Vercel functions cannot answer with more than 4.5 MB, and Blob handles byte ranges itself.
+  if (usesBlob()) {
+    return NextResponse.redirect(await signedUrl(file.path), { status: 302, headers: { "Cache-Control": "private, no-store" } });
+  }
   const data = await loadFile(file.path);
   const headers = { "Content-Type": file.mime, "Cache-Control": "private, no-store", "Accept-Ranges": "bytes" };
   // iPhone Safari plays video/audio only with byte ranges.

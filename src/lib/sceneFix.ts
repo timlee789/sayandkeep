@@ -6,6 +6,7 @@ import { db } from "./db";
 import { claudeModel, hasClaudeCredentials } from "./ai";
 import { loadFile } from "./storage";
 import { WORK, archiveRun, readResult, relayAlive, requestName, sendRequest } from "./relay";
+import { onVercel } from "./where";
 
 /**
  * Feature A (설계 v2 2절, DEC-031): the customer circles a part of an AI picture and says
@@ -228,6 +229,12 @@ export async function warmUpPc(project: { id: string; code: string; aiProvider: 
   if (project.aiProvider !== "comfyui") return;
   const last = warmedAt.get(project.id) ?? 0;
   if (Date.now() - last < 5 * 60 * 1000) return;
+  if (onVercel()) {
+    // The relay is on the Mac: leave a note for the worker, which wakes the PC.
+    warmedAt.set(project.id, Date.now());
+    await db.event.create({ data: { projectId: project.id, type: "pc_warm_wanted" } });
+    return;
+  }
   if (!(await relayAlive())) return;
   warmedAt.set(project.id, Date.now());
   const name = requestName(`${project.code}-warm`);
