@@ -1,4 +1,4 @@
-import "dotenv/config";
+import { dbWhere, workerEnvFound } from "./workerEnv"; // must stay first: loads .env.worker before the DB client
 import { db } from "../src/lib/db";
 import { ACTIVE, runAiJobs } from "../src/lib/aiGen";
 import { renderAutoVideo } from "../src/lib/autoEdit";
@@ -74,7 +74,7 @@ async function tick() {
 }
 
 async function main() {
-  log(`일꾼 시작 (파일: ${usesBlob() ? "Vercel Blob" : "Mac 디스크"})`);
+  log(`일꾼 시작 (DB: ${dbWhere()}, 파일: ${usesBlob() ? "Vercel Blob" : "Mac 디스크"}${workerEnvFound ? "" : ", .env.worker 없음 → 개발 DB"})`);
   let beat = 0;
   for (;;) {
     try {
