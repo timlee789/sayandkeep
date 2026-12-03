@@ -8,7 +8,7 @@ import { useKeptText } from "@/components/v9/Keep";
 import { fixAgain, fixAnswer, giveOpinion, unclearFix, unclearOk, unclearRemove } from "../v9actions";
 
 /** 🎤 말로 하기 / ✍ 글로 쓰기 → the words (said words are written down first so the customer can see them). */
-function SayOrWrite({ token, k, onWords, busy }: { token: string; k: string; onWords: (w: string) => void; busy?: boolean }) {
+export function SayOrWrite({ token, k, onWords, busy }: { token: string; k: string; onWords: (w: string) => void; busy?: boolean }) {
   // what was said or typed stays on this phone until it is sent
   const [words, setWords] = useKeptText(k);
   const [writing, setWriting] = useState(false);

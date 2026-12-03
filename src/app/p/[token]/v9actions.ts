@@ -4,6 +4,7 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { db } from "@/lib/db";
+import { Prisma } from "@/generated/prisma/client";
 import { resolveToken } from "@/lib/access";
 import { logEvent } from "@/lib/flow";
 import {
@@ -28,6 +29,10 @@ import {
   keepShort,
 } from "@/lib/story";
 import { openAddon } from "@/lib/customer";
+import { MAX_AI_REDOS, maybeReady } from "@/lib/collect";
+import { loadFile } from "@/lib/storage";
+import { cleanMark, planFix, queueFix, type Mark } from "@/lib/sceneFix";
+import { runAiJobs } from "@/lib/aiGen";
 
 /** Customer UI v9 actions. Every one checks the link and the step it is allowed in. */
 async function ctx(token: string, ...statuses: string[]) {
@@ -299,6 +304,81 @@ export async function redoPicture(token: string, assetId: string, words: string)
   f.set("note", words);
   const { redoAsset } = await import("./actions");
   await redoAsset(token, assetId, f);
+}
+
+// ④ 장면 그림 고치기 — 기능 A (설계 v2 2절, DEC-031) -------------------------------
+
+/** An AI picture the customer is looking at (status review) in this project. */
+async function pictureToFix(projectId: string, assetId: string) {
+  const a = await db.sceneAsset.findFirst({
+    where: { id: assetId, kind: "visual", source: "ai", status: "review", scene: { scenario: { projectId, status: "approved" } } },
+  });
+  if (!a || !a.mime.startsWith("image/")) throw new Error("이미 답하신 그림이에요. 화면을 새로 열어 주세요.");
+  const redos = await db.sceneAsset.count({ where: { sceneId: a.sceneId, kind: "visual", status: "redo" } });
+  if (redos >= MAX_AI_REDOS) throw new Error("이 장면은 고치기를 다 쓰셨어요. 담당자가 연락드릴게요.");
+  return a;
+}
+
+export type FixAnswer = { plan: string; question?: string; found?: Mark | null; mark: Mark; redosLeft: number };
+
+/** A3 → A4: circle + words → "이렇게 고칠게요" (or A4-2 when they do not match). Nothing is changed yet. */
+export async function planSceneFix(token: string, assetId: string, mark: Mark, words: string): Promise<FixAnswer> {
+  const { project } = await ctx(token, "collecting_assets");
+  const a = await pictureToFix(project.id, assetId);
+  const m = cleanMark(mark);
+  const w = words.trim().slice(0, 1000);
+  if (!m || !w) throw new Error("고칠 곳과 말씀이 필요해요.");
+  const p = await planFix(await loadFile(a.filePath), m, w);
+  await db.sceneAsset.update({
+    where: { id: a.id },
+    data: {
+      mark: m,
+      note: w,
+      editPlan: p.plan,
+      editPrompt: p.prompt,
+      editScope: p.scope,
+      editAsk: p.match ? Prisma.DbNull : { question: p.question ?? "", found: p.found ?? null },
+    },
+  });
+  await logEvent(project.id, p.match ? "asset_fix_plan" : "asset_fix_ask", { sceneId: a.sceneId });
+  const redos = await db.sceneAsset.count({ where: { sceneId: a.sceneId, kind: "visual", status: "redo" } });
+  return { plan: p.plan, question: p.match ? undefined : p.question, found: p.found ?? null, mark: m, redosLeft: MAX_AI_REDOS - redos };
+}
+
+/** A4-2 "네, 그거예요": use the place Claude found instead of the customer's circle. */
+export async function acceptFixGuess(token: string, assetId: string): Promise<Mark | null> {
+  const { project } = await ctx(token, "collecting_assets");
+  const a = await pictureToFix(project.id, assetId);
+  const found = cleanMark((a.editAsk as { found?: Mark } | null)?.found);
+  if (found) await db.sceneAsset.update({ where: { id: a.id }, data: { mark: found } });
+  return found;
+}
+
+/** A4 "네, 고쳐 주세요": counts as one of the two redos (DEC-007 4) and starts the fix on the RTX 5090. */
+export async function confirmSceneFix(token: string, assetId: string) {
+  const { project } = await ctx(token, "collecting_assets");
+  const a = await pictureToFix(project.id, assetId);
+  if (!a.editPrompt || !a.mark) throw new Error("고칠 곳과 말씀을 먼저 알려 주세요.");
+  await db.sceneAsset.update({ where: { id: a.id }, data: { status: "redo" } });
+  await logEvent(project.id, "asset_fix", { sceneId: a.sceneId, plan: a.editPlan });
+  if (await queueFix(a.id)) after(() => runAiJobs(project.id));
+  refresh();
+}
+
+/** A6 "전 그림이 나아요": back to the picture before the fix (the fix still counts). */
+export async function keepBeforeFix(token: string, assetId: string) {
+  const { project } = await ctx(token, "collecting_assets");
+  const a = await db.sceneAsset.findFirst({ where: { id: assetId, status: "review", scene: { scenario: { projectId: project.id } } } });
+  if (!a?.parentAssetId) throw new Error("이미 답하신 그림이에요. 화면을 새로 열어 주세요.");
+  await db.sceneAsset.update({ where: { id: a.id }, data: { status: "rejected" } });
+  // The parent row stays "redo" (it counts the request); a copy of it becomes the scene's picture.
+  const parent = await db.sceneAsset.findUniqueOrThrow({ where: { id: a.parentAssetId } });
+  await db.sceneAsset.create({
+    data: { sceneId: parent.sceneId, kind: "visual", source: parent.source, filePath: parent.filePath, mime: parent.mime, originalName: parent.originalName, tool: parent.tool, status: "ok", note: "전 그림이 나아요" },
+  });
+  await logEvent(project.id, "asset_fix_undo", { sceneId: a.sceneId });
+  await maybeReady(project.id);
+  refresh();
 }
 
 export async function videoComment(token: string, words: string) {

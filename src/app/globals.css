@@ -218,3 +218,16 @@ body {
 .k .k-map li.next .k-map-t { color: #78716c; }
 .k .k-map-t small { display: block; font-weight: 500; color: var(--mute); font-size: calc(var(--fs) * .62); }
 .k .k-map-go { flex: none; padding: 6px 12px; border-radius: 10px; border: 2px solid var(--line); background: #fff; font-weight: 800; font-size: calc(var(--fs) * .66); }
+
+/* Feature A (설계 v2 2절): picture with circles, drawing area, before/after switch */
+.k .k-fix-pic { position: relative; border-radius: 16px; overflow: hidden; background: #e7e5e4; user-select: none; -webkit-user-select: none; }
+.k .k-fix-pic img { display: block; width: 100%; height: auto; pointer-events: none; }
+.k .k-fix-pic svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.k .k-fix-draw { touch-action: none; cursor: crosshair; outline: 3px dashed #facc15; outline-offset: -3px; }
+.k .k-fix-small { width: 62%; margin: 0 auto; }
+.k .k-ai-tag { position: absolute; right: 8px; bottom: 8px; background: rgba(28,25,23,.62); color: #fff; font-size: calc(var(--fs) * .55); font-weight: 800; border-radius: 8px; padding: 2px 8px; }
+.k .k-seg { display: grid; grid-template-columns: 1fr 1fr; border: 2px solid var(--teal); border-radius: 999px; overflow: hidden; }
+.k .k-seg button { padding: 8px; font-weight: 800; background: #fff; color: var(--teal-d); font-size: calc(var(--fs) * .85); }
+.k .k-seg button.on { background: var(--teal); color: #fff; }
+.k .k-fix-flash { animation: k-fix-flash 2.2s ease-out forwards; }
+@keyframes k-fix-flash { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }

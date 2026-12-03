@@ -30,6 +30,8 @@ import {
   videoComment,
 } from "../v9actions";
 import { WordsSheet } from "./Parts";
+import { SceneFix } from "./SceneFix";
+import { fixRunning } from "@/lib/sceneFix";
 import { KeepText, RememberScene } from "@/components/v9/Keep";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
@@ -444,24 +446,38 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
     const s = r.scene;
     const v = r.latestVisual;
     if (r.visual === "review" && v) {
+      const url = (id: string) => `/api/file/asset/${id}?t=${encodeURIComponent(token)}`;
+      const limit = (
+        <WordsSheet token={token} pid={project.id} label="마음에 안 들어요" title="어떤 점이 마음에 안 드세요?" hint="담당자가 보고 연락드릴게요." act={redoPicture.bind(null, token, v.id)} />
+      );
       tasks.push({
         key: `v${s.id}`,
         n: i,
-        node: (
+        node: v.mime.startsWith("image/") ? (
+          // Feature A (설계 v2 2절): A1 그림 확인 → 동그라미 + 말 → 그곳만 고침 → A6 전/후
+          <SceneFix
+            key={v.id}
+            token={token}
+            pid={project.id}
+            assetId={v.id}
+            sceneNo={i + 1}
+            src={url(v.id)}
+            caption={s.narration || s.visual}
+            redosLeft={Math.max(0, MAX_AI_REDOS - r.redos)}
+            before={v.parentAssetId ? url(v.parentAssetId) : undefined}
+            fixed={v.parentAssetId ? { plan: v.editPlan, mark: v.mark as { cx: number; cy: number; rx: number; ry: number } | null } : undefined}
+            limit={limit}
+          />
+        ) : (
           <>
-            <p style={{ fontWeight: 700 }}>장면 {i + 1} 그림이 나왔어요. 괜찮으세요?</p>
-            {v.mime.startsWith("image/") ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img className="k-img" src={`/api/file/asset/${v.id}?t=${encodeURIComponent(token)}`} alt={`장면 ${i + 1} 그림`} />
-            ) : (
-              <video className="k-video" src={`/api/file/asset/${v.id}?t=${encodeURIComponent(token)}`} controls playsInline />
-            )}
+            <p style={{ fontWeight: 700 }}>장면 {i + 1} 영상이 나왔어요. 괜찮으세요?</p>
+            <video className="k-video" src={url(v.id)} controls playsInline />
             <p className="k-mute">{s.visual}</p>
             <div className="k-row" style={{ marginTop: 10 }}>
               {r.redos < MAX_AI_REDOS ? (
-                <WordsSheet token={token} pid={project.id} label="다시 그려 주세요" title="어떻게 바꿀까요?" hint="예: 더 밝게 · 가게 앞이 보이게" act={redoPicture.bind(null, token, v.id)} />
+                <WordsSheet token={token} pid={project.id} label="다시 만들어 주세요" title="어떻게 바꿀까요?" hint="예: 더 천천히 · 가게 앞이 보이게" act={redoPicture.bind(null, token, v.id)} />
               ) : (
-                <WordsSheet token={token} pid={project.id} label="마음에 안 들어요" title="어떤 점이 마음에 안 드세요?" hint="담당자가 보고 연락드릴게요." act={redoPicture.bind(null, token, v.id)} />
+                limit
               )}
               <form action={approveAsset.bind(null, token, v.id)}>
                 <Submit>좋아요</Submit>
@@ -509,6 +525,21 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
       ))}
     </div>
   );
+  // A5 기다림: a fix is being made on the RTX 5090 (fast LoRA, usually under 30 s)
+  const fixing = await fixRunning(rows.map((r) => r.scene.id));
+  const fixNote = fixing.length > 0 && (() => {
+    const no = rows.findIndex((r) => r.scene.id === fixing[0].sceneId) + 1;
+    return { no, slow: fixing[0].slow };
+  })();
+  if (!tasks.length && fixNote) {
+    return frame(
+      <>
+        <AutoRefresh every={4000} />
+        <Waiting icon="🖌️" title={`장면 ${fixNote.no} 그림을 고치고 있어요`} body={fixNote.slow ? "조금 더 걸려요. 다 되면 이 화면에 보여 드려요." : "잠깐만요. 30초 안에 보여 드려요."} />
+        {dots}
+      </>,
+    );
+  }
   if (!tasks.length) {
     return frame(
       <>
@@ -520,6 +551,8 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
   }
   return frame(
     <>
+      {fixNote && <AutoRefresh every={5000} />}
+      {fixNote && <p className="k-note">장면 {fixNote.no} 그림을 고치고 있어요. {fixNote.slow ? "조금 더 걸려요." : "30초 안에 보여 드려요."} 다른 장면을 먼저 보셔도 돼요.</p>}
       <h1>할 일 {tasks.length}개 남았어요</h1>
       <p className="k-mute" style={{ margin: 0 }}>장면 {total}개 중 {done}개 준비</p>
       {dots}
