@@ -31,7 +31,7 @@ import {
 import { openAddon } from "@/lib/customer";
 import { MAX_AI_REDOS, maybeReady } from "@/lib/collect";
 import { loadFile } from "@/lib/storage";
-import { cleanMark, planFix, queueFix, type Mark } from "@/lib/sceneFix";
+import { cleanMark, planFix, queueFix, warmUpPc, type Mark } from "@/lib/sceneFix";
 import { runAiJobs } from "@/lib/aiGen";
 
 /** Customer UI v9 actions. Every one checks the link and the step it is allowed in. */
@@ -322,6 +322,12 @@ async function pictureToFix(projectId: string, assetId: string) {
 export type FixAnswer = { plan: string; question?: string; found?: Mark | null; mark: Mark; redosLeft: number };
 
 /** A3 → A4: circle + words → "이렇게 고칠게요" (or A4-2 when they do not match). Nothing is changed yet. */
+/** A1 "고칠 곳이 있어요" / A6 "아직이에요": wake the PC while the customer circles and talks. */
+export async function warmUpForFix(token: string) {
+  const { project } = await ctx(token, "collecting_assets");
+  await warmUpPc(project);
+}
+
 export async function planSceneFix(token: string, assetId: string, mark: Mark, words: string): Promise<FixAnswer> {
   const { project } = await ctx(token, "collecting_assets");
   const a = await pictureToFix(project.id, assetId);

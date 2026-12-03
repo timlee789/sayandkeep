@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { approveAsset } from "../actions";
-import { acceptFixGuess, confirmSceneFix, keepBeforeFix, planSceneFix, redoPicture } from "../v9actions";
+import { acceptFixGuess, confirmSceneFix, keepBeforeFix, planSceneFix, redoPicture, warmUpForFix } from "../v9actions";
 import { SayOrWrite } from "./Parts";
 
 /**
@@ -292,7 +292,7 @@ export function SceneFix({
           <button className="k-btn k-primary" style={{ width: "100%" }}>좋아요</button>
         </form>
         {redosLeft > 0 ? (
-          <button type="button" className="k-btn k-white" onClick={() => { setMark(null); setStep("a2"); }}>
+          <button type="button" className="k-btn k-white" onClick={() => { setMark(null); setStep("a2"); void warmUpForFix(token); }}>
             {isFixed ? "아직이에요" : "고칠 곳이 있어요"}
           </button>
         ) : (

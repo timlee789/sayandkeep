@@ -367,12 +367,22 @@ export async function runAiJobs(projectId: string) {
       if (!jobs.length) break;
       for (const j of jobs) {
         try {
-          await advance(j.id);
+          // Keep going while the job moves (result read → next step sent → quick result read),
+          // instead of one move per tick. First site test (2026-12-02): a fix took 46–51 s,
+          // about 25 s of it waiting for the next tick between steps.
+          let before = { step: j.step, request: j.request };
+          for (let k = 0; k < 8; k++) {
+            await advance(j.id);
+            const after = await db.aiJob.findUniqueOrThrow({ where: { id: j.id }, select: { step: true, request: true } });
+            if (!ACTIVE.includes(after.step) || (after.step === before.step && after.request === before.request)) break;
+            before = after;
+          }
         } catch (e) {
           await fail(j.id, e instanceof Error ? e.message : "알 수 없는 오류");
         }
       }
-      await new Promise((r) => setTimeout(r, 5000));
+      // A customer is waiting on a fix (A5, "30초 안"): look again every second. Others: every 5 s.
+      await new Promise((r) => setTimeout(r, jobs.some((j) => j.kind === "edit") ? 1000 : 5000));
     }
   } finally {
     running.delete(projectId);

@@ -5,7 +5,7 @@ import sharp from "sharp";
 import { db } from "./db";
 import { claudeModel, hasClaudeCredentials } from "./ai";
 import { loadFile } from "./storage";
-import { WORK } from "./relay";
+import { WORK, archiveRun, readResult, relayAlive, requestName, sendRequest } from "./relay";
 
 /**
  * Feature A (설계 v2 2절, DEC-031): the customer circles a part of an AI picture and says
@@ -212,4 +212,37 @@ export async function fixRunning(sceneIds: string[]) {
   const jobs = await db.aiJob.findMany({ where: { sceneId: { in: sceneIds }, kind: "edit", step: { in: ACTIVE } }, select: { sceneId: true, createdAt: true } });
   // "slow": past the 30 seconds the screen promises (PC waking up, ComfyUI starting)
   return jobs.map((j) => ({ sceneId: j.sceneId, slow: Date.now() - j.createdAt.getTime() > 30000 }));
+}
+
+// --- wake the PC early (A2) ------------------------------------------------------------------
+
+const warmedAt = new Map<string, number>();
+
+/**
+ * The customer tapped "고칠 곳이 있어요": wake the RTX 5090 now, while they circle and talk
+ * (usually 30–60 s), so the fix itself starts on a running PC. Test 2026-12-03: a fix on a
+ * sleeping PC took 132 s, on a running one 15 s. At most once every 5 minutes per project;
+ * the result is read and archived in the background, nothing waits on it.
+ */
+export async function warmUpPc(project: { id: string; code: string; aiProvider: string | null }) {
+  if (project.aiProvider !== "comfyui") return;
+  const last = warmedAt.get(project.id) ?? 0;
+  if (Date.now() - last < 5 * 60 * 1000) return;
+  if (!(await relayAlive())) return;
+  warmedAt.set(project.id, Date.now());
+  const name = requestName(`${project.code}-warm`);
+  await sendRequest(name, { action: "wake", wait: true, timeout: 300 });
+  const tidy = async () => {
+    for (let i = 0; i < 70; i++) {
+      if (await readResult(name)) break;
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+    await archiveRun(project.code, name);
+  };
+  try {
+    const { after } = await import("next/server");
+    after(tidy);
+  } catch {
+    void tidy();
+  }
 }

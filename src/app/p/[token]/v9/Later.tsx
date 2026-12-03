@@ -534,7 +534,7 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
   if (!tasks.length && fixNote) {
     return frame(
       <>
-        <AutoRefresh every={4000} />
+        <AutoRefresh every={2000} />
         <Waiting icon="🖌️" title={`장면 ${fixNote.no} 그림을 고치고 있어요`} body={fixNote.slow ? "조금 더 걸려요. 다 되면 이 화면에 보여 드려요." : "잠깐만요. 30초 안에 보여 드려요."} />
         {dots}
       </>,
