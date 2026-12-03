@@ -580,3 +580,12 @@ model YoutubePack {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 }
+
+/// The Mac worker's "살아 있음" (방법 A). Vercel cannot see the Work drive, so the worker
+/// writes here every few seconds what it sees: itself, and the relay to the RTX 5090.
+model WorkerBeat {
+  id        String   @id // "mac"
+  at        DateTime // last beat from the worker
+  relayOk   Boolean // relay heartbeat was fresh at that beat
+  updatedAt DateTime @updatedAt
+}

@@ -4,6 +4,7 @@ import { db } from "./db";
 import { claudeModel, hasClaudeCredentials } from "./ai";
 import { loadFile, saveFile } from "./storage";
 import { onVercel } from "./where";
+import { RELAY_FIX } from "./workerBeat";
 import { smartPaste, type Mark } from "./sceneFix";
 import { addAsset, maybeReady } from "./collect";
 import { AI_GUARD, withGuard } from "./scenePlan";
@@ -208,7 +209,7 @@ async function advance(jobId: string): Promise<boolean> {
   // Nothing sent yet for this step: send it.
   if (job.step === "import") return job.kind === "edit" ? importEdit(job.id, project.code) : importResult(job.id, project.code);
   if (!(await relayAlive())) {
-    await mark(job.id, { error: "중계가 꺼져 있음 — Tim이 Mac Terminal에서 ~/ClaudeRelay/start_relay.command 실행 (KB-013)" });
+    await mark(job.id, { error: `중계가 꺼져 있음 — ${RELAY_FIX}` });
     return true; // keep waiting; picked up when the relay is back
   }
   const name = requestName(`${tag}-${job.step}`);

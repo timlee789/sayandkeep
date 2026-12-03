@@ -5,6 +5,7 @@ import { renderAutoVideo } from "../src/lib/autoEdit";
 import { warmUpPc } from "../src/lib/sceneFix";
 import { exportPackage } from "../src/lib/collect";
 import { usesBlob } from "../src/lib/storage";
+import { writeBeat } from "../src/lib/workerBeat";
 
 /**
  * Mac worker (사이트 올리기 계획 v1, 방법 A). The site runs on Vercel; this runs on the Mac
@@ -82,6 +83,7 @@ async function main() {
     } catch (e) {
       log(`오류: ${e instanceof Error ? e.message : e}`); // DB or network hiccup: try again next tick
     }
+    if (beat % 5 === 0) await writeBeat().catch(() => {}); // Vercel admin reads this (it cannot see the relay file)
     if (++beat % 30 === 0) log("살아 있음");
     await new Promise((r) => setTimeout(r, 2000));
   }

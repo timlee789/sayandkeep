@@ -2,7 +2,7 @@ import { collectProgress, exportRoot } from "@/lib/collect";
 import { CHOICE_LABEL, type Choice } from "@/lib/scenePlan";
 import { exportProjectPackage, makeSceneWithComfy, rejectAsset, renderVideo, resumeAiJobs, sendVideoToCustomer, setAiProvider, setEditMode, setSceneDuration, uploadSceneAssetAdmin } from "@/app/admin/actions";
 import { db } from "@/lib/db";
-import { relayAlive } from "@/lib/relay";
+import { macState, RELAY_FIX, WORKER_FIX } from "@/lib/workerBeat";
 import ExportBox from "./ExportBox";
 import { statusLabel } from "@/lib/status";
 
@@ -21,10 +21,11 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
   const p = await collectProgress(projectId);
   if (!p || p.project.stage < 8) return null;
   const { rows, done, total, project } = p;
-  const [jobs, relayOn] = await Promise.all([
+  const [jobs, mac] = await Promise.all([
     db.aiJob.findMany({ where: { projectId }, orderBy: { createdAt: "desc" } }),
-    relayAlive(),
+    macState(),
   ]);
+  const relayOn = mac.relay;
   const activeJobs = jobs.filter((j) => !["done", "failed"].includes(j.step));
   const STEP: Record<string, string> = {
     wake: "PC 켜는 중", t2i: "그림 만드는 중 (Krea 2)", copy: "그림 넘기는 중", i2v: "영상 만드는 중 (LTX 2.5)",
@@ -54,8 +55,10 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
           <>
             <p className={`text-sm ${relayOn ? "text-teal-800" : "font-semibold text-red-700"}`}>
               {relayOn
-                ? "Work 중계 켜져 있음 — 사이트가 RTX 5090 ComfyUI로 요청합니다 (그림: Krea 2, 영상: LTX 2.5 → SeedVR2 1920 업스케일)."
-                : "Work 중계가 꺼져 있습니다. Mac의 Terminal에서 ~/ClaudeRelay/start_relay.command 를 실행해 주세요 (KB-013). 켜지면 기다리던 작업이 이어집니다."}
+                ? `${mac.worker ? "Mac 일꾼·" : ""}Work 중계 켜져 있음 — RTX 5090 ComfyUI로 요청합니다 (그림: Krea 2, 영상: LTX 2.5).`
+                : mac.worker === false
+                  ? `Mac 일꾼 신호가 없습니다${mac.seenAt ? ` (마지막 ${mac.seenAt.toLocaleString("ko-KR", { timeZone: "America/New_York" })})` : ""}. ${WORKER_FIX}. 켜지면 기다리던 작업이 이어집니다.`
+                  : `Work 중계가 꺼져 있습니다. ${RELAY_FIX}. 켜지면 기다리던 작업이 이어집니다.`}
             </p>
             <p className="text-sm text-stone-600">
               진행 중 {activeJobs.length}개 · 결과는 Work 10_Projects/5_SayAndKeep/_ai_runs/{project.code}/ 에 요청·결과와 함께 보관.
