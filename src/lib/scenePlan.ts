@@ -194,9 +194,13 @@ export async function planIssues(projectId: string) {
   const videos = sc.scenes.filter((s) => s.choice === "ai_video").length;
   if (project.flow === "v9" && images > project.aiImageMax) issues.push(`그림은 ${project.aiImageMax}장까지예요. ${images - project.aiImageMax}장을 사진이나 글자로 바꿔 주세요.`);
   if (project.flow === "v9" && videos > project.aiVideoMax) issues.push(`움직이는 장면은 ${project.aiVideoMax}개까지예요. ${videos - project.aiVideoMax}개를 그림으로 바꾸시거나 더 받으세요.`);
-  const usesAi = sc.scenes.some((s) => s.choice === "ai_image" || s.choice === "ai_video");
-  const usesMedia = showings.some((x) => x.familyOk);
-  if (usesAi && usesMedia && project.aiRefConsent === null) {
+  // Ask only when an AI scene will really start from the customer's photo (aiGen refPhoto, Tim 2026-12-03).
+  const photoOf = (s: { showingIds: unknown; choiceShowingIds: unknown }) => {
+    const picked = (s.choiceShowingIds as string[] | null) ?? [];
+    return (picked.length ? picked : ((s.showingIds as string[] | null) ?? [])).some((id) => showings.some((x) => x.id === id && x.familyOk !== false && x.mime.startsWith("image/")));
+  };
+  const aiFromPhoto = sc.scenes.some((s) => (s.choice === "ai_image" || s.choice === "ai_video") && photoOf(s));
+  if (aiFromPhoto && project.aiRefConsent === null) {
     issues.push("보여 주신 사진을 AI 그림의 참고로 써도 될지 알려 주세요.");
   }
   return issues;

@@ -216,6 +216,8 @@ export async function ScenesStage({ token, found, who, sp, exit }: { token: stri
     if (scene) {
       const n = sc.scenes.indexOf(scene) + 1;
       const usedIds = (scene.choiceShowingIds as string[] | null) ?? [];
+      const photoIds = usedIds.length ? usedIds : ((scene.showingIds as string[] | null) ?? []);
+      const hasPhoto = project.aiRefConsent !== false && photoIds.some((id) => showings.some((x) => x.id === id && x.familyOk !== false && x.mime.startsWith("image/")));
       const left = await aiLeft(project.id, scene.id);
       const full = (c: string) => scene.choice !== c && ((c === "ai_image" && left.images <= 0) || (c === "ai_video" && left.videos <= 0));
       const count = (c: string) =>
@@ -225,7 +227,10 @@ export async function ScenesStage({ token, found, who, sp, exit }: { token: stri
           <b style={{ display: "block", marginTop: 14 }}>장면 {n}</b>
           <div className="k-text">{scene.visual}</div>
           <p style={{ fontWeight: 700, marginTop: 14 }}>어떻게 보여 드릴까요?</p>
-          {PICKS.map(([c, t, sub]) => (
+          {PICKS.map(([c, t, plain]) => {
+            // Tim 2026-12-03: with a photo, AI starts from it — say so (it used to sound like a new drawing)
+            const sub = hasPhoto && c === "ai_video" ? "보여 주신 사진이 조금 움직여요" : hasPhoto && c === "ai_image" ? "보여 주신 사진을 그림으로 다시 그려요" : plain;
+            return (
             <form key={c} action={chooseSceneV9.bind(null, token, scene.id, c)}>
               <button className={`k-pick${scene.choice === c ? " on" : ""}`} disabled={full(c)} style={full(c) ? { opacity: 0.5 } : undefined}>
                 {t}
@@ -234,7 +239,8 @@ export async function ScenesStage({ token, found, who, sp, exit }: { token: stri
                 </small>
               </button>
             </form>
-          ))}
+            );
+          })}
           {(full("ai_video") || sp.full === "ai_video") && project.accountId && (
             <form action={buyAddon.bind(null, token, "clips")}>
               <button className="k-btn k-white">🎞 움직이는 장면 {CLIP_PACK}개 더 받기 · {dollars(clipsCents())}</button>
@@ -296,7 +302,7 @@ export async function ScenesStage({ token, found, who, sp, exit }: { token: stri
         ))}
         {needRef && (
           <div className="k-q" style={{ marginTop: 16 }}>
-            보여 주신 사진을 그림 그릴 때 참고해도 될까요?
+            보여 주신 사진으로 그림과 움직이는 장면을 만들어도 될까요? 사진 속 얼굴이 그대로 나와요.
             <div className="k-row" style={{ marginTop: 10 }}>
               <form action={setAiRefConsent.bind(null, token, false)}>
                 <button className="k-btn k-white">쓰지 말아 주세요</button>

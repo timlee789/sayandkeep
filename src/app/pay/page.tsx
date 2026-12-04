@@ -2,9 +2,7 @@ import { Suspense } from "react";
 import { Opening } from "@/components/v9/Shell";
 import { redirect } from "next/navigation";
 import { GateDots, Shell } from "@/components/v9/Shell";
-import { SheetButton } from "@/components/v9/Client";
-import { ChildForm, CouponForm } from "@/components/v9/Forms";
-import { BUNDLE_MONTHS, BUNDLE_STORIES, bundleCents, currentAccount, dollars, openPayment, priceCents, storyPrice } from "@/lib/customer";
+import { currentAccount, dollars, openPayment, priceCents, storyPrice } from "@/lib/customer";
 import { db } from "@/lib/db";
 import { goCheckout } from "../start/actions";
 
@@ -16,18 +14,8 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
   const pay = await openPayment(a.id);
   const price = await storyPrice();
   const stories = await db.project.count({ where: { accountId: a.id } });
-  const bundle = bundleCents();
-  const child = typeof sp.child === "string" ? sp.child : null;
   return (
-    <Shell
-      who="시작하기"
-      back={stories ? "/my" : "/"}
-      foot={
-        <form action={goCheckout.bind(null, "wallet", "one")}>
-          <button className="k-btn k-black">Apple Pay · Google Pay로 내기</button>
-        </form>
-      }
-    >
+    <Shell who="시작하기" back={stories ? "/my" : "/"}>
       <GateDots n={2} />
       <h1>이야기 한 편을 시작할게요</h1>
       <div className="k-price">
@@ -45,35 +33,11 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
           <p className="k-note" style={{ marginBottom: 0 }}>‘{sp.coupon}’ 번호를 넣었어요.</p>
         )}
       </div>
-      {child && (
-        <div className="k-note">
-          <b>자녀분께 보냈어요</b>
-          자녀분이 내시면 [이어서 하기]로 바로 시작하실 수 있어요.
-          <p className="k-small" style={{ margin: "6px 0 0" }}>
-            (시험 모드: 문자 대신 이 링크를 쓰세요 — <a className="k-link" href={child}>자녀분 결제 화면</a>)
-          </p>
-        </div>
-      )}
-      <div className="k-stack" style={{ marginTop: 12 }}>
-        <form action={goCheckout.bind(null, "card", "one")}>
-          <button className="k-btn k-white">💳 카드로 내기</button>
-        </form>
-        <SheetButton label="🎟 교회·단체에서 받은 번호가 있어요">
-          <CouponForm />
-        </SheetButton>
-        <SheetButton label="👪 자녀에게 결제 부탁하기">
-          <ChildForm />
-        </SheetButton>
-      </div>
-      <div className="k-card">
-        <b>이야기 3편 묶음 {dollars(bundle)}</b>
-        <p className="k-mute" style={{ margin: "4px 0 10px" }}>
-          한 편에 약 {dollars(Math.round(bundle / BUNDLE_STORIES / 100) * 100)}. 첫 편은 지금 시작하고, 남은 {BUNDLE_STORIES - 1}편은 {BUNDLE_MONTHS}개월 안에 [내 이야기]에서 시작하세요.
-        </p>
-        <form action={goCheckout.bind(null, "card", "bundle")}>
-          <button className="k-btn k-white">3편 묶음으로 내기</button>
-        </form>
-      </div>
+      {/* Tim 2026-12-03: card only. Apple/Google Pay, church coupon, child pays and the 3-story bundle are hidden
+          (the code behind them stays; put the buttons back here to bring them back). */}
+      <form action={goCheckout.bind(null, "card", "one")} style={{ marginTop: 16 }}>
+        <button className="k-btn k-primary">💳 카드로 내기</button>
+      </form>
       <p className="k-mute" style={{ marginTop: 14 }}>글로 만들기 전에 그만두시면 모두 돌려 드려요.</p>
     </Shell>
   );

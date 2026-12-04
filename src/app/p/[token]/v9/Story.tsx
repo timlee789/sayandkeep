@@ -70,8 +70,12 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
           <>
             <p className="k-mute" style={{ margin: "22px 0 0" }}>이렇게 받아 적었어요</p>
             <div className="k-q" style={{ fontSize: "calc(var(--fs) * 1.15)" }}>‘{heard}’</div>
-            <form action={sayTopicAgain.bind(null, token)} style={{ marginTop: 12 }}>
-              <Submit className="k-btn k-white">다시 말하기</Submit>
+            {/* Tim 2026-12-03: the button at the bottom of the screen was not found → right under the topic */}
+            <form action={useTopic.bind(null, token)} style={{ marginTop: 12 }}>
+              <Submit>이 주제로 이야기 시작하기</Submit>
+            </form>
+            <form action={sayTopicAgain.bind(null, token)} style={{ marginTop: 10 }}>
+              <Submit className="k-btn k-white">주제 다시 말하기</Submit>
             </form>
           </>
         ) : (
@@ -81,11 +85,6 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
           </>
         )}
       </>,
-      heard ? (
-        <form action={useTopic.bind(null, token)}>
-          <Submit>이 주제로 할게요</Submit>
-        </form>
-      ) : undefined,
     );
   }
 

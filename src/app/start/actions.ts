@@ -107,8 +107,8 @@ export async function fakePay(paymentId: string, method: string) {
     if (pay.kind === "long" && (await afterLongPaid(projectId))) after(() => startScenario(projectId));
     redirect(await linkFor(a.id, projectId));
   }
-  const link = await markPaid(pay.id, method === "wallet" ? "wallet" : "card");
-  redirect(`/pay/done?to=${encodeURIComponent(link)}`);
+  // Tim 2026-12-03: the "고맙습니다 → 이야기 시작하기" page in between was confusing → straight into the story
+  redirect(await markPaid(pay.id, method === "wallet" ? "wallet" : "card"));
 }
 
 /** 🎟 교회·단체에서 받은 번호. */

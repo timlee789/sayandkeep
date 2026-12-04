@@ -1,4 +1,6 @@
 import path from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import sharp from "sharp";
 import Anthropic from "@anthropic-ai/sdk";
 import { db } from "./db";
 import { claudeModel, hasClaudeCredentials } from "./ai";
@@ -84,6 +86,8 @@ export async function queueScene(sceneId: string, promptOverride?: string) {
     where: { sceneId, step: { in: ACTIVE } },
     data: { step: "failed", error: "새 요청으로 바뀜" },
   });
+  const ref = await refPhoto(scene, project);
+  const text = promptOverride ?? scene.aiPrompt ?? scene.visual;
   return db.aiJob.create({
     data: {
       projectId: project.id,
@@ -91,10 +95,52 @@ export async function queueScene(sceneId: string, promptOverride?: string) {
       provider: "comfyui",
       kind: scene.choice === "ai_video" ? "video" : "image",
       step: "wake",
-      prompt: withGuard(promptOverride ?? scene.aiPrompt ?? scene.visual),
+      prompt: ref ? photoPrompt(text) : withGuard(text),
+      refShowingId: ref?.id ?? null,
       seed: Math.floor(Math.random() * 2 ** 31),
     },
   });
+}
+
+/**
+ * Tim 2026-12-03 ("고객이 올린 사진 적용이 안 됩니다" → "사진 참고 그림도"):
+ * when the customer's photo belongs to the scene, the AI starts from it instead of drawing from words.
+ *   video: the photo itself is the first frame (LTX i2v) — "내 사진이 움직여요"
+ *   image: the photo is redrawn in the story's style (Qwen Image Edit) — the person stays recognizable
+ * The photo of the scene: the one the customer picked, otherwise the ones the scene plan linked to it.
+ * Not used when the customer said no to "사진을 그림 그릴 때 참고해도 될까요?".
+ */
+async function refPhoto(
+  scene: { showingIds: unknown; choiceShowingIds: unknown },
+  project: { id: string; aiRefConsent: boolean | null },
+) {
+  if (project.aiRefConsent === false) return null;
+  const picked = (scene.choiceShowingIds as string[] | null) ?? [];
+  const ids = picked.length ? picked : ((scene.showingIds as string[] | null) ?? []);
+  if (!ids.length) return null;
+  const photos = await db.showing.findMany({ where: { id: { in: ids }, projectId: project.id, familyOk: { not: false }, mime: { startsWith: "image/" } } });
+  return ids.map((id) => photos.find((x) => x.id === id)).find(Boolean) ?? null;
+}
+
+/** With the customer's own photo the face rule (AI_GUARD) does not apply: they want to see themselves. */
+export function photoPrompt(prompt: string) {
+  const plain = prompt.replace(`\n\nAvoid: ${AI_GUARD}.`, "").replace(AI_GUARD, "").trim();
+  return `${plain}\n\nAvoid: text or letters.`;
+}
+
+const refInput = (job: { kind: string }, tag: string) => (job.kind === "video" ? `sayandkeep_${tag}.png` : `sayandkeep_${tag}_ref.png`);
+
+/** On the Mac (worker): put the customer's photo on the Work drive, upright and at most 1600 px, for the PC. */
+async function writeRef(job: { id: string; kind: string; refShowingId: string | null }, code: string, tag: string) {
+  const photo = await db.showing.findUniqueOrThrow({ where: { id: job.refShowingId! } });
+  const rel = path.join("10_Projects", "5_SayAndKeep", "_ai_runs", code, "ref_inputs", `${tag}-${Date.now()}.png`);
+  const abs = path.join(WORK(), rel);
+  await mkdir(path.dirname(abs), { recursive: true });
+  const png = await sharp(await loadFile(photo.filePath)).rotate().resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).png().toBuffer();
+  await writeFile(abs, png, { flag: "wx" });
+  // video: the i2v step reads the start picture by imagePath's name (sayandkeep_<tag>.png)
+  await mark(job.id, { refPath: rel, ...(job.kind === "video" ? { imagePath: rel } : {}) });
+  return rel;
 }
 
 /** Every AI scene that has nothing yet (used when stage 8 opens). */
@@ -115,7 +161,7 @@ export async function queueAllAiScenes(projectId: string) {
   return n;
 }
 
-const mark = (id: string, data: Partial<{ step: string; request: string | null; runs: string; imagePath: string; videoPath: string; error: string | null }>) =>
+const mark = (id: string, data: Partial<{ step: string; request: string | null; runs: string; imagePath: string; videoPath: string; refPath: string; error: string | null }>) =>
   db.aiJob.update({ where: { id }, data });
 
 const pickFile = (files: string[] | undefined, exts: RegExp, prefix?: string) =>
@@ -136,7 +182,8 @@ async function advance(jobId: string): Promise<boolean> {
       const r = await readJob(job.request);
       if (r === null) return checkTimeout(job);
       if (r === "failed") return fail(job.id, "입력 파일 복사 실패 (Jobs 로그 확인)");
-      return next(job.id, job.kind === "edit" ? "edit" : job.step === "copy" ? "i2v" : "upscale");
+      if (job.step === "copy_up") return next(job.id, "upscale");
+      return next(job.id, job.kind === "edit" || (job.kind === "image" && job.refShowingId) ? "edit" : "i2v");
     }
     const res = await readResult(job.request);
     if (!res) return checkTimeout(job);
@@ -145,7 +192,10 @@ async function advance(jobId: string): Promise<boolean> {
       return next(job.id, "ready");
     }
     if (job.step === "ready") {
-      if (res.ok && res.result?.windows_port_8188_open) return next(job.id, job.kind === "edit" ? "copy" : job.kind === "video" && job.videoPath ? "upscale" : "t2i");
+      if (res.ok && res.result?.windows_port_8188_open) {
+        if (job.kind === "video" && job.videoPath) return next(job.id, "upscale");
+        return next(job.id, job.kind === "edit" || job.refShowingId ? "copy" : "t2i"); // a customer photo skips drawing (t2i)
+      }
       // Not up yet: ask again after a short wait; after 2 minutes start ComfyUI once (KB-013 5절 B).
       const waited = (Date.now() - job.createdAt.getTime()) / 60000;
       const sentStart = job.runs.includes("-start-");
@@ -234,13 +284,19 @@ async function advance(jobId: string): Promise<boolean> {
     });
   } else if (job.step === "copy" && job.kind === "edit") {
     await sendJob(name, copyToComfyInputScript(editInfo(job).inputPath, editInput(job, tag)));
+  } else if (job.step === "copy" && job.refShowingId) {
+    const rel = job.refPath ?? (await writeRef(job, project.code, tag));
+    await sendJob(name, copyToComfyInputScript(rel, refInput(job, tag)));
   } else if (job.step === "edit") {
+    const fromPhoto = job.kind === "image";
     await sendRequest(name, {
       action: "comfy",
       workflow: WF.edit,
       set: {
-        "41.inputs.image": editInput(job, tag),
-        "170:151.inputs.prompt": job.prompt,
+        "41.inputs.image": fromPhoto ? refInput(job, tag) : editInput(job, tag),
+        "170:151.inputs.prompt": fromPhoto
+          ? `Redraw this photo as a ${styleInEnglish(project.aiStyle)} for this scene: ${job.prompt}\nKeep the same person exactly: the same face, hair, age, body and clothes, so the family recognizes them.`
+          : job.prompt,
         "170:149.inputs.prompt": "",
         "170:169.inputs.seed": job.seed,
         "170:168.inputs.value": true, // fast 4-step LoRA: 9–12 s, same quality for edits (T11)
@@ -259,7 +315,7 @@ async function advance(jobId: string): Promise<boolean> {
       workflow: WF.i2v,
       set: {
         "395.inputs.image": `sayandkeep_${tag}${path.extname(job.imagePath ?? ".png")}`,
-        "398:376.inputs.value": `Use the provided start image as the first frame. Gentle, slow camera movement, calm and natural motion. ${job.prompt}`,
+        "398:376.inputs.value": `Use the provided start image as the first frame. Gentle, slow camera movement, calm and natural motion.${job.refShowingId ? " This is the customer's own photo: keep the people, faces and place exactly as they are." : ""} ${job.prompt}`,
         "398:362.inputs.value": Math.min(8, Math.max(3, scene.durationSec)),
         "398:339.inputs.noise_seed": job.seed,
         "398:338.inputs.noise_seed": job.seed + 1,
