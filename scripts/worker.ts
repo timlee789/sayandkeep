@@ -7,6 +7,7 @@ import { exportPackage } from "../src/lib/collect";
 import { usesBlob } from "../src/lib/storage";
 import { writeBeat } from "../src/lib/workerBeat";
 import { deletePhotoCopies, photoCopiesWanted } from "../src/lib/photoGone";
+import { autoApproveTick } from "../src/lib/autoApprove";
 
 /**
  * Mac worker (사이트 올리기 계획 v1, 방법 A). The site runs on Vercel; this runs on the Mac
@@ -17,6 +18,7 @@ import { deletePhotoCopies, photoCopiesWanted } from "../src/lib/photoGone";
  *   - "pc_warm_wanted" events (customer tapped 고칠 곳)      → wake the PC early
  *   - "export_wanted" events (admin: 제작 꾸러미 내보내기)   → write the package to Work
  *   - "photo_copies_wanted" (v4 photo deleted on Vercel)    → delete its copies on Work and the PC
+ *   - v4 videos the customer has not answered for 7 days   → approved (once a minute)
  * Run with the production settings (DATABASE_URL of Neon, BLOB_READ_WRITE_TOKEN):
  *   npm run worker
  * Do not run it against the development DB while `npm run dev` is doing the same work.
@@ -98,6 +100,13 @@ async function main() {
       log(`오류: ${e instanceof Error ? e.message : e}`); // DB or network hiccup: try again next tick
     }
     if (beat % 5 === 0) await writeBeat().catch(() => {}); // Vercel admin reads this (it cannot see the relay file)
+    if (beat % 30 === 0)
+      await autoApproveTick()
+        .then(({ approved, remind }) => {
+          if (approved.length) log(`7일 지나 자동 승인: ${approved.join(", ")}`);
+          if (remind.length) log(`자동 승인 3일 전 문자 차례: ${remind.join(", ")}`);
+        })
+        .catch((e) => log(`자동 승인 오류: ${e instanceof Error ? e.message : e}`));
     if (++beat % 30 === 0) log("살아 있음");
     await new Promise((r) => setTimeout(r, 2000));
   }

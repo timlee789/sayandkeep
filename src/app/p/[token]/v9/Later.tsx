@@ -32,6 +32,7 @@ import {
 import { WordsSheet } from "./Parts";
 import { SceneFix } from "./SceneFix";
 import { fixRunning } from "@/lib/sceneFix";
+import { autoApproveAt, koDate, videoSentAt } from "@/lib/autoApprove";
 import { KeepText, RememberScene } from "@/components/v9/Keep";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
@@ -343,12 +344,21 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
   const video = <video className="k-video" src={`/api/file/video/${project.id}?t=${encodeURIComponent(token)}`} controls playsInline />;
 
   if (project.status === "video_customer_review") {
+    const sent = project.making === "v4" ? await videoSentAt(project.id) : null;
     return frame(
       <>
         <h1>영상이 나왔어요</h1>
         <p className="k-mute" style={{ margin: 0 }}>끝까지 보시고 괜찮으시면 [좋아요]를 눌러 주세요.</p>
         {project.making === "v4" && (
-          <p className="k-note">그림 속 주인공은 고객님을 참고해 그린 인물이에요. 마음에 걸리는 장면이 있으면 [고칠 곳 말하기]를 누르고 말씀해 주세요.</p>
+          <p className="k-note">
+            그림 속 주인공은 고객님을 참고해 그린 인물이에요. 마음에 걸리는 장면이 있으면 [고칠 곳 말하기]를 누르고 말씀해 주세요.
+            {sent && (
+              <>
+                <br />
+                <b style={{ display: "inline", fontSize: "inherit" }}>{koDate(autoApproveAt(sent))}</b>까지 말씀이 없으시면 좋다고 보고 마무리해요.
+              </>
+            )}
+          </p>
         )}
         {video}
       </>,

@@ -146,7 +146,7 @@ export async function LookStage({ token, found, who, exit }: { token: string; fo
         <div className="k-note">
           <b>이렇게 해 드려요</b>
           이 뒤로는 저희가 만들어요. 다 되면 문자로 알려 드려요. 완성 영상에서 가벼운 수정 1번(그림 한 장 다시, 자막, 읽는 발음)을 해 드려요.{" "}
-          얼굴을 사진과 똑같이 바꿔 달라는 요청은 수정에 들어가지 않아요.
+          얼굴을 사진과 똑같이 바꿔 달라는 요청은 수정에 들어가지 않아요. 영상을 보내 드리고 7일 동안 말씀이 없으시면 좋다고 보고 마무리해요.
         </div>
       </>,
       <CheckThenGo

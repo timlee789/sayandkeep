@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { LOOKS, isLook, type CharacterMeta } from "@/lib/look";
+import { REMIND_AFTER_DAYS, autoApproveAt, videoSentAt } from "@/lib/autoApprove";
 import { deleteLookPhotoNow, rewriteCharacter, saveCharacter } from "@/app/admin/actions";
 
 const when = (d: Date | null) => (d ? d.toLocaleString("ko-KR", { timeZone: "America/New_York", dateStyle: "short", timeStyle: "short" }) : "—");
@@ -10,6 +11,9 @@ export default async function LookPanel({ projectId }: { projectId: string }) {
   const photo = p.lookPhotoId ? await db.showing.findUnique({ where: { id: p.lookPhotoId } }) : null;
   const meta = (p.characterMeta as CharacterMeta | null) ?? null;
   const job = await db.job.findFirst({ where: { projectId, type: "character" }, orderBy: { createdAt: "desc" } });
+  const sent = p.status === "video_customer_review" ? await videoSentAt(projectId) : null;
+  const remindDue = sent ? await db.event.findFirst({ where: { projectId, type: "auto_approve_reminder_due", createdAt: { gt: sent } } }) : null;
+  const autoDone = await db.event.findFirst({ where: { projectId, type: "video_approved" }, orderBy: { createdAt: "desc" } });
   const refused = await db.event.findFirst({ where: { projectId, type: { in: ["look_photo_delete_refused", "look_photo_delete_failed"] } }, orderBy: { createdAt: "desc" } });
   const copies = p.lookPhotoGoneAt ? await db.event.findFirst({ where: { projectId, type: "photo_copies_deleted", createdAt: { gte: p.lookPhotoGoneAt } } }) : null;
   return (
@@ -26,6 +30,13 @@ export default async function LookPanel({ projectId }: { projectId: string }) {
           <span className="text-stone-500">잠금(이대로 만들어 주세요):</span> {when(p.lockedAt)}
         </p>
       </div>
+      {sent && (
+        <p className={`text-sm ${remindDue ? "rounded-lg bg-amber-50 p-2 font-semibold text-amber-900 ring-1 ring-amber-200" : "text-stone-600"}`}>
+          영상 보냄 {when(sent)} → 답이 없으면 {when(autoApproveAt(sent))}에 자동 승인(Mac 일꾼).{" "}
+          {remindDue ? "📱 문자 보낼 차례: “영상 보셨나요? 고칠 곳이 없으시면 그대로 마무리할게요.” (문자 서비스가 없어 Tim이 직접)" : `${REMIND_AFTER_DAYS}일째에 문자 알림 차례가 떠요.`}
+        </p>
+      )}
+      {(autoDone?.detail as { auto?: boolean } | null)?.auto && <p className="text-sm text-stone-600">고객 답이 없어 {when(autoDone!.createdAt)}에 자동 승인했어요.</p>}
       <div className="flex flex-wrap items-start gap-4">
         {p.lookPhotoGoneAt ? (
           <div className="max-w-96 rounded-xl bg-stone-50 p-3 text-sm ring-1 ring-stone-200">
