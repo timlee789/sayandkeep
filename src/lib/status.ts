@@ -50,13 +50,19 @@ export const STATUS: Record<string, { label: string; next: "customer" | "tim" | 
   youtube_review: { label: "고객이 YouTube 올릴 것 보는 중", next: "customer" },
   youtube_failed: { label: "YouTube 준비 실패 (Tim 확인)", next: "tim" },
   done: { label: "완성 (YouTube 올릴 것 승인)", next: "tim" },
+  // design v4 (DEC-034~037)
+  look_style: { label: "고객이 그림체 고르는 중", next: "customer" },
+  look_photo: { label: "고객이 주인공 사진 올리는 중", next: "customer" },
+  look_confirm: { label: "고객이 마지막 확인 중", next: "customer" },
 };
 
 export const statusLabel = (s: string) => STATUS[s]?.label ?? s;
 
-/** Which of the 4 steps a status belongs to (이야기 / 글 다듬기 / 장면 / 영상). */
-export function stepOf(status: string, hasTopic: boolean) {
+/** Which of the 4 steps a status belongs to (이야기 / 글 다듬기 / 그림 / 영상). */
+export function stepOf(status: string, hasTopic: boolean, making?: string) {
   if (status === "telling") return 0;
+  if (status.startsWith("look_")) return 2;
+  if (making === "v4" && /^(scenario_(generating|tim_review|failed|approved)|scene_)/.test(status)) return 3;
   if (/^(scenario_|scene_)/.test(status)) return 2;
   if (/^(collecting_assets|assets_ready|video_|youtube_|done)/.test(status)) return 3;
   return hasTopic ? 1 : 0;

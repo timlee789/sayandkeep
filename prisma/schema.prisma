@@ -43,6 +43,15 @@ model Project {
   aiImageMax     Int       @default(12)
   aiVideoMax     Int       @default(3)
   longPaid       Boolean   @default(false)
+  // Design v4 (DEC-033~037): every scene is a picture in the style the customer picks; one photo; no questions after the lock
+  making         String    @default("v4") // v4: style + one photo + final confirm, then we make it | v9: the customer picks how each scene is shown
+  look           String? // A4s: watercolor (수채화 방식) | anime (애니메이션 방식)
+  lookPhotoId    String? // A5: the one photo (a Showing) — used only to fix faces in close scenes, deleted after approval
+  lookWords      String? // A5 without a photo: how the customer looks, in their words
+  character      String? // the character card (English, one line) the AI wrote from the photo or the words
+  characterMeta  Json? // { age, gender, hair } for the face-fix prompt
+  likenessOkAt   DateTime? // A7: "그림 속 주인공은 똑같지 않을 수 있어요" checked
+  lockedAt       DateTime? // A7: [이대로 만들어 주세요] — no more questions to the customer after this
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -396,6 +405,8 @@ model Scene {
   shotGuide         String? // plain words for the customer: what to film, where, how long
   aiPrompt          String? // prompt draft for the image/video model (Tim generates for now)
   depictsPerson     Boolean      @default(false) // the scene shows a real person (never a recognisable face)
+  face              String? // design v4 B1: close (the main character's face is big) | far | none — photo face-fix only for close
+  motion            String? // design v4: what gently moves in a moving scene (English, for LTX), the person keeps the pose
   personNote        String?
   assets            SceneAsset[]
 }

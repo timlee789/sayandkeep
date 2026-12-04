@@ -33,6 +33,7 @@ import { MAX_AI_REDOS, maybeReady } from "@/lib/collect";
 import { loadFile } from "@/lib/storage";
 import { cleanMark, planFix, queueFix, warmUpPc, type Mark } from "@/lib/sceneFix";
 import { runAiJobs } from "@/lib/aiGen";
+import { isLook, writeCharacter } from "@/lib/look";
 
 /** Customer UI v9 actions. Every one checks the link and the step it is allowed in. */
 async function ctx(token: string, ...statuses: string[]) {
@@ -177,6 +178,54 @@ export async function tryAgain(token: string) {
   } else {
     after(() => startHearing(project.id));
   }
+  refresh();
+}
+
+// ③ 그림 — design v4 (DEC-034~037): 그림체 · 사진 한 장 · 최종 확인 ------------------------
+
+/** A4s [수채화 방식] / [애니메이션 방식] */
+export async function pickLook(token: string, look: string) {
+  const { project } = await ctx(token, "look_style");
+  if (!isLook(look)) return;
+  await db.project.update({ where: { id: project.id }, data: { look, status: "look_photo" } });
+  await logEvent(project.id, "look_style", { look });
+  refresh();
+}
+
+/** A5 without a photo: how they look, said or written. The photo (if any) is no longer used. */
+export async function lookWords(token: string, words: string) {
+  const { project } = await ctx(token, "look_photo", "look_confirm");
+  const w = words.trim().slice(0, 2000);
+  if (!w) return;
+  await db.project.update({ where: { id: project.id }, data: { lookWords: w, lookPhotoId: null, character: null, characterMeta: Prisma.DbNull, status: "look_confirm" } });
+  await logEvent(project.id, "look_words");
+  after(() => writeCharacter(project.id));
+  refresh();
+}
+
+/** A7 [이대로 만들어 주세요] — the lock. From here on the customer is not asked (DEC-035). */
+export async function lockLook(token: string, formData: FormData) {
+  const { project } = await ctx(token, "look_confirm");
+  if (formData.get("likeness") !== "on") throw new Error("맨 아래 네모를 눌러 주세요.");
+  if (!project.look || (!project.lookPhotoId && !project.lookWords)) throw new Error("그림체와 사진(또는 모습 설명)이 필요해요.");
+  const now = new Date();
+  await db.project.update({ where: { id: project.id }, data: { likenessOkAt: now, lockedAt: now, stage: 6, status: "scenario_generating", narrationVoice: project.narrationVoice ?? "typecast" } });
+  await logEvent(project.id, "look_locked", { look: project.look, photo: Boolean(project.lookPhotoId) });
+  after(async () => {
+    if (!(await db.project.findUniqueOrThrow({ where: { id: project.id } })).character) await writeCharacter(project.id);
+    await startScenario(project.id);
+  });
+  refresh();
+}
+
+export async function backToStyle(token: string) {
+  const { project } = await ctx(token, "look_photo");
+  await db.project.update({ where: { id: project.id }, data: { status: "look_style" } });
+  refresh();
+}
+export async function backToPhoto(token: string) {
+  const { project } = await ctx(token, "look_confirm");
+  await db.project.update({ where: { id: project.id }, data: { status: "look_photo" } });
   refresh();
 }
 

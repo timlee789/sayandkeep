@@ -1,0 +1,126 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { z } from "zod";
+import { db } from "./db";
+import { claudeModel, describeError, hasClaudeCredentials } from "./ai";
+import { logEvent } from "./flow";
+import { DEFAULT_VOICE } from "./scenePlan";
+import { MAIN, scenePrompt, writeCharacter, lookOf } from "./look";
+import { queueAllAiScenes, scheduleAiJobs } from "./aiGen";
+
+/**
+ * Design v4 ② (DEC-035): after Tim's first check (T1) the scenes are made without asking the
+ * customer. B1: Claude writes one English scene sentence per picture (the code adds the style
+ * sentence and the character card). B2/B3: every picture is drawn from words (Krea2 t2i); with
+ * the customer's photo, close-face scenes then get only the face and hair fixed (aiGen).
+ */
+
+const PrepSchema = z.object({
+  scenes: z.array(
+    z.object({
+      sceneRef: z.string(),
+      aiPrompt: z.string().nullable(),
+      people: z.number(),
+      motion: z.string().nullable(),
+    }),
+  ),
+});
+
+const SYSTEM = `당신은 SayAndKeep의 그림 준비 담당입니다. 확정된 영상 장면마다, 그림 AI에게 줄 영어 장면 문장을 씁니다. 그림체 문장과 주인공 설명(캐릭터 카드)은 코드가 붙이므로 쓰지 않습니다. 글자 화면(title_card) 장면은 aiPrompt를 null로 둡니다.
+
+aiPrompt — 영어 한 단락
+- 구도(예: "Close view from the chest up, three-quarter view:", "Wide view from behind:", "Medium shot:"), 장소, 시대, 계절, 빛, 물건(3개 이하), 분위기를 구체적으로. 고객 이야기에 없는 사건이나 물건을 보태지 않습니다.
+- 주인공(고객 본인, 지금 나이)이 나오면 그 자리에 ${MAIN}을 정확히 한 번 씁니다. 예: "Close view from the chest up: ${MAIN}, sitting at a wooden kitchen table, soft morning light." 주인공의 얼굴·머리·옷은 쓰지 않습니다(카드에 들어 있음).
+- 젊은 시절의 주인공은 ${MAIN}을 쓰지 않고 "a young Korean man in his 20s"처럼 나이와 옷만 적고, 뒷모습이나 멀리 작게 그립니다.
+- face가 close인 장면은 얼굴이 잘 보이게(가슴 위, 정면이나 3/4 옆모습). 고개를 들어 올려다보는 자세는 쓰지 않습니다.
+- 다른 사람(가족 등)은 얼굴을 작게, 뒷모습이나 멀리. 옷 색을 적습니다. 돌아가신 분은 그리지 않습니다.
+- 사람이 없는 장면에는 people, person, figure, man, woman 같은 말을 쓰지 않고 "deserted, empty, quiet"를 씁니다. "No people"이라고 쓰지 않습니다(오히려 사람이 생김).
+- 글자·간판 글씨를 그리지 않습니다. 화면 아래 1/4(자막 자리)에는 바닥·길·풀·식탁처럼 무늬가 적은 것이 오게 합니다.
+
+people — 그림 속 사람 수(주인공 포함). 사람이 없으면 0.
+
+motion — 방법이 ai_video인 장면만. 영어 한 문장: 조용히 움직이는 것(커튼, 잎, 풀, 빛, 물결, 아주 느린 카메라 밀기). 인물에게 동작을 시키지 않고 "the person keeps the same pose"를 붙입니다. 다른 장면은 null.`;
+
+/** T1 passed (Tim approved the scenario): prepare every scene and start the PC. Never throws. */
+export async function prepareV4(projectId: string) {
+  const sc = await db.scenario.findFirst({
+    where: { projectId, status: "approved" },
+    orderBy: { version: "desc" },
+    include: { scenes: { orderBy: { order: "asc" } } },
+  });
+  if (!sc) return;
+  let project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  if (!project.character) {
+    await writeCharacter(projectId);
+    project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  }
+  if (!project.narrationVoice) await db.project.update({ where: { id: projectId }, data: { narrationVoice: DEFAULT_VOICE } });
+
+  // 1. Code: every scene is a picture (DEC-033), within the story's counts (DEC-021).
+  let images = 0;
+  let videos = 0;
+  for (const s of sc.scenes) {
+    let choice = s.method === "title_card" ? "title_card" : s.method === "ai_video" ? "ai_video" : "ai_image";
+    if (choice === "ai_video" && videos >= project.aiVideoMax) choice = "ai_image";
+    if (choice === "ai_image" && images >= project.aiImageMax) choice = "title_card";
+    if (choice === "ai_video") videos++;
+    if (choice === "ai_image") images++;
+    await db.scene.update({ where: { id: s.id }, data: { choice, choiceShowingIds: [] } });
+    s.choice = choice;
+  }
+
+  // 2. Claude: one scene sentence per picture.
+  let written = 0;
+  if (hasClaudeCredentials()) {
+    const refs = sc.scenes.map((s, i) => ({ ref: `SC${i + 1}`, s }));
+    const content = [
+      `<look>${lookOf(project).label}</look>`,
+      `<scenes>\n${refs
+        .map(({ ref, s }) => `[${ref}] 방법: ${s.choice} / face: ${s.face ?? "none"} / 보일 것: ${s.visual} / 들릴 말: ${s.sound === "original" ? s.originalQuote : s.narration || "(없음)"}`)
+        .join("\n")}\n</scenes>`,
+    ].join("\n\n");
+    const key = `scene_plan_v4:${sc.id}:${Date.now()}`;
+    try {
+      const res = await new Anthropic().beta.messages.parse({
+        model: claudeModel(),
+        max_tokens: 16000,
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: "default",
+        output_config: { effort: "medium", format: betaZodOutputFormat(PrepSchema) },
+        system: SYSTEM,
+        messages: [{ role: "user", content }],
+      });
+      await db.job.create({
+        data: { projectId, type: "scene_plan", key, status: res.parsed_output ? "done" : "fallback", model: res.model, inputTokens: res.usage.input_tokens, outputTokens: res.usage.output_tokens },
+      });
+      const byRef = new Map(refs.map((x) => [x.ref, x.s]));
+      for (const it of res.parsed_output?.scenes ?? []) {
+        const s = byRef.get(it.sceneRef);
+        if (!s || s.choice === "title_card" || !it.aiPrompt?.trim()) continue;
+        const people = Math.max(0, Math.round(it.people));
+        await db.scene.update({
+          where: { id: s.id },
+          data: {
+            aiPrompt: scenePrompt(project, it.aiPrompt, people),
+            depictsPerson: people > 0 || it.aiPrompt.includes(MAIN),
+            personNote: it.aiPrompt.includes(MAIN) ? "주인공 (캐릭터 카드)" : null,
+            motion: s.choice === "ai_video" ? it.motion?.trim() || null : null,
+          },
+        });
+        written++;
+      }
+    } catch (error) {
+      await db.job.create({ data: { projectId, type: "scene_plan", key, status: "failed", model: claudeModel(), error: describeError(error) } });
+    }
+  }
+  // Without Claude: the Korean scene line goes to the model as it is (Tim can rewrite it on the admin page).
+  for (const s of sc.scenes) {
+    if (s.choice === "title_card") continue;
+    const now = await db.scene.findUniqueOrThrow({ where: { id: s.id } });
+    if (!now.aiPrompt) await db.scene.update({ where: { id: s.id }, data: { aiPrompt: scenePrompt(project, now.visual, now.depictsPerson ? 1 : 0) } });
+  }
+
+  await db.project.update({ where: { id: projectId }, data: { stage: 8, status: "collecting_assets" } });
+  await logEvent(projectId, "making_started", { scenarioId: sc.id, written, images, videos });
+  if ((await queueAllAiScenes(projectId)) > 0) await scheduleAiJobs(projectId);
+}

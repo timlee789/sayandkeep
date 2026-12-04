@@ -600,7 +600,7 @@ export async function approveText(projectId: string, kind: "own" | "polished") {
   await db.$transaction([
     db.draft.updateMany({ where: { projectId, id: { not: draft.id }, status: { in: ["customer_review", "tim_review", "parked"] } }, data: { status: "superseded" } }),
     db.draft.update({ where: { id: draft.id }, data: { status: "approved", approvedAt: new Date() } }),
-    db.project.update({ where: { id: projectId }, data: { textMode: kind, stage: 6, status: long ? "scenario_length" : "scenario_generating" } }),
+    db.project.update({ where: { id: projectId }, data: { textMode: kind, stage: 6, status: long ? "scenario_length" : afterText(project) } }),
   ]);
   await logEvent(projectId, "draft_approved", { version: draft.version, kind });
 }
@@ -622,16 +622,21 @@ export async function startScenario(projectId: string) {
   await generateScenario(projectId);
 }
 
+/** Design v4: after the text comes the look (style · photo · final confirm); v9 goes straight to the scenario. */
+const afterText = (p: { making: string }) => (p.making === "v4" ? "look_style" : "scenario_generating");
+
 /** DEC-021 "3분으로 줄여 주세요" — the scenario keeps to 3 minutes. */
 export async function keepShort(projectId: string) {
-  const n = await db.project.updateMany({ where: { id: projectId, status: "scenario_length" }, data: { status: "scenario_generating", targetSec: BASE_SEC } });
+  const p = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  const n = await db.project.updateMany({ where: { id: projectId, status: "scenario_length" }, data: { status: afterText(p), targetSec: BASE_SEC } });
   if (n.count) await logEvent(projectId, "length_choice", { choice: "short" });
   return n.count > 0;
 }
 
 /** After "긴 이야기" is paid: on to the scenario (6 minutes). */
 export async function afterLongPaid(projectId: string) {
-  const n = await db.project.updateMany({ where: { id: projectId, status: "scenario_length" }, data: { status: "scenario_generating" } });
+  const p = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  const n = await db.project.updateMany({ where: { id: projectId, status: "scenario_length" }, data: { status: afterText(p) } });
   if (n.count) await logEvent(projectId, "length_choice", { choice: "long" });
   return n.count > 0;
 }

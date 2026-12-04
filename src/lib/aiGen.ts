@@ -10,6 +10,7 @@ import { RELAY_FIX } from "./workerBeat";
 import { smartPaste, type Mark } from "./sceneFix";
 import { addAsset, maybeReady } from "./collect";
 import { AI_GUARD, withGuard } from "./scenePlan";
+import { EDIT_NEG, faceFixPrompt, lookOf } from "./look";
 import {
   archiveRun,
   copyToComfyInputScript,
@@ -31,6 +32,9 @@ import {
  *          (copy_up → upscale with SeedVR2 only when VIDEO_UPSCALE=on — it froze the PC in the first test)
  *   edit:  wake → ready → copy → edit (Qwen Image Edit 2511, fast LoRA, original size) → import (smart paste)
  *          — feature A, 설계 v2 2절 / DEC-031
+ *   v4 (DEC-036·037): image/video as above, drawn from the style sentence + character card; when the
+ *          customer gave a photo and the scene's face is "close", t2i → copy_face → face (Qwen Edit with
+ *          2 pictures, fast mode: only face and hair change toward the photo, T17c·T17d) → import / copy → i2v
  *   ("ready" waits for ComfyUI on port 8188 after the PC boots, and starts it if needed — KB-013 3절)
  *
  * Each step writes one request and waits for its result file; a runner
@@ -45,12 +49,17 @@ const WF = {
   upscale: "30_Workflows/ComfyUI/Workflow-API/V2V-video_seedvr2_7b_upscale - API.json",
   // T10: the stock edit workflow without the FluxKontextImageScale node, so the result keeps the original size
   edit: "30_Workflows/ComfyUI/Workflow-API/I2I-image_qwen_image_edit_2511_int8_noscale - API.json",
+  // T10/T17d: the same with a second picture (image 2 = the customer's photo)
+  edit2: "30_Workflows/ComfyUI/Workflow-API/I2I-image_qwen_image_edit_2511_int8_noscale_2ref - API.json",
 };
+/** v4 face fix: the photo (a Showing id) is kept on the image/video job in `edit` (kind "edit" jobs use it for feature A). */
+const faceFixOf = (job: { kind: string; edit: unknown }) => (job.kind === "edit" ? null : ((job.edit as { faceFix?: string } | null)?.faceFix ?? null));
+const faceInputs = (job: { id: string }, tag: string) => ({ scene: `sayandkeep_${tag}_face_in_${job.id.slice(-6)}.png`, photo: `sayandkeep_${tag}_face_ref_${job.id.slice(-6)}.png` });
 type EditInfo = { sourceAssetId: string; inputPath: string; mark: Mark; scope: "normal" | "wide" };
 const editInfo = (job: { edit: unknown }) => job.edit as EditInfo;
 const editInput = (job: { id: string }, tag: string) => `sayandkeep_${tag}_edit_${job.id.slice(-6)}.png`;
-const STEP_TIMEOUT_MIN = { wake: 6, ready: 8, t2i: 20, copy: 5, i2v: 40, copy_up: 5, upscale: 50, edit: 10 } as Record<string, number>;
-export const ACTIVE = ["wake", "ready", "start", "t2i", "copy", "i2v", "copy_up", "upscale", "edit", "import"];
+const STEP_TIMEOUT_MIN = { wake: 6, ready: 8, t2i: 20, copy: 5, i2v: 40, copy_up: 5, upscale: 50, edit: 10, copy_face: 5, face: 10 } as Record<string, number>;
+export const ACTIVE = ["wake", "ready", "start", "t2i", "copy", "i2v", "copy_up", "upscale", "edit", "copy_face", "face", "import"];
 const READY_RETRY_SEC = 20;
 const START_COMFY_AFTER_MIN = 2;
 
@@ -86,8 +95,24 @@ export async function queueScene(sceneId: string, promptOverride?: string) {
     where: { sceneId, step: { in: ACTIVE } },
     data: { step: "failed", error: "새 요청으로 바뀜" },
   });
-  const ref = await refPhoto(scene, project);
   const text = promptOverride ?? scene.aiPrompt ?? scene.visual;
+  if (project.making === "v4") {
+    // The prompt already has the style sentence, the character card and "no text" (look.ts scenePrompt).
+    const face = project.lookPhotoId && scene.face === "close" && project.aiRefConsent !== false ? project.lookPhotoId : null;
+    return db.aiJob.create({
+      data: {
+        projectId: project.id,
+        sceneId,
+        provider: "comfyui",
+        kind: scene.choice === "ai_video" ? "video" : "image",
+        step: "wake",
+        prompt: text,
+        edit: face ? { faceFix: face } : undefined,
+        seed: Math.floor(Math.random() * 2 ** 31),
+      },
+    });
+  }
+  const ref = await refPhoto(scene, project);
   return db.aiJob.create({
     data: {
       projectId: project.id,
@@ -143,6 +168,43 @@ async function writeRef(job: { id: string; kind: string; refShowingId: string | 
   return rel;
 }
 
+/**
+ * T18: how much the face fix changed the colors of the whole picture. Saturation = mean (max−min)/max,
+ * clip = % of pixels at 250+. First site run: 0.39 → 0.70 (bad); fixes that looked fine: T17c 0.34 → 0.36,
+ * T17d 0.17 → 0.20, 0.19 → 0.21, 0.19 → 0.25. Bad when saturation grows past ×1.4 (+0.02).
+ */
+export async function colorDrift(before: Buffer, after: Buffer) {
+  const stats = async (b: Buffer) => {
+    const { data } = await sharp(b).removeAlpha().resize(480).raw().toBuffer({ resolveWithObject: true });
+    let s = 0;
+    let clip = 0;
+    const n = data.length / 3;
+    for (let i = 0; i < data.length; i += 3) {
+      const mx = Math.max(data[i], data[i + 1], data[i + 2]);
+      const mn = Math.min(data[i], data[i + 1], data[i + 2]);
+      s += mx ? (mx - mn) / mx : 0;
+      if (mx >= 250) clip++;
+    }
+    return { sat: s / n, clip: (100 * clip) / n };
+  };
+  const [a, b] = await Promise.all([stats(before), stats(after)]);
+  const r2 = (x: number) => Math.round(x * 100) / 100;
+  // Clip is reported only: watercolor paper turns pure white in fixes that looked fine (T17d 4 → 32%).
+  return { sat: [r2(a.sat), r2(b.sat)], clip: [r2(a.clip), r2(b.clip)], bad: b.sat > a.sat * 1.4 + 0.02 };
+}
+
+/** v4: on the Mac (worker), put the customer's photo on the Work drive for the face fix (upright, at most 1600 px). */
+async function writeFacePhoto(job: { id: string; edit: unknown }, code: string, tag: string) {
+  const photo = await db.showing.findUniqueOrThrow({ where: { id: faceFixOf({ kind: "image", edit: job.edit })! } });
+  const rel = path.join("10_Projects", "5_SayAndKeep", "_ai_runs", code, "ref_inputs", `${tag}-face-${Date.now()}.png`);
+  const abs = path.join(WORK(), rel);
+  await mkdir(path.dirname(abs), { recursive: true });
+  const png = await sharp(await loadFile(photo.filePath)).rotate().resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).png().toBuffer();
+  await writeFile(abs, png, { flag: "wx" });
+  await mark(job.id, { refPath: rel });
+  return rel;
+}
+
 /** Every AI scene that has nothing yet (used when stage 8 opens). */
 export async function queueAllAiScenes(projectId: string) {
   const sc = await db.scenario.findFirst({
@@ -177,12 +239,13 @@ async function advance(jobId: string): Promise<boolean> {
 
   // Waiting on a request: read its result.
   if (job.request) {
-    const isJob = job.step === "copy" || job.step === "copy_up";
+    const isJob = job.step === "copy" || job.step === "copy_up" || job.step === "copy_face";
     if (isJob) {
       const r = await readJob(job.request);
       if (r === null) return checkTimeout(job);
       if (r === "failed") return fail(job.id, "입력 파일 복사 실패 (Jobs 로그 확인)");
       if (job.step === "copy_up") return next(job.id, "upscale");
+      if (job.step === "copy_face") return next(job.id, "face");
       return next(job.id, job.kind === "edit" || (job.kind === "image" && job.refShowingId) ? "edit" : "i2v");
     }
     const res = await readResult(job.request);
@@ -230,6 +293,35 @@ async function advance(jobId: string): Promise<boolean> {
       const img = pickFile(files, /\.(png|jpe?g|webp)$/i);
       if (!img) return fail(job.id, "그림 파일이 없음");
       await mark(job.id, { imagePath: img });
+      if (faceFixOf(job)) {
+        await db.aiJob.update({ where: { id: job.id }, data: { edit: { ...(job.edit as object), drawn: img } } });
+        return next(job.id, "copy_face");
+      }
+      return next(job.id, job.kind === "video" ? "copy" : "import");
+    }
+    if (job.step === "face") {
+      const img = pickFile(files, /\.(png|jpe?g|webp)$/i, `${tag}_face`);
+      if (!img) return fail(job.id, "얼굴 고친 그림 파일이 없음");
+      // T18: the fast edit sometimes makes the whole picture much brighter and more colorful.
+      // Then the drawn picture (right style, card face) is used and Tim is told.
+      const info = (job.edit as { drawn?: string; faceTries?: number } | null) ?? {};
+      const drawn = info.drawn;
+      const drift = drawn ? await colorDrift(await readWorkFile(drawn), await readWorkFile(img)).catch(() => null) : null;
+      if (drawn && drift?.bad && (info.faceTries ?? 0) < 1) {
+        // T18: it was the seed (7 more runs of the same scene were all fine) → once more with another seed.
+        await db.event.create({ data: { projectId: job.projectId, type: "face_fix_color_drift", detail: { sceneId: job.sceneId, ...drift, retry: true } } });
+        await db.aiJob.update({
+          where: { id: job.id },
+          data: { edit: { ...info, faceTries: (info.faceTries ?? 0) + 1 }, seed: (job.seed + 7919) % 2 ** 31, request: null, error: `얼굴 고친 그림 색이 크게 바뀜 (채도 ${drift.sat[0]}→${drift.sat[1]}) → 다른 시드로 한 번 더` },
+        });
+        return true; // still "face": sent again on the next move (the pictures are still in ComfyUI's input)
+      }
+      if (drawn && drift?.bad) {
+        await db.event.create({ data: { projectId: job.projectId, type: "face_fix_color_drift", detail: { sceneId: job.sceneId, ...drift, kept: drawn, fixed: img } } });
+        await mark(job.id, { imagePath: drawn, error: `얼굴 고친 그림 색이 크게 바뀜 → 그린 그림을 씀 (채도 ${drift.sat[0]}→${drift.sat[1]}, 하얗게 날아감 ${drift.clip[0]}→${drift.clip[1]}%)` });
+      } else {
+        await mark(job.id, { imagePath: img });
+      }
       return next(job.id, job.kind === "video" ? "copy" : "import");
     }
     if (job.step === "edit") {
@@ -268,6 +360,43 @@ async function advance(jobId: string): Promise<boolean> {
     await sendRequest(name, { action: "wake", wait: true, timeout: 300 });
   } else if (job.step === "ready") {
     await sendRequest(name, { action: "status" });
+  } else if (job.step === "t2i" && project.making === "v4") {
+    await sendRequest(name, {
+      action: "comfy",
+      workflow: WF.t2i,
+      set: {
+        "30:19.inputs.value": job.prompt,
+        "30:3.inputs.seed": job.seed,
+        "49.inputs.aspect_ratio": "16:9 (Widescreen)",
+        "49.inputs.megapixels": 2, // 1928×1088 (HS1, T17)
+        "30:24.inputs.value": false, // keep our wording exactly
+        "30:23.inputs.value": false, // no LoRA: the style comes from the words (HS1)
+        "29.inputs.filename_prefix": `${prefix}_img`,
+      },
+      wait: true,
+      timeout: 900,
+    });
+  } else if (job.step === "copy_face") {
+    const photo = job.refPath ?? (await writeFacePhoto(job, project.code, tag));
+    const inp = faceInputs(job, tag);
+    await sendJob(name, [copyToComfyInputScript(job.imagePath!, inp.scene), copyToComfyInputScript(photo, inp.photo)].join("\r\n"));
+  } else if (job.step === "face") {
+    const inp = faceInputs(job, tag);
+    await sendRequest(name, {
+      action: "comfy",
+      workflow: WF.edit2,
+      set: {
+        "41.inputs.image": inp.scene,
+        "42.inputs.image": inp.photo,
+        "170:151.inputs.prompt": faceFixPrompt(project),
+        "170:149.inputs.prompt": EDIT_NEG,
+        "170:169.inputs.seed": job.seed,
+        "170:168.inputs.value": true, // fast mode only: full mode turned the hair gray (T17c)
+        "195.inputs.filename_prefix": `${prefix}_face`,
+      },
+      wait: true,
+      timeout: 540,
+    });
   } else if (job.step === "t2i") {
     await sendRequest(name, {
       action: "comfy",
@@ -315,7 +444,10 @@ async function advance(jobId: string): Promise<boolean> {
       workflow: WF.i2v,
       set: {
         "395.inputs.image": `sayandkeep_${tag}${path.extname(job.imagePath ?? ".png")}`,
-        "398:376.inputs.value": `Use the provided start image as the first frame. Gentle, slow camera movement, calm and natural motion.${job.refShowingId ? " This is the customer's own photo: keep the people, faces and place exactly as they are." : ""} ${job.prompt}`,
+        "398:376.inputs.value":
+          project.making === "v4"
+            ? `${lookOf(project).motion} ${scene.motion ?? "Very light wind and soft moving light; the person keeps the same pose."}`
+            : `Use the provided start image as the first frame. Gentle, slow camera movement, calm and natural motion.${job.refShowingId ? " This is the customer's own photo: keep the people, faces and place exactly as they are." : ""} ${job.prompt}`,
         "398:362.inputs.value": Math.min(8, Math.max(3, scene.durationSec)),
         "398:339.inputs.noise_seed": job.seed,
         "398:338.inputs.noise_seed": job.seed + 1,

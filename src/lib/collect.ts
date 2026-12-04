@@ -127,7 +127,7 @@ export async function addAsset(input: {
   tool?: string | null;
   audio?: Buffer;
 }) {
-  const scene = await db.scene.findUniqueOrThrow({ where: { id: input.sceneId } });
+  const scene = await db.scene.findUniqueOrThrow({ where: { id: input.sceneId }, include: { scenario: { select: { project: { select: { making: true } } } } } });
   let transcript: string | null = null;
   let match: number | null = null;
   if (input.kind === "narration" && input.audio) {
@@ -147,7 +147,8 @@ export async function addAsset(input: {
     data: { status: "replaced" },
   });
   // AI pictures are shown to the customer first (DEC-007 4). The customer's own files are theirs.
-  const status = input.source === "ai" ? "review" : "ok";
+  // Design v4: the customer is not asked about single pictures — Tim checks the whole video (T2).
+  const status = input.source === "ai" && scene.scenario.project.making !== "v4" ? "review" : "ok";
   const asset = await db.sceneAsset.create({
     data: {
       sceneId: scene.id,

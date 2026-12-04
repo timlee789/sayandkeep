@@ -1,4 +1,6 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { Prisma } from "@/generated/prisma/client";
+import { writeCharacter } from "@/lib/look";
 import { db } from "@/lib/db";
 import { logEvent } from "@/lib/flow";
 import { receiveUpload } from "@/lib/upload";
@@ -22,6 +24,17 @@ export async function POST(request: Request, ctx: RouteContext<"/api/p/[token]/s
     },
   });
   await logEvent(up.project.id, "showing", { showingId: showing.id });
+  // Design v4 A5: the one photo of the main character (DEC-035·036) → the AI writes the character card.
+  if (up.form.get("look") === "1" && ["look_photo", "look_confirm"].includes(up.project.status) && up.project.making === "v4") {
+    if (!up.file.type.startsWith("image/")) return NextResponse.json({ error: "사진(그림 파일)을 골라 주세요." }, { status: 400 });
+    await db.project.update({
+      where: { id: up.project.id },
+      data: { lookPhotoId: showing.id, lookWords: null, character: null, characterMeta: Prisma.DbNull, status: "look_confirm" },
+    });
+    await logEvent(up.project.id, "look_photo", { showingId: showing.id });
+    after(() => writeCharacter(up.project.id));
+    return NextResponse.json({ ok: true });
+  }
   // Stage 7: "맞는 사진이 있어요" — sent for one scene, so it is meant to be used there.
   const sceneId = String(up.form.get("sceneId") ?? "");
   if (sceneId && up.project.status === "scene_planning") {

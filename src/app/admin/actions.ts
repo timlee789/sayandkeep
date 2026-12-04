@@ -461,6 +461,7 @@ export async function saveScene(projectId: string, sceneId: string, formData: Fo
   if (!scene) return;
   const method = String(formData.get("method") ?? scene.method);
   const dur = Number(formData.get("durationSec"));
+  const face = String(formData.get("face") ?? scene.face ?? "");
   await db.scene.update({
     where: { id: scene.id },
     data: {
@@ -468,6 +469,7 @@ export async function saveScene(projectId: string, sceneId: string, formData: Fo
       visual: String(formData.get("visual") ?? scene.visual).trim() || scene.visual,
       method: (METHODS as readonly string[]).includes(method) ? method : scene.method,
       durationSec: Number.isFinite(dur) && dur > 0 ? Math.round(dur) : scene.durationSec,
+      face: ["close", "far", "none"].includes(face) ? face : scene.face,
       editedByTim: true,
       changed: true,
     },
@@ -490,6 +492,47 @@ export async function sendScenarioToCustomer(projectId: string) {
   refresh();
 }
 
+// --- Design v4: T1 (Tim's internal check), the character card -------------------------
+
+/** T1 passed: the scenario is approved without showing it to the customer, and the pictures start (DEC-035). */
+export async function approveScenarioV4(projectId: string) {
+  await requireAdmin();
+  const p = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  const sc = await currentScenario(projectId);
+  if (p.making !== "v4" || !sc || sc.status !== "tim_review") return;
+  await db.$transaction([
+    db.scenario.update({ where: { id: sc.id }, data: { status: "approved", approvedAt: new Date() } }),
+    db.project.update({ where: { id: projectId }, data: { stage: 7, status: "scene_preparing" } }),
+    db.event.create({ data: { projectId, type: "scenario_approved_by_tim_v4", detail: { version: sc.version } } }),
+  ]);
+  const { prepareV4 } = await import("@/lib/makeV4");
+  after(() => prepareV4(projectId));
+  refresh();
+}
+
+/** Tim fixes the character card by hand (T1: "고치는 것은 우리가 하고, 고객에게 묻지 않는다"). */
+export async function saveCharacter(projectId: string, formData: FormData) {
+  await requireAdmin();
+  const card = String(formData.get("character") ?? "").trim().replace(/\s+/g, " ").slice(0, 1200);
+  const age = Number(formData.get("age"));
+  const hair = String(formData.get("hair") ?? "").trim().slice(0, 200);
+  const gender = formData.get("gender") === "woman" ? "woman" : "man";
+  await db.project.update({
+    where: { id: projectId },
+    data: { character: card || null, characterMeta: { age: Number.isFinite(age) && age > 0 ? Math.round(age) : null, gender, hair } },
+  });
+  await db.event.create({ data: { projectId, type: "character_edited_by_tim" } });
+  refresh();
+}
+
+/** Ask the AI to write the card again (from the photo or the words). */
+export async function rewriteCharacter(projectId: string) {
+  await requireAdmin();
+  const { writeCharacter } = await import("@/lib/look");
+  await writeCharacter(projectId);
+  refresh();
+}
+
 // --- Stage 7: scene plan, payment ---------------------------------------------------
 
 export async function saveScenePlan(projectId: string, sceneId: string, formData: FormData) {
@@ -498,12 +541,13 @@ export async function saveScenePlan(projectId: string, sceneId: string, formData
   if (!scene) return;
   const choice = String(formData.get("choice") ?? "");
   const prompt = String(formData.get("aiPrompt") ?? "").trim();
+  const v4 = (await db.project.findUniqueOrThrow({ where: { id: projectId } })).making === "v4";
   await db.scene.update({
     where: { id: scene.id },
     data: {
       choice: (CHOICES as readonly string[]).includes(choice) ? choice : scene.choice,
       shotGuide: String(formData.get("shotGuide") ?? "").trim() || null,
-      aiPrompt: prompt ? withGuard(prompt) : null,
+      aiPrompt: prompt ? (v4 ? prompt : withGuard(prompt)) : null,
     },
   });
   await db.event.create({ data: { projectId, type: "scene_plan_edited_by_tim" } });

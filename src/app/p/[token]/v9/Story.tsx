@@ -9,6 +9,8 @@ import { backFixes, backOwn, backTelling, backTopic, backUnclear, doneTelling, s
 import { KeepText } from "@/components/v9/Keep";
 import { FixCard, OpinionArea, PhotoUpload, UnclearCard } from "./Parts";
 import { ScenesStage, VideoStage } from "./Later";
+import { LookStage, MakingWait } from "./Look";
+import { LOOK_STATUSES, MAKING_STATUSES } from "@/lib/look";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 
@@ -39,7 +41,7 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
   const { project, participant } = found;
   const who = `${participant.name && participant.name !== "고객" ? `${participant.name}님의` : "나의"} 이야기`;
   const status = project.status;
-  const step = stepOf(status, Boolean(project.topic));
+  const step = stepOf(status, Boolean(project.topic), project.making);
   // "‹ 이전": one step back where that makes sense, otherwise out to 내 이야기 (or the first page)
   const exit = project.accountId ? "/my" : "/";
   const BACK: Record<string, Back> = {
@@ -50,7 +52,7 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
   };
   const back: Back = status === "telling" ? (project.topic ? backTopic.bind(null, token) : exit) : (BACK[status] ?? exit);
   const frame = (children: React.ReactNode, foot?: React.ReactNode) => (
-    <Shell who={who} step={step} foot={foot} back={back} map={{ token, status, hasTopic: Boolean(project.topic), account: Boolean(project.accountId) }}>
+    <Shell who={who} step={step} foot={foot} back={back} map={{ token, status, hasTopic: Boolean(project.topic), account: Boolean(project.accountId), making: project.making }}>
       {children}
     </Shell>
   );
@@ -141,6 +143,10 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
       ) : undefined,
     );
   }
+
+  // ③ 그림 (design v4): 그림체 · 사진 한 장 · 마지막 확인 → then one waiting screen until the video
+  if (project.making === "v4" && LOOK_STATUSES.includes(status)) return <LookStage token={token} found={found} who={who} exit={exit} />;
+  if (project.making === "v4" && MAKING_STATUSES.includes(status)) return <MakingWait token={token} found={found} who={who} exit={exit} />;
 
   // waiting screens
   if (WAIT[status]) {

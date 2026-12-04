@@ -13,7 +13,7 @@ import { STEPS } from "./steps";
 export type Back = string | (() => Promise<void>) | "history";
 
 /** A story screen: where the story is, for the map at the top. */
-export type MapInfo = { token: string; status: string; hasTopic: boolean; account: boolean };
+export type MapInfo = { token: string; status: string; hasTopic: boolean; account: boolean; making?: string };
 
 export function Shell({
   who,
@@ -51,7 +51,7 @@ export function Shell({
           <HelpButton phone={helpPhone()} later={step >= 0} />
         </div>
         {map ? (
-          <StepMap token={map.token} at={partOf(map.status, map.hasTopic)} waiting={isWaiting(map.status)} account={map.account} />
+          <StepMap token={map.token} at={partOf(map.status, map.hasTopic, map.making)} waiting={isWaiting(map.status)} account={map.account} making={map.making} />
         ) : step >= 0 && (
           <div className="k-steps" aria-label={`지금 ${STEPS[step]}`}>
             {STEPS.map((t, i) => (

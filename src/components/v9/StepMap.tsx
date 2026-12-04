@@ -3,15 +3,16 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Sheet } from "./Client";
-import { PARTS, STEPS } from "./steps";
+import { partsFor, STEPS } from "./steps";
 
 /**
  * The map at the top of every story screen (Tim 2026-12-01): the 4 steps, where you are now,
  * how much is left — and, when tapped, the whole way with links to 처음 화면, 내 이야기,
  * done parts (to look at again) and the 견본 for the parts still to come.
  */
-export function StepMap({ token, at, waiting, account }: { token: string; at: number; waiting: boolean; account: boolean }) {
+export function StepMap({ token, at, waiting, account, making }: { token: string; at: number; waiting: boolean; account: boolean; making?: string }) {
   const [open, setOpen] = useState(false);
+  const PARTS = partsFor(making);
   const now = PARTS[at];
   const leftForYou = PARTS.slice(at + 1).filter((p) => p.you && !p.maybe).length;
   const done = at >= PARTS.length - 1;

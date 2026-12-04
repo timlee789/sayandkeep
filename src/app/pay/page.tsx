@@ -27,11 +27,20 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
           </span>
         </div>
         {price.launch && !pay.couponCode && <p className="k-note" style={{ marginBottom: 0 }}>시작 기념가예요. 처음 {price.left}분 남았어요.</p>}
-        <p className="k-mute" style={{ margin: "6px 0 0" }}>영상 3분까지 · 글 다듬기 · 장면 그림 · 성우 목소리</p>
+        <p className="k-mute" style={{ margin: "6px 0 0" }}>영상 3분까지 · 글 다듬기 · 고르신 그림체로 장면 그림 · 성우 목소리</p>
         <p className="k-mute k-small" style={{ margin: "4px 0 0" }}>이야기가 3분보다 길어지면 그때 여쭤 볼게요.</p>
         {pay.couponCode && typeof sp.coupon === "string" && (
           <p className="k-note" style={{ marginBottom: 0 }}>‘{sp.coupon}’ 번호를 넣었어요.</p>
         )}
+      </div>
+      {/* Design v4 A1 (COPY-주인공닮음 v2): there is no separate consent screen yet — these lines sit above the pay button. */}
+      <div className="k-note">
+        <b>시작하시면 이렇게 해요</b>
+        말씀은 녹음해서 AI가 글로 옮겨요. 말씀에 없는 내용은 지어내지 않아요.
+        <br />
+        영상은 사진이 아니라 그림으로 만들어요. 영상 속 인물은 그림이며, 실제 얼굴과 다를 수 있어요.
+        <br />
+        사진 한 장은 그림 속 주인공 모습을 정하는 데만 쓰고, 영상을 받으신 뒤 지워요.
       </div>
       {/* Tim 2026-12-03: card only. Apple/Google Pay, church coupon, child pays and the 3-story bundle are hidden
           (the code behind them stays; put the buttons back here to bring them back). */}

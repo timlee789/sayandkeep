@@ -23,7 +23,7 @@ async function WithResume() {
   if (!a) return <Plain />;
   const p = await db.project.findFirst({ where: { accountId: a.id, status: { not: "done" } }, orderBy: { updatedAt: "desc" } });
   if (!p) return <Plain />;
-  const step = stepOf(p.status, Boolean(p.topic));
+  const step = stepOf(p.status, Boolean(p.topic), p.making);
   return (
     <Shell
       who="SayAndKeep"

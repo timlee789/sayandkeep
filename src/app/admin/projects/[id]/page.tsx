@@ -7,6 +7,7 @@ import PlanEditor from "@/components/PlanEditor";
 import FollowUpPanel from "@/components/FollowUpPanel";
 import DraftEditor from "@/components/DraftEditor";
 import ScenarioEditor from "@/components/ScenarioEditor";
+import LookPanel from "@/components/LookPanel";
 import ScenePlanEditor from "@/components/ScenePlanEditor";
 import AssetBoard from "@/components/AssetBoard";
 import { statusLabel } from "@/lib/status";
@@ -80,7 +81,9 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
 
       <ScenePlanEditor projectId={project.id} />
 
-      <ScenarioEditor projectId={project.id} status={project.status} />
+      {project.making === "v4" && <LookPanel projectId={project.id} />}
+
+      <ScenarioEditor projectId={project.id} status={project.status} making={project.making} />
 
       <DraftEditor projectId={project.id} stage={project.stage} status={project.status} />
 

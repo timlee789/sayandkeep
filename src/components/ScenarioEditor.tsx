@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { saveScene, sendScenarioToCustomer, writeScenario } from "@/app/admin/actions";
+import { approveScenarioV4, saveScene, sendScenarioToCustomer, writeScenario } from "@/app/admin/actions";
 import type { CheckResult } from "@/lib/draft";
 import { METHOD_LABEL, METHODS, SOUND_LABEL, type Method } from "@/lib/scenario";
 
@@ -16,7 +16,9 @@ const CSTATUS: Record<string, string> = { new: "아직 안 보냄", applied: "AI
 const arr = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
 
 /** Admin: stage 6 video scenario (scenes, checks, sources). */
-export default async function ScenarioEditor({ projectId, status }: { projectId: string; status: string }) {
+const FACE: Record<string, string> = { close: "얼굴 크게", far: "멀리·뒷모습", none: "주인공 없음" };
+
+export default async function ScenarioEditor({ projectId, status, making }: { projectId: string; status: string; making?: string }) {
   const [sc, approvedDraft] = await Promise.all([
     db.scenario.findFirst({
       where: { projectId },
@@ -83,6 +85,7 @@ export default async function ScenarioEditor({ projectId, status }: { projectId:
               <li key={s.id} className={`rounded-xl p-3 ring-1 ring-stone-200 ${s.changed ? "bg-yellow-50" : ""}`}>
                 <p className="mb-1 text-sm font-bold">
                   장면 {i + 1} · {s.durationSec}초 · {SOUND_LABEL[s.sound] ?? s.sound} · {METHOD_LABEL[s.method as Method] ?? s.method}
+                  {making === "v4" && s.face && <span className={s.face === "close" ? " text-teal-800" : " text-stone-500"}> · {FACE[s.face] ?? s.face}</span>}
                 </p>
                 {editable ? (
                   <form action={saveScene.bind(null, projectId, s.id)} className="grid gap-2 sm:grid-cols-2">
@@ -104,6 +107,18 @@ export default async function ScenarioEditor({ projectId, status }: { projectId:
                         ))}
                       </select>
                     </label>
+                    {making === "v4" && (
+                      <label>
+                        <span className="text-xs text-stone-500">주인공 얼굴 (사진으로 얼굴 고치기는 “크게”만)</span>
+                        <select name="face" defaultValue={s.face ?? "none"} className="field">
+                          {Object.entries(FACE).map(([k, v]) => (
+                            <option key={k} value={k}>
+                              {v}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     <label>
                       <span className="text-xs text-stone-500">길이(초)</span>
                       <input name="durationSec" type="number" min={1} defaultValue={s.durationSec} className="field" />
@@ -147,7 +162,13 @@ export default async function ScenarioEditor({ projectId, status }: { projectId:
         ))}
 
       <div className="flex flex-wrap items-start gap-4">
-        {editable && (
+        {editable && making === "v4" && (
+          <form action={approveScenarioV4.bind(null, projectId)} className="space-y-1">
+            <button className="rounded-xl bg-teal-700 px-4 py-2 font-bold text-white">확인했어요 — 그림 만들기 시작</button>
+            <p className="max-w-80 text-xs text-stone-500">v4: 고객에게 보여 주지 않아요(DEC-035). 위의 주인공 카드도 함께 확인하세요.</p>
+          </form>
+        )}
+        {editable && making !== "v4" && (
           <form action={sendScenarioToCustomer.bind(null, projectId)}>
             <button className="rounded-xl bg-teal-700 px-4 py-2 font-bold text-white">고객에게 보내기</button>
           </form>

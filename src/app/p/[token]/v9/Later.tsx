@@ -64,7 +64,7 @@ const VOICES: [string, string, string][] = [
 export async function ScenesStage({ token, found, who, sp, exit }: { token: string; found: Found; who: string; sp: SP; exit: string }) {
   const { project } = found;
   const frame = (children: React.ReactNode, foot?: React.ReactNode, back: Back = exit) => (
-    <Shell who={who} step={2} foot={foot} back={back} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId) }}>
+    <Shell who={who} step={2} foot={foot} back={back} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
       {children}
     </Shell>
   );
@@ -336,7 +336,7 @@ export async function ScenesStage({ token, found, who, sp, exit }: { token: stri
 export async function VideoStage({ token, found, who, exit }: { token: string; found: Found; who: string; exit: string }) {
   const { project } = found;
   const frame = (children: React.ReactNode, foot?: React.ReactNode) => (
-    <Shell who={who} step={3} foot={foot} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId) }}>
+    <Shell who={who} step={3} foot={foot} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
       {children}
     </Shell>
   );
@@ -347,6 +347,9 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
       <>
         <h1>영상이 나왔어요</h1>
         <p className="k-mute" style={{ margin: 0 }}>끝까지 보시고 괜찮으시면 [좋아요]를 눌러 주세요.</p>
+        {project.making === "v4" && (
+          <p className="k-note">그림 속 주인공은 고객님을 참고해 그린 인물이에요. 마음에 걸리는 장면이 있으면 [고칠 곳 말하기]를 누르고 말씀해 주세요.</p>
+        )}
         {video}
       </>,
       <>

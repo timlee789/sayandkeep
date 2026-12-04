@@ -52,6 +52,7 @@ const ScenarioSchema = z.object({
       method: z.enum(METHODS),
       showingRefs: z.array(z.string()),
       durationSec: z.number(),
+      face: z.enum(["close", "far", "none"]),
     }),
   ),
 });
@@ -71,7 +72,25 @@ const SYSTEM = `당신은 SayAndKeep의 영상 구성 작가입니다. 고객(�
 - durationSec은 그 장면의 길이(초). 내레이션은 1초에 4글자쯤으로 잡고 앞뒤로 1~2초 여유. 글자 화면·음악 장면은 3~5초.
 - 전체 길이는 target_seconds를 넘지 않게. 이야기가 짧으면 영상도 짧게 둡니다 (억지로 늘리지 않음).
 - paragraphRefs에는 그 장면의 근거 문단(P1 …)을 적습니다. 글자 화면도 근거 문단을 적습니다.
-- 외래어와 이모지를 쓰지 않습니다.`;
+- 외래어와 이모지를 쓰지 않습니다.
+- face는 그림에서 주인공(고객 본인) 얼굴이 얼마나 크게 보이는지: 가슴 위나 가까운 옆얼굴이면 "close", 뒷모습·멀리·작게면 "far", 주인공이 없거나 손만 보이면 "none". 글자 화면은 "none".`;
+
+/**
+ * Design v4 (DEC-033~037): every scene is a picture in the customer's chosen style, the main
+ * character is drawn from a character card (the customer agreed in A7), no customer photos or clips.
+ */
+const SYSTEM_V4 = SYSTEM.replace(
+  "영상은 고객 본인이 대본을 읽어 녹음한 내레이션과 사진·영상 장면으로 만들어집니다.",
+  "영상은 성우가 읽는 내레이션과, 모든 장면을 같은 그림체로 그린 그림으로 만들어집니다. 고객의 사진이나 영상은 장면에 쓰지 않습니다.",
+)
+  .replace(
+    /- method\(보여 줄 방법 제안\)[^\n]*/,
+    "- method는 ai_image(그림)가 기본입니다. 바람·빛·물결처럼 조용한 움직임이 어울리는 장면 3개까지 ai_video로 합니다. ai_video는 고개를 든 인물이 아닌 장면(앉아 있는 뒷모습, 걷는 뒷모습, 풍경)에서만 고릅니다. 여는 장면과 맺는 장면은 title_card를 쓸 수 있습니다. customer_media와 shoot는 쓰지 않고, showingRefs는 비웁니다.",
+  )
+  .replace(
+    /- AI 장면\(ai_image, ai_video\)의 visual에는[^\n]*/,
+    "- 주인공(고객 본인)은 그림에 나와도 됩니다. 얼굴이 크게 보이는 장면(face \"close\")은 영상 전체에서 2~4개면 충분합니다. 다른 사람(가족 등)은 얼굴을 작게, 뒷모습이나 멀리 그립니다. 돌아가신 분은 그리지 않습니다. 한 장면에 물건은 3개 이하로 단순하게.",
+  );
 
 type SceneRow = {
   paragraphIds: string[];
@@ -83,6 +102,7 @@ type SceneRow = {
   method: Method;
   showingIds: string[];
   durationSec: number;
+  face: string;
 };
 
 async function material(projectId: string) {
@@ -164,7 +184,7 @@ async function callWriter(projectId: string, sm: ScenarioMaterial, key: string, 
         fallbacks: "default",
         thinking: { type: "adaptive" },
         output_config: { effort: "high", format: betaZodOutputFormat(ScenarioSchema) },
-        system: SYSTEM,
+        system: project.making === "v4" ? SYSTEM_V4 : SYSTEM,
         messages: [{ role: "user", content }],
       })
       .finalMessage();
@@ -192,6 +212,7 @@ async function callWriter(projectId: string, sm: ScenarioMaterial, key: string, 
 }
 
 function toScenes(out: ScenarioOut, sm: ScenarioMaterial): SceneRow[] {
+  const v4 = sm.project.making === "v4";
   const para = new Map(sm.p.map((x) => [x.ref, x.id]));
   const voice = new Map(sm.v.map((x) => [x.ref, x.id]));
   const pic = new Map(sm.m.s.map((x) => [x.ref, x.id]));
@@ -207,8 +228,10 @@ function toScenes(out: ScenarioOut, sm: ScenarioMaterial): SceneRow[] {
       originalTellingId: original,
       originalQuote: original ? (s.originalQuote?.trim() ?? null) : null,
       visual: s.visual.trim(),
-      method: s.method === "customer_media" && !showingIds.length ? "shoot" : s.method,
-      showingIds,
+      // v4: no customer media or shooting — everything is a picture
+      method: v4 && (s.method === "customer_media" || s.method === "shoot") ? "ai_image" : s.method === "customer_media" && !showingIds.length ? "shoot" : s.method,
+      showingIds: v4 ? [] : showingIds,
+      face: s.method === "title_card" ? "none" : s.face,
       // Never shorter than the words need.
       durationSec: Math.max(Math.round(s.durationSec) || 0, estimateSec(narration), quoteSec, 3),
     };
@@ -217,7 +240,8 @@ function toScenes(out: ScenarioOut, sm: ScenarioMaterial): SceneRow[] {
 
 async function routeScenario(projectId: string, scenarioId: string, checksOk: boolean) {
   const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
-  const toTim = project.gateScenario || !checksOk;
+  // v4: Tim always checks first (T1) — the customer does not see the scenes (DEC-035)
+  const toTim = project.gateScenario || !checksOk || project.making === "v4";
   await db.$transaction([
     db.scenario.updateMany({
       where: { projectId, id: { not: scenarioId }, status: { in: ["tim_review", "customer_review"] } },
@@ -243,6 +267,7 @@ const sceneData = (s: SceneRow, order: number, changed = false) => ({
   method: s.method,
   showingIds: s.showingIds,
   paragraphIds: s.paragraphIds,
+  face: s.face,
   changed,
 });
 
@@ -317,6 +342,7 @@ const rowOf = (s: {
   method: string;
   showingIds: unknown;
   durationSec: number;
+  face?: string | null;
 }): SceneRow => ({
   paragraphIds: (s.paragraphIds as string[]) ?? [],
   narration: s.narration,
@@ -327,6 +353,7 @@ const rowOf = (s: {
   method: s.method as Method,
   showingIds: (s.showingIds as string[]) ?? [],
   durationSec: s.durationSec,
+  face: s.face ?? "none",
 });
 
 /** Run the checks again (after Tim edits a scene). */

@@ -254,7 +254,7 @@ export function FixCard({
 
 // --- 📷 사진 ------------------------------------------------------------------
 
-export function PhotoUpload({ token }: { token: string }) {
+export function PhotoUpload({ token, look }: { token: string; look?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -262,7 +262,7 @@ export function PhotoUpload({ token }: { token: string }) {
     if (!file) return;
     setBusy(true);
     setMsg(null);
-    const res = await postWithFile(token, "show", "file", file, { note: "" }).catch(() => null);
+    const res = await postWithFile(token, "show", "file", file, look ? { note: "그림 속 주인공 사진", look: "1" } : { note: "" }).catch(() => null);
     setBusy(false);
     if (!res?.ok) {
       const b = res ? await res.json().catch(() => null) : null;
@@ -276,11 +276,11 @@ export function PhotoUpload({ token }: { token: string }) {
     <div className="k-stack">
       <label className="k-btn k-primary">
         {busy ? "보내는 중…" : "📷 지금 찍기"}
-        <input type="file" accept="image/*,video/*" capture="environment" hidden onChange={(e) => send(e.target.files?.[0])} />
+        <input type="file" accept={look ? "image/*" : "image/*,video/*"} capture={look ? "user" : "environment"} hidden onChange={(e) => send(e.target.files?.[0])} />
       </label>
       <label className="k-btn k-white">
         🖼 휴대폰에 있는 사진 고르기
-        <input type="file" accept="image/*,video/*" hidden onChange={(e) => send(e.target.files?.[0])} />
+        <input type="file" accept={look ? "image/*" : "image/*,video/*"} hidden onChange={(e) => send(e.target.files?.[0])} />
       </label>
       {msg && <p className="k-note">{msg}</p>}
     </div>
@@ -318,5 +318,36 @@ export function WordsSheet({
         <button type="button" className="k-btn k-white" onClick={() => setOpen(false)}>닫기</button>
       </Sheet>
     </>
+  );
+}
+
+/** A7: the button works only after the box is checked (the server checks it again). */
+export function CheckThenGo({ action, box, label }: { action: (f: FormData) => Promise<void>; box: string; label: string }) {
+  const [on, setOn] = useState(false);
+  const [pending, start] = useTransition();
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <form
+      className="k-stack"
+      action={(f) =>
+        start(async () => {
+          setErr(null);
+          try {
+            await action(f);
+          } catch (e) {
+            setErr(e instanceof Error ? e.message : "다시 한 번 눌러 주세요.");
+          }
+        })
+      }
+    >
+      <label className="k-checkrow">
+        <input type="checkbox" name="likeness" checked={on} onChange={(e) => setOn(e.target.checked)} />
+        <span>{box}</span>
+      </label>
+      {err && <p className="k-warn">{err}</p>}
+      <button className="k-btn k-primary" disabled={!on || pending}>
+        {pending ? "잠시만요…" : label}
+      </button>
+    </form>
   );
 }

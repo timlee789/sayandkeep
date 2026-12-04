@@ -30,7 +30,7 @@ async function MyInner() {
       <h1>{projects.length ? "다시 오셨네요" : "아직 시작한 이야기가 없어요"}</h1>
       {waiting && <p className="k-note">자녀분께 결제를 부탁하셨어요. 자녀분이 내시면 여기에 이야기가 생겨요.</p>}
       {projects.map((p) => {
-        const step = stepOf(p.status, Boolean(p.topic));
+        const step = stepOf(p.status, Boolean(p.topic), p.making);
         const where = p.status === "done" ? "완성됐어요" : `${["①", "②", "③", "④"][step]} ${STEPS[step]} 중이에요`;
         return (
           <div key={p.id} className="k-card">
