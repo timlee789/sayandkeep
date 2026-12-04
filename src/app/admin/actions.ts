@@ -533,6 +533,16 @@ export async function rewriteCharacter(projectId: string) {
   refresh();
 }
 
+/** Tim: delete the A5 photo now (it is also deleted on its own when the customer approves the video). */
+export async function deleteLookPhotoNow(projectId: string, formData: FormData) {
+  await requireAdmin();
+  if (formData.get("sure") !== "on") return;
+  const { deleteLookPhoto } = await import("@/lib/photoGone");
+  const r = await deleteLookPhoto(projectId, "tim");
+  if (!r.ok) await db.event.create({ data: { projectId, type: "look_photo_delete_refused", detail: { reason: r.reason } } });
+  refresh();
+}
+
 // --- Stage 7: scene plan, payment ---------------------------------------------------
 
 export async function saveScenePlan(projectId: string, sceneId: string, formData: FormData) {

@@ -1,8 +1,8 @@
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import { get, head, issueSignedToken, presignUrl, put } from "@vercel/blob";
+import { del, get, head, issueSignedToken, presignUrl, put } from "@vercel/blob";
 
 /**
  * Private file storage. Files are never public: they are served only through
@@ -82,6 +82,14 @@ export async function fileInfo(key: string): Promise<{ size: number; contentType
   } catch {
     return null;
   }
+}
+
+/** Delete a stored file for good (Blob or disk), and this machine's cached copy if there is one. */
+export async function removeFile(key: string): Promise<void> {
+  checkKey(key);
+  if (usesBlob()) await del(key);
+  else await rm(path.join(root(), key), { force: true });
+  await rm(path.join(process.env.FILE_CACHE_DIR || path.join(os.tmpdir(), "sayandkeep-files"), key), { force: true });
 }
 
 /**

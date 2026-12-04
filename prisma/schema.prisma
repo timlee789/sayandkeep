@@ -52,6 +52,7 @@ model Project {
   characterMeta  Json? // { age, gender, hair } for the face-fix prompt
   likenessOkAt   DateTime? // A7: "그림 속 주인공은 똑같지 않을 수 있어요" checked
   lockedAt       DateTime? // A7: [이대로 만들어 주세요] — no more questions to the customer after this
+  lookPhotoGoneAt DateTime? // the A5 photo was deleted (after the customer approved the video, or by Tim)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 

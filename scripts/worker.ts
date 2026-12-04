@@ -6,6 +6,7 @@ import { warmUpPc } from "../src/lib/sceneFix";
 import { exportPackage } from "../src/lib/collect";
 import { usesBlob } from "../src/lib/storage";
 import { writeBeat } from "../src/lib/workerBeat";
+import { deletePhotoCopies, photoCopiesWanted } from "../src/lib/photoGone";
 
 /**
  * Mac worker (사이트 올리기 계획 v1, 방법 A). The site runs on Vercel; this runs on the Mac
@@ -15,6 +16,7 @@ import { writeBeat } from "../src/lib/workerBeat";
  *   - projects waiting in "video_rendering"                 → renderAutoVideo (ffmpeg)
  *   - "pc_warm_wanted" events (customer tapped 고칠 곳)      → wake the PC early
  *   - "export_wanted" events (admin: 제작 꾸러미 내보내기)   → write the package to Work
+ *   - "photo_copies_wanted" (v4 photo deleted on Vercel)    → delete its copies on Work and the PC
  * Run with the production settings (DATABASE_URL of Neon, BLOB_READ_WRITE_TOKEN):
  *   npm run worker
  * Do not run it against the development DB while `npm run dev` is doing the same work.
@@ -44,7 +46,19 @@ async function tick() {
       .finally(() => rendering.delete(p.id));
   }
 
-  // 3. Notes from the site.
+  // 3. The customer's photo was deleted on Vercel: its copies on the Work drive and the PC go too.
+  for (const projectId of await photoCopiesWanted()) {
+    if (seen.has(`photo:${projectId}`)) continue;
+    seen.add(`photo:${projectId}`);
+    await deletePhotoCopies(projectId)
+      .then((g) => log(`사진 사본 지움 ${projectId} (Work ${g.length}개, PC 일 보냄)`))
+      .catch((e) => {
+        seen.delete(`photo:${projectId}`);
+        log(`사진 사본 지우기 오류 ${projectId}: ${e instanceof Error ? e.message : e}`);
+      });
+  }
+
+  // 4. Notes from the site.
   const notes = await db.event.findMany({
     where: { type: { in: ["pc_warm_wanted", "export_wanted"] }, createdAt: { gt: since } },
     orderBy: { createdAt: "asc" },

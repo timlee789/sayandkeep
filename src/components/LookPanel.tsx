@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { LOOKS, isLook, type CharacterMeta } from "@/lib/look";
-import { rewriteCharacter, saveCharacter } from "@/app/admin/actions";
+import { deleteLookPhotoNow, rewriteCharacter, saveCharacter } from "@/app/admin/actions";
 
 const when = (d: Date | null) => (d ? d.toLocaleString("ko-KR", { timeZone: "America/New_York", dateStyle: "short", timeStyle: "short" }) : "—");
 
@@ -10,6 +10,8 @@ export default async function LookPanel({ projectId }: { projectId: string }) {
   const photo = p.lookPhotoId ? await db.showing.findUnique({ where: { id: p.lookPhotoId } }) : null;
   const meta = (p.characterMeta as CharacterMeta | null) ?? null;
   const job = await db.job.findFirst({ where: { projectId, type: "character" }, orderBy: { createdAt: "desc" } });
+  const refused = await db.event.findFirst({ where: { projectId, type: { in: ["look_photo_delete_refused", "look_photo_delete_failed"] } }, orderBy: { createdAt: "desc" } });
+  const copies = p.lookPhotoGoneAt ? await db.event.findFirst({ where: { projectId, type: "photo_copies_deleted", createdAt: { gte: p.lookPhotoGoneAt } } }) : null;
   return (
     <section className="card space-y-3">
       <h2 className="text-lg font-bold">그림체 · 주인공 (v4)</h2>
@@ -25,7 +27,12 @@ export default async function LookPanel({ projectId }: { projectId: string }) {
         </p>
       </div>
       <div className="flex flex-wrap items-start gap-4">
-        {photo ? (
+        {p.lookPhotoGoneAt ? (
+          <div className="max-w-96 rounded-xl bg-stone-50 p-3 text-sm ring-1 ring-stone-200">
+            <p className="font-semibold">사진 지움 · {when(p.lookPhotoGoneAt)}</p>
+            <p className="text-xs text-stone-500">{copies ? "Work·PC 사본도 지움(PC는 켜져 있을 때 처리)" : "Work·PC 사본은 Mac 일꾼이 지울 차례"}</p>
+          </div>
+        ) : photo ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={`/api/file/showing/${photo.id}`} alt="주인공 사진" className="h-40 w-40 rounded-xl object-cover ring-1 ring-stone-200" />
         ) : (
@@ -59,11 +66,26 @@ export default async function LookPanel({ projectId }: { projectId: string }) {
           <button className="self-start rounded-lg bg-stone-100 px-3 py-1 text-sm font-semibold ring-1 ring-stone-300">카드 저장</button>
         </form>
       </div>
-      <form action={rewriteCharacter.bind(null, projectId)}>
-        <button className="rounded-lg bg-stone-100 px-3 py-1 text-sm font-semibold ring-1 ring-stone-300">AI로 카드 다시 쓰기</button>
-      </form>
+      <div className="flex flex-wrap items-center gap-4">
+        <form action={rewriteCharacter.bind(null, projectId)}>
+          <button className="rounded-lg bg-stone-100 px-3 py-1 text-sm font-semibold ring-1 ring-stone-300">AI로 카드 다시 쓰기</button>
+        </form>
+        {photo && (
+          <form action={deleteLookPhotoNow.bind(null, projectId)} className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-1">
+              <input type="checkbox" name="sure" required /> 되돌릴 수 없어요
+            </label>
+            <button className="rounded-lg bg-red-50 px-3 py-1 font-semibold text-red-800 ring-1 ring-red-200">사진 지금 지우기</button>
+          </form>
+        )}
+      </div>
+      {refused && !p.lookPhotoGoneAt && (
+        <p className="text-xs text-red-700">
+          사진을 못 지웠어요({when(refused.createdAt)}): {(refused.detail as { reason?: string; error?: string } | null)?.reason === "busy" ? "그림을 만드는 중이에요. 끝난 뒤 다시 눌러 주세요." : ((refused.detail as { error?: string; reason?: string } | null)?.error ?? (refused.detail as { reason?: string } | null)?.reason ?? "")}
+        </p>
+      )}
       <p className="text-xs text-stone-500">
-        얼굴 고치기(Qwen Edit 빠른 모드)는 사진이 있고 장면표에서 “얼굴 크게”인 장면에만 해요. 사진은 영상 승인 뒤 지우기로 했어요(Claude 제안, Tim 확인 전 — 자동 삭제는 아직 없음).
+        얼굴 고치기(Qwen Edit 빠른 모드)는 사진이 있고 장면표에서 “얼굴 크게”인 장면에만 해요. 사진은 고객이 완성 영상을 승인하면 저절로 지워요(사이트 저장소, Work의 ref_inputs 사본, PC ComfyUI input 사본). 캐릭터 카드(글)와 완성된 그림은 남아요.
       </p>
     </section>
   );
