@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/v9/Client";
 import { Recorder } from "@/components/v9/Recorder";
 import { useKeptText } from "@/components/v9/Keep";
-import { fixAgain, fixAnswer, giveOpinion, unclearFix, unclearOk, unclearRemove } from "../v9actions";
+import { aiBackground, fixAgain, fixAnswer, giveOpinion, unclearFix, unclearOk, unclearRemove } from "../v9actions";
 import { postWithFile } from "@/lib/sendUpload";
 
 /** 🎤 말로 하기 / ✍ 글로 쓰기 → the words (said words are written down first so the customer can see them). */
@@ -283,6 +283,54 @@ export function PhotoUpload({ token, look }: { token: string; look?: boolean }) 
         <input type="file" accept={look ? "image/*" : "image/*,video/*"} hidden onChange={(e) => send(e.target.files?.[0])} />
       </label>
       {msg && <p className="k-note">{msg}</p>}
+    </div>
+  );
+}
+
+/**
+ * ② one scene's background: [📷 내 사진으로 바꾸기] (or [다른 사진으로]) and, under the customer's photo,
+ * [AI 그림으로 되돌리기] (Tim 2026-12-05).
+ */
+export function BackgroundPhoto({ token, sceneId, mine, canUndo }: { token: string; sceneId: string; mine: boolean; canUndo: boolean }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState<"send" | "undo" | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const send = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy("send");
+    setMsg(null);
+    const res = await postWithFile(token, "background", "file", file, { sceneId }).catch(() => null);
+    setBusy(null);
+    if (!res?.ok) {
+      const b = res ? await res.json().catch(() => null) : null;
+      setMsg(b?.error ?? "보내지 못했어요. 한 번 더 해 주세요.");
+      return;
+    }
+    router.refresh();
+  };
+  const undo = async () => {
+    setBusy("undo");
+    setMsg(null);
+    try {
+      await aiBackground(token, sceneId);
+      router.refresh();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "되돌리지 못했어요.");
+    }
+    setBusy(null);
+  };
+  return (
+    <div className="k-pic-bg">
+      <label className={`k-btn k-white k-small${busy ? " k-busy" : ""}`}>
+        {busy === "send" ? "사진을 넣는 중…" : mine ? "📷 다른 사진으로" : "📷 내 사진으로 바꾸기"}
+        <input type="file" accept="image/*" hidden disabled={Boolean(busy)} onChange={(e) => send(e.target.files?.[0])} />
+      </label>
+      {mine && canUndo && (
+        <button type="button" className="k-btn k-white k-small" disabled={Boolean(busy)} onClick={undo}>
+          {busy === "undo" ? "되돌리는 중…" : "AI 그림으로 되돌리기"}
+        </button>
+      )}
+      {msg && <p className="k-note" style={{ margin: 0 }}>{msg}</p>}
     </div>
   );
 }

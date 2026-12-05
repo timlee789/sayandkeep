@@ -267,6 +267,17 @@ export async function okPictures(token: string) {
   refresh();
 }
 
+/** ② [AI 그림으로 되돌리기]: the customer's own background photo is set aside (Tim 2026-12-05). */
+export async function aiBackground(token: string, sceneId: string) {
+  const { project } = await ctx(token, "pictures_review");
+  const { backgroundScene, dropCustomerBackground } = await import("@/lib/backgroundPhoto");
+  const ok = await backgroundScene(project.id, sceneId);
+  if ("error" in ok) throw new Error(ok.error);
+  const done = await dropCustomerBackground(project.id, sceneId);
+  if (done.error) throw new Error(done.error);
+  refresh();
+}
+
 /** The finished video differs from the approved story or pictures (3 days after the text). */
 export async function reportDifferent(token: string, words: string) {
   const { project } = await ctx(token, "delivered");

@@ -8,7 +8,7 @@ import { collectProgress, MAX_AI_REDOS } from "@/lib/collect";
 import { fixRunning } from "@/lib/sceneFix";
 import { DIFFERENT_DAYS, KEEP_FILES_DAYS, PICTURE_HOURS, stillBefore } from "@/lib/texts";
 import { okPictures, redoPicture, reportDifferent } from "../v9actions";
-import { WordsSheet } from "./Parts";
+import { BackgroundPhoto, WordsSheet } from "./Parts";
 import { SceneFix } from "./SceneFix";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
@@ -47,7 +47,7 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
   // One picture: the fix screen
   const n = Number(Array.isArray(sp.scene) ? sp.scene[0] : sp.scene);
   const open = Number.isInteger(n) ? p.rows[n - 1] : undefined;
-  if (open && open.latestVisual && open.visual === "review" && !fixingScene(open.scene.id)) {
+  if (open && open.latestVisual && open.visual === "review" && open.latestVisual.source !== "customer" && !fixingScene(open.scene.id)) {
     const v = open.latestVisual;
     return frame(
       <SceneFix
@@ -95,6 +95,11 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
       <p className="k-mute" style={{ margin: 0 }}>
         하나씩 보시고, 고칠 곳이 있으면 그 그림을 눌러 주세요. 다 괜찮으면 맨 아래 버튼을 눌러 주세요.
       </p>
+      {talking && (
+        <p className="k-mute k-small" style={{ margin: 0 }}>
+          배경에 고객님 사진을 쓰고 싶은 장면은 그 그림 아래 [📷 내 사진으로 바꾸기]를 눌러 사진을 골라 주세요. 그 장면은 AI 그림 대신 고객님 사진으로 나와요.
+        </p>
+      )}
       {until && (
         <p className="k-note">
           <b style={{ display: "inline", fontSize: "inherit" }}>{when(until)}</b>까지 말씀이 없으시면 이 그림들로 영상을 만들어요.
@@ -106,6 +111,10 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
           const s = r.scene;
           const v = r.latestVisual;
           const busy = fixingScene(s.id);
+          // ② Tim 2026-12-05: the customer's own photo instead of the AI background
+          const mine = v?.source === "customer";
+          const canPhoto = talking && s.choice === "ai_image" && !busy;
+          const hasAi = s.assets.some((a) => a.kind === "visual" && a.source === "ai" && a.status !== "rejected");
           const pic =
             s.choice === "title_card" || !v ? (
               <div className="k-pic-card">{saying(s) || s.visual}</div>
@@ -117,6 +126,7 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
             <span className="k-pic-tags">
               {s.choice === "ai_video" && <span>🎬 조금 움직여요</span>}
               {s.choice === "title_card" && <span>🔤 글자 화면</span>}
+              {mine && <span className="on">📷 내 사진</span>}
               {v?.parentAssetId && !busy && <span className="on">✓ 고쳤어요</span>}
               {busy && <span className="on">✏️ 고치는 중…</span>}
             </span>
@@ -130,13 +140,16 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
               </div>
             </>
           );
-          return r.visual === "review" && !busy ? (
-            <Link key={s.id} href={`${list}?scene=${i + 1}`} className="k-pic" aria-label={`장면 ${i + 1} 그림 보고 고치기`}>
-              {body}
-            </Link>
-          ) : (
+          return (
             <div key={s.id} className="k-pic">
-              {body}
+              {r.visual === "review" && !busy && !mine ? (
+                <Link href={`${list}?scene=${i + 1}`} className="k-pic-link" aria-label={`장면 ${i + 1} 그림 보고 고치기`}>
+                  {body}
+                </Link>
+              ) : (
+                body
+              )}
+              {canPhoto && <BackgroundPhoto token={token} sceneId={s.id} mine={mine} canUndo={hasAi} />}
             </div>
           );
         })}
