@@ -29,6 +29,7 @@ export const STATUS: Record<string, { label: string; next: "customer" | "tim" | 
   scene_planning: { label: "고객이 장면마다 방법 고르는 중", next: "customer" },
   scene_plan_tim: { label: "장면 계획 Tim 확인·결제 대기", next: "tim" },
   collecting_assets: { label: "자료 모으는 중", next: "customer" },
+  voice_cutting: { label: "목소리를 장면마다 나누는 중 (Mac 일꾼)", next: "wait" },
   assets_ready: { label: "제작 준비 완료", next: "tim" },
   video_rendering: { label: "AI가 영상 편집 중", next: "wait" },
   video_failed: { label: "영상 편집 실패 (Tim 확인)", next: "tim" },
@@ -57,7 +58,7 @@ export const STATUS: Record<string, { label: string; next: "customer" | "tim" | 
   look_photo: { label: "고객이 주인공 사진 올리는 중", next: "customer" },
   look_confirm: { label: "고객이 마지막 확인 중", next: "customer" },
   // DEC-038/039
-  reading: { label: "② 고객이 대본 읽어 녹음하는 중", next: "customer" },
+  reading: { label: "고객이 대본을 30초씩 읽어 녹음하는 중", next: "customer" }, // ②, and ① 제가 다시 읽을게요 (DEC-042 D2)
   canceled: { label: "취소 · 전액 환불", next: "wait" },
 };
 
@@ -67,7 +68,7 @@ export const statusLabel = (s: string) => STATUS[s]?.label ?? s;
 export function stepOf(status: string, hasTopic: boolean, making?: string) {
   if (status === "telling") return 0;
   if (status.startsWith("look_")) return 2;
-  if (status === "reading" || status === "pictures_review" || status === "delivered") return 3;
+  if (status === "reading" || status === "voice_cutting" || status === "pictures_review" || status === "delivered") return 3;
   if (making === "v4" && /^(scenario_(generating|tim_review|failed|approved)|scene_)/.test(status)) return 3;
   if (/^(scenario_|scene_)/.test(status)) return 2;
   if (/^(collecting_assets|assets_ready|video_|youtube_|done)/.test(status)) return 3;

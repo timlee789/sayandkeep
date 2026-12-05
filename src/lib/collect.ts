@@ -1,3 +1,4 @@
+import { customerVoice } from "./reader";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { db } from "./db";
@@ -36,7 +37,7 @@ export type Part = "done" | "review" | "redo" | "waiting_customer" | "waiting_ti
 /** Who provides the narration for a scene: the customer reads it, Tim makes it (Typecast), or none. */
 export function narrationBy(scene: SceneWith, voice: string | null): "customer" | "tim" | null {
   if (scene.sound !== "narration" || !scene.narration.trim()) return null;
-  return voice === "self" ? "customer" : "tim";
+  return customerVoice(voice) ? "customer" : "tim"; // DEC-042 D2: self_read / self_original (older: self)
 }
 
 export function sceneState(scene: SceneWith, voice: string | null, showingOk: (id: string) => boolean) {

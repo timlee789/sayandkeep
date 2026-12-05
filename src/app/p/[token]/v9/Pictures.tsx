@@ -5,6 +5,7 @@ import { Shell } from "@/components/v9/Shell";
 import { ConfirmButton, CopyButton, ShareButton, YoutubeLinkForm } from "@/components/v9/Client";
 import { AutoRefresh } from "@/components/v9/Recorder";
 import { collectProgress, MAX_AI_REDOS } from "@/lib/collect";
+import { customerVoice } from "@/lib/reader";
 import { fixRunning } from "@/lib/sceneFix";
 import { DIFFERENT_DAYS, KEEP_FILES_DAYS, PICTURE_HOURS, stillBefore } from "@/lib/texts";
 import { clearYoutubeLink, okPictures, redoPicture, reportDifferent, saveYoutubeLink } from "../v9actions";
@@ -166,7 +167,7 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
       <ConfirmButton
         label="이 그림들로 영상 만들어 주세요"
         title="이 그림들로 만들까요?"
-        body={`${talking ? "이제 말하는 모습에 고객님 목소리를 맞추고 자막을 넣어 영상을 만들어요." : "이제 움직임과 성우 목소리를 넣어 영상을 만들어요."} 완성 뒤에는 확인하신 그림·이야기와 다르게 나온 곳만 고쳐 드려요.`}
+        body={`${talking ? "이제 말하는 모습에 고객님 목소리를 맞추고 자막을 넣어 영상을 만들어요." : `이제 움직임과 ${customerVoice(project.narrationVoice) ? "고객님" : "성우"} 목소리를 넣어 영상을 만들어요.`} 완성 뒤에는 확인하신 그림·이야기와 다르게 나온 곳만 고쳐 드려요.`}
         yes="네, 만들어 주세요"
         action={okPictures.bind(null, token)}
       />

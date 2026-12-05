@@ -35,7 +35,7 @@ const isKind = (k: string): k is TextKind => (TEXT_KINDS as string[]).includes(k
 export function textBody(kind: string, link: string) {
   const k = isKind(kind) ? kind : "pictures_ready";
   if (k === "pictures_ready") return `[SayAndKeep] 영상에 들어갈 장면 그림이 나왔어요. ${PICTURE_HOURS}시간 안에 보시고 확인해 주세요. 고칠 곳이 있으면 그 화면에서 말씀해 주세요.\n${link}`;
-  if (k === "reading_ready") return `[SayAndKeep] 영상 장면이 정해졌어요. 장면마다 대본을 소리 내어 읽어 녹음해 주세요. 조용한 곳에서 해 주시면 좋아요.\n${link}`;
+  if (k === "reading_ready") return `[SayAndKeep] 영상 장면이 정해졌어요. 대본을 30초씩 소리 내어 읽어 녹음해 주세요. 조용한 곳에서 해 주시면 좋아요.\n${link}`;
   if (k === "pictures_fixed") return `[SayAndKeep] 고친 그림이 나왔어요. ${PICTURE_HOURS}시간 안에 보시고 확인해 주세요.\n${link}`;
   return `[SayAndKeep] 영상이 완성됐어요. 고객님 YouTube에 올리는 법과 제목·설명을 준비했어요. 올리신 뒤 가족에게 링크를 보내실 수 있어요.\n${link}`;
 }

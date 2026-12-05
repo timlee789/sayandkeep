@@ -6,8 +6,12 @@ import { postWithFile } from "@/lib/sendUpload";
 
 const MAX_SEC = 120;
 
-/** Stage 8: the customer reads one scene's script aloud. Press, read, press again, listen, send. */
-export default function SceneRecorder({ token, sceneId, redo, kit }: { token: string; sceneId: string; redo?: boolean; kit?: "k" }) {
+/**
+ * Stage 8: the customer reads one scene's script aloud. Press, read, press again, listen, send.
+ * DEC-042 D2: with blockNo, one 30-second block (sceneId = its first scene); sending is the approval
+ * ([좋아요, 다음으로]), and the screen is kept on while reading.
+ */
+export default function SceneRecorder({ token, sceneId, redo, kit, blockNo }: { token: string; sceneId: string; redo?: boolean; kit?: "k"; blockNo?: number }) {
   // kit "k": the v9 customer screens' buttons (DEC-038 ② 대본 읽기); otherwise the older stage-8 look
   const primary = kit === "k" ? "k-btn k-primary" : "btn-primary w-full";
   const secondary = kit === "k" ? "k-btn k-white" : "btn-secondary w-full";
@@ -17,7 +21,9 @@ export default function SceneRecorder({ token, sceneId, redo, kit }: { token: st
   const rec = useRef<MediaRecorder | null>(null);
   const blob = useRef<Blob | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const awake = useRef<{ release: () => Promise<void> } | null>(null);
   const router = useRouter();
+  const block = blockNo !== undefined;
 
   useEffect(() => () => {
     if (timer.current) clearInterval(timer.current);
@@ -38,6 +44,9 @@ export default function SceneRecorder({ token, sceneId, redo, kit }: { token: st
       };
       rec.current = r;
       r.start();
+      // keep the screen on while the customer reads (not every browser can)
+      const nav = navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> } };
+      nav.wakeLock?.request("screen").then((l) => (awake.current = l)).catch(() => null);
       setSec(0);
       setState("recording");
       timer.current = setInterval(() => {
@@ -53,6 +62,8 @@ export default function SceneRecorder({ token, sceneId, redo, kit }: { token: st
 
   function stop() {
     if (timer.current) clearInterval(timer.current);
+    awake.current?.release().catch(() => null);
+    awake.current = null;
     if (rec.current?.state === "recording") rec.current.stop();
   }
 
@@ -61,7 +72,8 @@ export default function SceneRecorder({ token, sceneId, redo, kit }: { token: st
     setState("sending");
     const type = blob.current.type.split(";")[0] || "audio/webm";
     const file = new File([blob.current], `scene.${type.includes("mp4") ? "m4a" : "webm"}`, { type });
-    const res = await postWithFile(token, "scene-asset", "file", file, { sceneId, kind: "narration" }).catch(() => null);
+    const fields: Record<string, string> = block ? { sceneId, kind: "block", blockNo: String(blockNo) } : { sceneId, kind: "narration" };
+    const res = await postWithFile(token, "scene-asset", "file", file, fields).catch(() => null);
     if (!res) return setState("error");
     if (!res.ok) return setState("error");
     setState("idle");
@@ -84,7 +96,7 @@ export default function SceneRecorder({ token, sceneId, redo, kit }: { token: st
             다시 읽기
           </button>
           <button type="button" onClick={send} disabled={state === "sending"} className={primary}>
-            {state === "sending" ? "보내는 중…" : "이걸로 보내기"}
+            {state === "sending" ? "보내는 중…" : block ? "좋아요, 다음으로" : "이걸로 보내기"}
           </button>
         </div>
       </div>
@@ -93,7 +105,7 @@ export default function SceneRecorder({ token, sceneId, redo, kit }: { token: st
   return (
     <div>
       <button type="button" onClick={start} className={redo ? secondary : primary}>
-        🎤 {redo ? "다시 녹음하기" : "누르고 읽어 주세요"}
+        🎤 {redo ? (block ? "이 묶음 다시 읽기" : "다시 녹음하기") : block ? "읽기 시작" : "누르고 읽어 주세요"}
       </button>
       {state === "error" && (
         <p className={kit === "k" ? "k-warn" : "mt-1 text-lg text-red-700"}>녹음을 하지 못했어요. 마이크를 허락해 주시고 다시 눌러 주세요.</p>

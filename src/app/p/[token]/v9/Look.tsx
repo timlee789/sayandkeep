@@ -7,7 +7,8 @@ import { LOOK_KEYS, LOOKS, isLook } from "@/lib/look";
 import { readSeconds, showMinutes } from "@/lib/story";
 import { dollars } from "@/lib/customer";
 import { asKind, minutes, priceOf } from "@/lib/price";
-import { backToPhoto, backToStyle, lockLook, lookWords, pickLook, pickVoice } from "../v9actions";
+import { backToPhoto, backToStyle, lockLook, lookWords, pickLook, pickReader, pickVoice } from "../v9actions";
+import { customerVoice, ownVoicePossible, readerOf, readingSize, type Reader } from "@/lib/reader";
 import { VOICES, voiceFile, voiceOf } from "@/lib/voices";
 import { MAX_AI_REDOS } from "@/lib/collect";
 import { DIFFERENT_DAYS, PICTURE_HOURS } from "@/lib/texts";
@@ -126,6 +127,9 @@ export async function LookStage({ token, found, who, exit }: { token: string; fo
     ]);
     const text = draft?.paragraphs.map((p) => p.text) ?? [];
     const sec = readSeconds(text.join(" "));
+    const possible = await ownVoicePossible(project);
+    const reader = readerOf(project, possible);
+    const size = readingSize(sec || project.targetSec); // the text as it will be read, not the paid length
     return frame(
       <>
         <h1>이대로 만들까요?</h1>
@@ -158,7 +162,7 @@ export async function LookStage({ token, found, who, exit }: { token: string; fo
           <div className="k-sum-row">
             <span>
               <b>목소리</b>
-              고객님 목소리 · 장면이 정해지면 대본을 읽어 녹음해 주세요
+              {reader === "self_original" ? "고객님 목소리 · 처음 말씀하신 녹음 그대로" : `고객님 목소리 · 장면이 정해지면 대본을 30초씩 ${size.blocks}번 읽어 녹음해 주세요`}
             </span>
           </div>
           <div className="k-sum-row">
@@ -168,9 +172,16 @@ export async function LookStage({ token, found, who, exit }: { token: string; fo
             </span>
           </div>
         </div>
+        {possible && <ReaderPick token={token} reader={reader} options={["self_original", "self_read"]} size={size} talking />}
         <div className="k-note">
           <b>이렇게 해 드려요</b>
-          글을 장면으로 나누면 문자로 알려 드려요. 그때 <b style={{ display: "inline", fontSize: "inherit" }}>장면마다 대본을 읽어 녹음</b>해 주세요. 들어 보시고 마음에 드실 때 넘어가요.{" "}
+          {reader === "self_original" ? (
+            <>처음 녹음을 장면마다 잘라 써요. 녹음에서 또렷하게 찾지 못한 부분이 있으면 그 부분만 읽어 달라고 문자로 부탁드려요.{" "}</>
+          ) : (
+            <>
+              글을 장면으로 나누면 문자로 알려 드려요. 그때 <b style={{ display: "inline", fontSize: "inherit" }}>대본을 30초씩 나눠 읽어 녹음</b>해 주세요. 들어 보시고 마음에 드실 때 넘어가요.{" "}
+            </>
+          )}
           그다음 배경 그림과 말하는 모습을 먼저 보여 드려요. 고칠 곳은 장면마다 {MAX_AI_REDOS}번까지 고쳐 드리고, {PICTURE_HOURS}시간 안에 말씀이 없으시면 그대로 영상을 만들어요.{" "}
           완성 뒤에는 확인하신 그림·이야기와 다르게 나온 곳만 {DIFFERENT_DAYS}일 안에 고쳐 드려요.
         </div>
@@ -195,6 +206,10 @@ export async function LookStage({ token, found, who, exit }: { token: string; fo
     const text = draft?.paragraphs.map((p) => p.text) ?? [];
     const sec = readSeconds(text.join(" "));
     const voice = voiceOf(project.voicePick);
+    // DEC-042 D2: 누가 읽어 드릴까요? — 성우 (default) / 제 목소리 그대로 / 제가 다시 읽을게요
+    const [possible, spoke] = await Promise.all([ownVoicePossible(project), db.telling.count({ where: { projectId: project.id, audioPath: { not: null } } })]);
+    const reader = readerOf(project, possible);
+    const size = readingSize(sec || project.targetSec); // the text as it will be read, not the paid length
     return frame(
       <>
         <h1>이대로 만들까요?</h1>
@@ -237,7 +252,15 @@ export async function LookStage({ token, found, who, exit }: { token: string; fo
           <div className="k-sum-row">
             <span>
               <b>목소리</b>
-              {voice ? `${voice.name} · ${voice.says}` : VOICES.length ? "아래에서 골라 주세요" : "성우 목소리로 읽어 드려요"}
+              {reader === "self_original"
+                ? "제 목소리 그대로 · 처음 말씀하신 녹음"
+                : reader === "self_read"
+                  ? `제가 다시 읽어요 · 30초씩 ${size.blocks}번`
+                  : voice
+                    ? `성우 ${voice.name} · ${voice.says}`
+                    : VOICES.length
+                      ? "성우 · 아래에서 골라 주세요"
+                      : "성우가 읽어 드려요"}
             </span>
           </div>
           {price && (
@@ -250,9 +273,15 @@ export async function LookStage({ token, found, who, exit }: { token: string; fo
             </div>
           )}
         </div>
-        {VOICES.length > 0 && (
+        <ReaderPick token={token} reader={reader} options={possible ? ["typecast", "self_original", "self_read"] : ["typecast", "self_read"]} size={size} />
+        {!possible && spoke > 0 && project.textMode === "polished" && (
+          <p className="k-mute k-small" style={{ margin: "8px 0 0" }}>
+            다듬은 글은 처음 녹음과 문장이 달라 ‘제 목소리 그대로’는 쓸 수 없어요. 목소리를 남기고 싶으시면 ‘제가 다시 읽을게요’를 고르세요.
+          </p>
+        )}
+        {reader === "typecast" && VOICES.length > 0 && (
           <>
-            <p className="k-label" style={{ marginTop: 18 }}>누가 읽어 드릴까요?</p>
+            <p className="k-label" style={{ marginTop: 18 }}>어떤 성우로 할까요?</p>
             <p className="k-mute k-small" style={{ margin: "0 0 8px" }}>▶를 눌러 들어 보시고 마음에 드는 목소리를 골라 주세요. 고르신 목소리는 완성 영상에서 들으실 수 있어요.</p>
             <div className="k-stack">
               {VOICES.map((v) => (
@@ -275,7 +304,12 @@ export async function LookStage({ token, found, who, exit }: { token: string; fo
         )}
         <div className="k-note">
           <b>이렇게 해 드려요</b>
-          이 뒤로는 저희가 만들어요. 먼저 <b style={{ display: "inline", fontSize: "inherit" }}>장면 그림</b>을 그려 문자로 알려 드려요. 그림을 보시고 고칠 곳은 장면마다 {MAX_AI_REDOS}번까지 고쳐 드려요.{" "}
+          {reader === "self_read"
+            ? `글을 장면으로 나누면 문자로 알려 드려요. 그때 대본을 30초씩 ${size.blocks}번 읽어 녹음해 주세요. 그동안 `
+            : reader === "self_original"
+              ? "처음 녹음을 장면마다 잘라 써요. 또렷하지 않은 부분이 있으면 그 부분만 읽어 달라고 부탁드려요. "
+              : "이 뒤로는 저희가 만들어요. 먼저 "}
+          <b style={{ display: "inline", fontSize: "inherit" }}>장면 그림</b>을 그려 문자로 알려 드려요. 그림을 보시고 고칠 곳은 장면마다 {MAX_AI_REDOS}번까지 고쳐 드려요.{" "}
           {PICTURE_HOURS}시간 안에 말씀이 없으시면 그대로 영상을 만들어요. 영상이 완성되면 받아 가실 링크를 문자로 보내 드려요.{" "}
           완성 뒤에는 확인하신 그림·이야기와 다르게 나온 곳만 {DIFFERENT_DAYS}일 안에 고쳐 드려요. 얼굴을 사진과 똑같이 바꿔 달라는 요청은 고치기에 들어가지 않아요.
         </div>
@@ -303,23 +337,28 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
   // ② before the reading: the scenes are being made (then the customer reads them)
   const beforeReading = talking && /^scen/.test(project.status);
   const checking = project.status === "video_comment";
+  const cutting = project.status === "voice_cutting"; // DEC-042 D2: the Mac worker cuts the recordings per scene
   return (
     <Shell who={who} step={3} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
       <Waiting
         icon={checking ? "🔎" : "🎨"}
-        title={checking ? "말씀하신 곳을 살펴보고 있어요" : beforeReading ? "글을 영상 장면으로 나누고 있어요" : pictures ? (talking ? "배경 그림과 말하는 모습을 만들고 있어요" : "장면 그림을 그리고 있어요") : "영상을 만들고 있어요"}
+        title={checking ? "말씀하신 곳을 살펴보고 있어요" : cutting ? "목소리를 장면마다 나누고 있어요" : beforeReading ? "글을 영상 장면으로 나누고 있어요" : pictures ? (talking ? "배경 그림과 말하는 모습을 만들고 있어요" : "장면 그림을 그리고 있어요") : "영상을 만들고 있어요"}
         body={
           checking
             ? "확인하신 그림·이야기와 다른 곳을 고쳐서 다시 문자로 알려 드려요."
-            : beforeReading
-              ? "장면이 정해지면 문자로 알려 드려요. 그때 장면마다 대본을 읽어 녹음해 주세요. 지금은 하실 일이 없어요."
+            : cutting
+              ? "녹음하신 목소리를 장면마다 맞춰 나누고 있어요. 그동안 그림도 그리고 있어요. 지금은 하실 일이 없어요."
+              : beforeReading
+              ? project.narrationVoice === "self_original"
+                ? "장면이 정해지면 처음 녹음을 장면마다 잘라 써요. 지금은 하실 일이 없어요."
+                : "장면이 정해지면 문자로 알려 드려요. 그때 대본을 30초씩 읽어 녹음해 주세요. 지금은 하실 일이 없어요."
               : pictures
               ? talking
                 ? "장면마다 사진 같은 배경 그림과, 고객님 사진으로 말하는 모습을 만들고 있어요. 지금은 하실 일이 없어요."
                 : `고르신 ${look}으로 장면 그림을 그리고 있어요. 지금은 하실 일이 없어요.`
               : talking
                 ? "확인하신 그림에 말하는 모습과 큰 자막, 고객님 목소리를 넣어 영상으로 엮고 있어요. 더 하실 일은 없어요."
-                : "확인하신 그림에 움직임과 성우 목소리를 넣어 영상으로 엮고 있어요. 더 하실 일은 없어요."
+                : `확인하신 그림에 움직임과 ${customerVoice(project.narrationVoice) ? "고객님" : "성우"} 목소리를 넣어 영상으로 엮고 있어요. 더 하실 일은 없어요.`
         }
       />
       <div className="k-card k-stack" style={{ marginTop: 18 }}>
@@ -336,5 +375,52 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
         )}
       </div>
     </Shell>
+  );
+}
+
+const READER_TEXT: Record<Reader, { icon: string; name: string; says: (size: { blocks: number; minutes: number }, talking: boolean) => string }> = {
+  typecast: { icon: "🎙", name: "성우가 읽어요", says: () => "또렷하고 고른 목소리" },
+  self_original: {
+    icon: "🗣",
+    name: "제 목소리 그대로",
+    says: () => "처음 말씀하신 녹음을 그대로 써요. 가족에게 가장 반가운 목소리예요. (말씀하신 그대로라 ‘음’, 쉬는 소리가 조금 들어갈 수 있어요)",
+  },
+  self_read: {
+    icon: "📖",
+    name: "제가 다시 읽을게요",
+    says: (size, talking) => `${talking ? "대본을" : "장면 글을"} 30초씩 ${size.blocks}번 읽어요. ${size.minutes}분쯤 걸려요.`,
+  },
+};
+
+/** DEC-042 D2 (설계 1-2): 누가 읽어 드릴까요? — one card per choice, the chosen one marked. */
+function ReaderPick({ token, reader, options, size, talking = false }: { token: string; reader: Reader; options: Reader[]; size: { blocks: number; minutes: number }; talking?: boolean }) {
+  return (
+    <>
+      <p className="k-label" style={{ marginTop: 18 }}>
+        {talking ? "처음 녹음으로 만들까요, 다시 읽으실래요?" : "누가 읽어 드릴까요?"}
+      </p>
+      <div className="k-stack">
+        {options.map((key) => {
+          const t = READER_TEXT[key];
+          return (
+            <div key={key} className={`k-voice${reader === key ? " on" : ""}`}>
+              <div>
+                <b>
+                  {t.icon} {t.name}
+                </b>{" "}
+                <span className="k-mute k-small">{t.says(size, talking)}</span>
+              </div>
+              {reader === key ? (
+                <span className="k-ok-tag">✓ 골랐어요</span>
+              ) : (
+                <form action={pickReader.bind(null, token, key)}>
+                  <Submit className="k-btn k-white">이걸로 할게요</Submit>
+                </form>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </>
   );
 }

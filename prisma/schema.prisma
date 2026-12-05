@@ -17,7 +17,7 @@ model Project {
   gateDraft      Boolean   @default(true) // Tim checks the draft before the customer sees it
   gateScenario   Boolean   @default(true) // Tim checks the video scenario before the customer sees it
   targetSec      Int       @default(180) // video length the scenario aims for (DEC-007: 3 minutes)
-  narrationVoice String? // stage 7: self (customer reads, default) | typecast | mix
+  narrationVoice String? // who reads: typecast (narrator) | self_read (the customer reads, 30-second blocks) | self_original (their first recording, cut per scene) — DEC-042 D2; older: self | mix
   aiRefConsent   Boolean? // stage 7: may the customer's photos be used as a reference for AI pictures
   aiStyle        String    @default("부드러운 그림체, 따뜻하고 차분한 색") // one look for every AI scene
   paidAt         DateTime? // DEC-007: paid after the scenario, before shooting and AI (marked by Tim for now)
@@ -423,6 +423,9 @@ model Scene {
   sound             String // narration | original | music
   originalTellingId String? // when sound = original: the customer's own recording
   originalQuote     String? // the words in that recording to use
+  clipTellingId     String? // DEC-042 D2: where this scene's words are in the customer's first recording (found by word times)
+  clipStartSec      Float?
+  clipEndSec        Float?
   visual            String // what is seen
   method            String // suggested: customer_media | shoot | ai_image | ai_video | title_card
   showingIds        Json // customer photos/videos that fit
@@ -446,7 +449,7 @@ model SceneAsset {
   id            String   @id @default(cuid())
   sceneId       String
   scene         Scene    @relation(fields: [sceneId], references: [id])
-  kind          String // visual | narration | talk (② lip-sync clip of one piece of the narration)
+  kind          String // visual | narration | talk (② lip-sync clip of one piece of the narration) | block (DEC-042 D2: one 30-second reading)
   source        String // customer | helper | tim | ai
   participantId String? // who uploaded (customer or family member)
   filePath      String
@@ -466,6 +469,8 @@ model SceneAsset {
   editAsk       Json? // A4-2: { question, found: { cx, cy, rx, ry }, plan, prompt } when words and circle do not match
   check         Json? // before showing: { outsidePct, outsideMean, sec }
   parentAssetId String? // the picture this one was fixed from
+  blockNo       Int? // DEC-042 D2: 30-second reading block number (kind "block", and the scene pieces cut from it)
+  block         Json? // kind "block": { sceneIds, text, words: [{ w, s, e }] } — the scenes read in it and the word times heard
   createdAt     DateTime @default(now())
 }
 

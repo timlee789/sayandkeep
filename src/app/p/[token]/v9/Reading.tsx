@@ -1,29 +1,28 @@
-import { db } from "@/lib/db";
 import type { resolveToken } from "@/lib/access";
 import { Shell } from "@/components/v9/Shell";
 import { Submit } from "@/components/v9/Client";
 import SceneRecorder from "@/components/SceneRecorder";
-import { readLine } from "@/lib/reading";
-import { doneReading, okReading } from "../v9actions";
+import { blocksFor } from "@/lib/readBlocks";
+import { doneReading } from "../v9actions";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 
 /**
- * DEC-038 ② 말하는 영상 · 대본 읽기 (status reading): after Tim approves the scenes, the customer reads
- * each scene's words aloud, listens, and approves it ([좋아요]). When every scene is approved,
- * [다 읽었어요] moves on; the backgrounds and the person card are made meanwhile.
+ * 대본 읽기 (status reading). DEC-038 ② and, since DEC-042 D2, ① 제가 다시 읽을게요: the customer reads the
+ * script in blocks of about 30 seconds (설계 2-3), one block on the screen at a time:
+ * [🎤 읽기 시작] → [■ 다 읽었어요] → listen → [좋아요, 다음으로] / [다시 읽기].
+ * When every block is in, [다 읽었어요 · 넘어가기]; the Mac worker cuts the blocks per scene.
+ * After 처음 녹음 그대로, only the scenes the first recording could not give are here.
  */
 export async function ReadingStage({ token, found, who, exit }: { token: string; found: Found; who: string; exit: string }) {
   const { project } = found;
-  const sc = await db.scenario.findFirst({
-    where: { projectId: project.id, status: "approved" },
-    orderBy: { version: "desc" },
-    include: { scenes: { orderBy: { order: "asc" }, include: { assets: { where: { kind: "narration", status: { in: ["review", "ok"] } }, orderBy: { createdAt: "desc" } } } } },
-  });
-  const lines = (sc?.scenes ?? []).map((s) => ({ s, text: readLine(s), rec: s.assets[0] ?? null })).filter((x) => x.text);
-  const ok = lines.filter((x) => x.rec?.status === "ok").length;
-  const all = lines.length > 0 && ok === lines.length;
-  const next = lines.find((x) => x.rec?.status !== "ok");
+  const { blocks } = await blocksFor(project.id);
+  const done = blocks.filter((b) => b.rec);
+  const cur = blocks.find((b) => !b.rec) ?? null;
+  const all = !cur;
+  const fromOwn = project.narrationVoice === "self_original";
+  const file = (id: string) => `/api/file/asset/${id}?t=${encodeURIComponent(token)}`;
+  const pct = blocks.length ? Math.round((done.length / blocks.length) * 100) : 100;
   return (
     <Shell
       who={who}
@@ -40,37 +39,64 @@ export async function ReadingStage({ token, found, who, exit }: { token: string;
     >
       <h1>대본을 읽어 녹음해 주세요</h1>
       <p className="k-mute" style={{ margin: 0 }}>
-        장면마다 아래 글을 소리 내어 읽어 주세요. 읽고 나서 들어 보시고, 마음에 드시면 [좋아요]를 눌러 주세요. 이 목소리가 영상에 그대로 들어가요.
+        한 번에 30초쯤씩 소리 내어 읽어 주세요. 이 목소리가 영상에 그대로 들어가요.
       </p>
+      {fromOwn && (
+        <div className="k-note">
+          <b>이 부분만 읽어 주세요</b>
+          처음 녹음에서 대부분은 찾아 썼어요. 아래 부분은 녹음에서 또렷하게 찾지 못해서, 읽어 주시면 그 목소리로 넣어요.
+        </div>
+      )}
+      <div className="k-meter" role="progressbar" aria-valuenow={done.length} aria-valuemin={0} aria-valuemax={blocks.length} aria-label="읽은 묶음">
+        <i style={{ width: `${pct}%` }} />
+      </div>
+      <p style={{ fontWeight: 800, margin: "6px 0 0" }}>
+        {cur ? `${blocks.length}개 중 ${cur.no}번째` : "다 읽었어요"} · ✓ {done.length}개 끝
+      </p>
+      {cur && (
+        <div className="k-read k-read-now">
+          <span className="k-read-no">
+            {cur.no}번째 묶음 · {cur.sec < 45 ? `${Math.max(5, Math.round(cur.sec / 5) * 5)}초쯤` : "1분쯤"}
+          </span>
+          <div className="k-read-text">
+            {cur.lines.map((l) => (
+              <p key={l.sceneId}>{l.text}</p>
+            ))}
+          </div>
+          <SceneRecorder key={cur.no} token={token} sceneId={cur.sceneIds[0]} blockNo={cur.no} kit="k" />
+          <p className="k-mute k-small" style={{ margin: 0 }}>
+            틀려도 괜찮아요. [다시 읽기]를 누르고 처음부터 다시 읽으시면 돼요.
+          </p>
+        </div>
+      )}
+      {all && (
+        <div className="k-note">
+          <b>다 읽으셨어요</b>
+          아래 [다 읽었어요 · 넘어가기]를 눌러 주세요. 마음에 걸리는 묶음은 아래에서 다시 들어 보고 다시 읽으실 수 있어요.
+        </div>
+      )}
       <div className="k-note">
         <b>잘 녹음하는 법</b>
-        조용한 방에서, 휴대폰을 입에서 한 뼘쯤 떨어뜨리고, 평소 말하듯 천천히 읽어 주세요. 틀리면 다시 읽으시면 돼요.
+        조용한 방에서, 휴대폰을 입에서 한 뼘쯤 떨어뜨리고, 평소 말하듯 천천히 읽어 주세요. 읽는 동안 화면은 꺼지지 않아요.
       </div>
-      <p style={{ fontWeight: 800, marginTop: 14 }}>
-        {ok} / {lines.length} 장면 끝{next && !all ? ` · 다음은 ${lines.indexOf(next) + 1}번 장면` : ""}
-      </p>
-      {lines.map(({ s, text, rec }, i) => (
-        <div key={s.id} id={`read-${i + 1}`} className={`k-read${rec?.status === "ok" ? " ok" : ""}`}>
-          <span className="k-read-no">
-            {i + 1}번 장면{rec?.status === "ok" ? " · ✓ 좋아요" : ""}
-          </span>
-          <p className="k-read-text">{text}</p>
-          {rec ? (
-            <>
-              <audio controls preload="none" src={`/api/file/asset/${rec.id}?t=${encodeURIComponent(token)}`} />
-              {rec.match !== null && rec.match < 0.7 && <p className="k-warn" style={{ margin: 0 }}>글과 조금 다르게 들려요. 괜찮으시면 그대로 두셔도 되고, 다시 읽으셔도 돼요.</p>}
-              {rec.status === "review" && (
-                <form action={okReading.bind(null, token, rec.id)}>
-                  <Submit>좋아요, 이걸로 할게요</Submit>
-                </form>
+      {done.length > 0 && (
+        <details className="k-fold" open={all}>
+          <summary>읽은 것 다시 듣기 ({done.length})</summary>
+          {done.map((b) => (
+            <div key={b.no} className="k-read ok">
+              <span className="k-read-no">{b.no}번째 묶음 · ✓ 좋아요</span>
+              <p className="k-read-text k-small">{b.text}</p>
+              <audio controls preload="none" src={file(b.rec!.id)} />
+              {b.rec!.match !== null && b.rec!.match < 0.7 && (
+                <p className="k-warn" style={{ margin: 0 }}>
+                  글과 조금 다르게 들려요. 괜찮으시면 그대로 두셔도 되고, 다시 읽으셔도 돼요.
+                </p>
               )}
-              <SceneRecorder token={token} sceneId={s.id} redo kit="k" />
-            </>
-          ) : (
-            <SceneRecorder token={token} sceneId={s.id} kit="k" />
-          )}
-        </div>
-      ))}
+              <SceneRecorder token={token} sceneId={b.sceneIds[0]} blockNo={b.no} redo kit="k" />
+            </div>
+          ))}
+        </details>
+      )}
     </Shell>
   );
 }

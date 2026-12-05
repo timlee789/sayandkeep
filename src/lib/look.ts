@@ -1,3 +1,4 @@
+import { ownVoicePossible, readerOf } from "./reader";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import sharp from "sharp";
@@ -77,6 +78,7 @@ export const MAKING_STATUSES = [
   "scenario_failed",
   "scenario_approved",
   "scene_preparing",
+  "voice_cutting",
   "collecting_assets",
   "assets_ready",
   "video_rendering",
@@ -184,11 +186,11 @@ export async function writeCharacter(projectId: string) {
  */
 export async function lockAndStart(projectId: string) {
   const p = await db.project.findUniqueOrThrow({ where: { id: projectId } });
-  const talking = p.videoKind === "talking"; // DEC-038 ②: no style; the photo is required; the customer reads it
+  const talking = p.videoKind === "talking"; // DEC-038 ②: no style; the photo is required; the customer's voice
   if (p.status !== "look_confirm" || !p.likenessOkAt || !p.paidAt || (!talking && !p.look) || (talking ? !p.lookPhotoId : !p.lookPhotoId && !p.lookWords)) return false;
   const moved = await db.project.updateMany({
     where: { id: projectId, status: "look_confirm" },
-    data: { lockedAt: new Date(), stage: 6, status: "scenario_generating", narrationVoice: talking ? "self" : (p.narrationVoice ?? "typecast") },
+    data: { lockedAt: new Date(), stage: 6, status: "scenario_generating", narrationVoice: readerOf(p, await ownVoicePossible(p)) },
   });
   if (!moved.count) return false;
   await logEvent(projectId, "look_locked", { look: p.look, photo: Boolean(p.lookPhotoId), kind: p.videoKind });

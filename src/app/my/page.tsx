@@ -106,7 +106,7 @@ async function MyInner() {
           p.status === "video_customer_review"
             ? "🎬 영상이 완성됐어요. 보시고 알려 주세요."
             : p.status === "reading"
-              ? "🎤 장면이 정해졌어요. 대본을 읽어 녹음해 주세요."
+              ? "🎤 장면이 정해졌어요. 대본을 30초씩 읽어 녹음해 주세요."
               : p.status === "pictures_review"
               ? "🖼 장면 그림이 나왔어요. 보시고 확인해 주세요."
               : `${["①", "②", "③", "④"][step]} ${STEPS[step]} 중이에요`;

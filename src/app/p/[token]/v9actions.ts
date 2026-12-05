@@ -38,6 +38,7 @@ import { loadFile } from "@/lib/storage";
 import { cleanMark, planFix, queueFix, warmUpPc, type Mark } from "@/lib/sceneFix";
 import { runAiJobs } from "@/lib/aiGen";
 import { isLook, lockAndStart, writeCharacter } from "@/lib/look";
+import { isReader, ownVoicePossible, readerOf } from "@/lib/reader";
 import { youtubeLink } from "@/lib/youtubeLink";
 import { VOICES, voiceOf } from "@/lib/voices";
 import { approvePictures } from "@/lib/pictures";
@@ -236,7 +237,8 @@ export async function lockLook(token: string, formData: FormData) {
     if (!project.lookPhotoId) throw new Error("사진 한 장을 올려 주세요.");
   } else {
     if (!project.look || (!project.lookPhotoId && !project.lookWords)) throw new Error("그림체와 사진(또는 모습 설명)이 필요해요.");
-    if (VOICES.length && !voiceOf(project.voicePick)) throw new Error("읽어 드릴 목소리를 골라 주세요.");
+    const reader = readerOf(project, await ownVoicePossible(project));
+    if (reader === "typecast" && VOICES.length && !voiceOf(project.voicePick)) throw new Error("읽어 드릴 성우 목소리를 골라 주세요.");
   }
   await db.project.update({ where: { id: project.id }, data: { likenessOkAt: new Date() } });
   // Tim 2026-12-04: payment comes here, right before making. Paid already (older stories) → start at once.
@@ -246,6 +248,16 @@ export async function lockLook(token: string, formData: FormData) {
     redirect(`/pay?id=${pay.id}`);
   }
   await lockAndStart(project.id);
+  refresh();
+}
+
+/** DEC-042 D2 A7 "누가 읽어 드릴까요?": 성우 / 제 목소리 그대로 / 제가 다시 읽을게요 (② has no narrator). */
+export async function pickReader(token: string, who: string) {
+  const { project } = await ctx(token, "look_confirm");
+  if (!isReader(who) || (who === "typecast" && project.videoKind === "talking")) throw new Error("다시 골라 주세요.");
+  if (who === "self_original" && !(await ownVoicePossible(project))) throw new Error("처음 녹음 그대로는 ‘말씀 그대로’ 글을 녹음으로 말씀하신 경우에만 쓸 수 있어요.");
+  await db.project.update({ where: { id: project.id }, data: { narrationVoice: who } });
+  await logEvent(project.id, "reader_picked", { who });
   refresh();
 }
 

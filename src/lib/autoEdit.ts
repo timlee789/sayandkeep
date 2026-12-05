@@ -8,6 +8,7 @@ import { db } from "./db";
 import { collectProgress } from "./collect";
 import { localPath, saveFile } from "./storage";
 import { onVercel } from "./where";
+import { cutAudio } from "./ownVoice";
 import sharp from "sharp";
 import { CARD_BOX, cardMaskPng, cardShadowPng, subtitlePng, subtitleScreens, talkOf, talkTimeline } from "./talking";
 
@@ -340,6 +341,12 @@ export async function renderAutoVideo(projectId: string) {
       else if (s.sound === "original" && s.originalTellingId) {
         const t = tellings.find((x) => x.id === s.originalTellingId);
         if (t?.audioPath) audio = await localPath(t.audioPath);
+        // DEC-042 D2 (설계 1-2 3): only the part of the recording with the quote (found by word times), not all of it
+        if (audio && s.clipTellingId === s.originalTellingId && s.clipStartSec !== null && s.clipEndSec !== null && s.clipEndSec > s.clipStartSec) {
+          const clip = path.join(dir, `clip${String(i).padStart(2, "0")}.m4a`);
+          await cutAudio(audio, s.clipStartSec, s.clipEndSec, clip);
+          audio = clip;
+        }
       }
       const audioSec = audio ? await duration(audio) : 0;
       // ② the scene lasts as long as the customer's reading (else the talking face freezes on its last frame)

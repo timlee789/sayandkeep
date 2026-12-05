@@ -161,3 +161,43 @@ export async function transcribeTelling(tellingId: string, provider = configured
     return null;
   }
 }
+
+// --- DEC-042 D2: word times ------------------------------------------------------------
+
+/** One heard word and when it was said (seconds from the start of the recording). */
+export type Word = { w: string; s: number; e: number };
+
+/**
+ * The words of a recording with their times, to cut it per scene (the customer's first recording, or one
+ * 30-second reading). OpenAI whisper-1 (verbose_json, word times; about $0.006 a minute) or, without an
+ * OpenAI key, ElevenLabs scribe_v1 (word times by default). Null when no service has a key; throws on errors.
+ */
+export async function wordTimes(audio: Buffer, mime: string): Promise<{ text: string; words: Word[]; model: string } | null> {
+  const p: SttProvider | null = hasKey("openai") ? "openai" : hasKey("elevenlabs") ? "elevenlabs" : null;
+  if (!p) return null;
+  const file = new Blob([new Uint8Array(audio)], { type: mime.split(";")[0] });
+  const form = new FormData();
+  form.append("file", file, `voice.${extFor(mime)}`);
+  let res: Response;
+  const model = p === "openai" ? "whisper-1" : "scribe_v1";
+  if (p === "openai") {
+    form.append("model", model);
+    form.append("language", "ko");
+    form.append("prompt", HINT);
+    form.append("response_format", "verbose_json");
+    form.append("timestamp_granularities[]", "word");
+    res = await fetch("https://api.openai.com/v1/audio/transcriptions", { method: "POST", headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` }, body: form });
+  } else {
+    form.append("model_id", model);
+    form.append("language_code", "ko");
+    form.append("timestamps_granularity", "word");
+    res = await fetch("https://api.elevenlabs.io/v1/speech-to-text", { method: "POST", headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY! }, body: form });
+  }
+  if (!res.ok) throw new Error(`${p} ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  const json = (await res.json()) as { text?: string; words?: { word?: string; text?: string; start: number; end: number; type?: string }[] };
+  const words = (json.words ?? [])
+    .filter((x) => !x.type || x.type === "word")
+    .map((x) => ({ w: (x.word ?? x.text ?? "").trim(), s: Number(x.start), e: Number(x.end) }))
+    .filter((x) => x.w && Number.isFinite(x.s) && Number.isFinite(x.e));
+  return { text: (json.text ?? "").trim(), words, model: `${p}:${model}` };
+}

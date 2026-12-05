@@ -51,7 +51,7 @@ const PHASE_OF: Record<string, number> = {
   draft_pending: 1, draft_generating: 1, draft_tim_review: 1, draft_failed: 1, draft_customer_review: 1, revising: 1, revision_tim: 1, approved: 1,
   look_style: 2, look_photo: 2, look_confirm: 2,
   scenario_generating: 3, scenario_tim_review: 3, scenario_failed: 3, scenario_approved: 3, scene_preparing: 3, scene_planning: 3, scene_plan_tim: 3,
-  pictures_review: 4, reading: 4, canceled: 6,
+  pictures_review: 4, reading: 4, voice_cutting: 4, canceled: 6,
   assets_ready: 5, video_rendering: 5, video_failed: 5, video_tim_review: 5, video_customer_review: 5, video_approved: 5,
   youtube_preparing: 5, youtube_review: 5, youtube_failed: 5,
   delivered: 6, video_comment: 6, done: 6,
@@ -145,6 +145,14 @@ export async function adminBoard() {
         if (Date.now() - since.getTime() > 24 * HOUR) {
           next = "tim";
           todo = "대본 읽기 24시간 지남 — 고객에게 연락하기";
+        }
+      }
+      // DEC-042 D2: the Mac worker cuts the recordings per scene in a minute or two; longer means it is off or failed
+      if (p.status === "voice_cutting") {
+        const since = moved.get(p.id) ?? p.updatedAt;
+        if (Date.now() - since.getTime() > 30 * 60 * 1000) {
+          next = "tim";
+          todo = "목소리 나누기가 30분 넘게 멈춤 — Mac 일꾼(npm run worker)과 기록 확인";
         }
       }
       if (p.status === "collecting_assets" && p.videoKind === "talking") {

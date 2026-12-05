@@ -358,3 +358,12 @@ body {
 .k details.k-fold > summary::before { content: "▸ "; }
 .k details.k-fold[open] > summary::before { content: "▾ "; }
 .k details.k-fold[open] { padding-bottom: 12px; }
+
+/* DEC-042 D2: 대본 읽기 in 30-second blocks — progress bar and the block being read */
+.k .k-meter { height: 12px; border-radius: 99px; background: var(--line); overflow: hidden; margin-top: 14px; }
+.k .k-meter i { display: block; height: 100%; background: var(--teal); border-radius: 99px; transition: width .3s; }
+.k .k-read.k-read-now { border-color: var(--teal); box-shadow: 0 4px 14px rgba(0, 0, 0, .06); }
+.k .k-read.k-read-now .k-read-text { font-size: calc(var(--fs) * 1.2); line-height: 1.8; }
+.k .k-read-text p { margin: 0 0 .5em; }
+.k .k-read-text p:last-child { margin-bottom: 0; }
+.k .k-read-text.k-small { font-size: calc(var(--fs) * .86); color: var(--mute); }

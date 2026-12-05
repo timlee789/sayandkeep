@@ -49,7 +49,7 @@ export async function storyPrice(long = false, kind: VideoKind = "pictures") {
   return priceOf(kind, long ? LONG_SEC : BASE_SEC);
 }
 /** What one story includes (DEC-017 4절 7). */
-export const INCLUDED = ["글 다듬기", `장면 그림 ${AI_IMAGE_BASE}장 · 움직이는 장면 ${AI_VIDEO_BASE}개까지 (6분은 두 배)`, "영상 만들기 전 그림 확인 · 장면마다 2번 고치기", VOICES.length ? `성우 목소리 (${VOICES.length}가지 중 고르기)` : "성우 목소리", "YouTube 올리기 준비"];
+export const INCLUDED = ["글 다듬기", `장면 그림 ${AI_IMAGE_BASE}장 · 움직이는 장면 ${AI_VIDEO_BASE}개까지 (6분은 두 배)`, "영상 만들기 전 그림 확인 · 장면마다 2번 고치기", VOICES.length ? `성우 목소리 (${VOICES.length}가지 중 고르기) 또는 고객님 목소리` : "성우 또는 고객님 목소리", "YouTube 올리기 준비"];
 
 export const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 

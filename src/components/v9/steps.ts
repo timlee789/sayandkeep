@@ -34,8 +34,10 @@ export const PARTS_V4: Part[] = [
   { step: 2, title: "마지막 확인", you: true, statuses: ["look_confirm"] },
   // Tim 2026-12-04: the pictures are shown first (by text), then the video; it ends with a text and the files
   { step: 3, title: "장면 그림 그리기", you: false, statuses: ["scenario_generating", "scenario_tim_review", "scenario_failed", "scenario_approved", "scene_preparing", "collecting_assets"] },
-  // DEC-038 ② 말하는 영상: the customer reads the script, scene by scene, and approves each recording
+  // DEC-038 ② 말하는 영상, and DEC-042 D2 ① 제가 다시 읽을게요: the customer reads the script in 30-second blocks
   { step: 3, title: "대본 읽어 녹음하기", you: true, statuses: ["reading"], maybe: true },
+  // DEC-042 D2: the Mac worker cuts the readings (or the first recording) per scene
+  { step: 3, title: "목소리 장면마다 나누기", you: false, statuses: ["voice_cutting"], maybe: true },
   { step: 3, title: "그림 보고 확인하기", you: true, statuses: ["pictures_review"] },
   {
     step: 3,
@@ -55,4 +57,4 @@ export function partOf(status: string, hasTopic: boolean, making?: string) {
 }
 
 /** Statuses where we (the site or Tim) are working and the customer only waits. */
-export const isWaiting = (status: string) => /(_making|polishing|fixing|hearing$|_generating|_revising|_preparing|_rendering|_tim_review|_revision_tim|_tim$|_failed|scenario_approved|collecting_assets|assets_ready)/.test(status);
+export const isWaiting = (status: string) => /(_making|polishing|fixing|hearing$|_generating|_revising|_preparing|_rendering|_tim_review|_revision_tim|_tim$|_failed|scenario_approved|collecting_assets|assets_ready|voice_cutting)/.test(status);

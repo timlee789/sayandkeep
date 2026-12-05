@@ -16,11 +16,11 @@ export const CHOICE_COOKIE = "sk_choice";
 
 export const KIND_NAME: Record<VideoKind, string> = { pictures: "그림 영상", talking: "말하는 영상" };
 export const KIND_LINE: Record<VideoKind, string> = {
-  pictures: "이야기를 그림으로 그리고, 성우 목소리가 읽어 드려요.",
+  pictures: "이야기를 그림으로 그리고, 성우나 고객님 목소리로 읽어요.",
   talking: "고객님 사진이 직접 말하는 모습으로 나오고, 고객님 목소리로 읽어요.",
 };
 export const KIND_POINTS: Record<VideoKind, string[]> = {
-  pictures: ["장면마다 그림 (수채화 · 애니메이션 중 고르기)", "성우 목소리 (샘플 듣고 고르기)", "사진은 있으면 그림에 참고"],
+  pictures: ["장면마다 그림 (수채화 · 애니메이션 중 고르기)", "목소리: 성우(샘플 듣고 고르기) 또는 고객님 목소리", "사진은 있으면 그림에 참고"],
   talking: ["장면마다 사진 같은 배경 그림", "고객님 사진이 고객님 목소리로 말해요 (화면 오른쪽 아래)", "글은 화면에 큰 자막으로", "사진 한 장과 대본 읽기가 필요해요"],
 };
 

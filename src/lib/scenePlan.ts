@@ -28,6 +28,8 @@ export const VOICE_LABEL: Record<string, string> = {
   typecast: "AI 목소리로 읽어 주세요",
   self: "제 목소리로 직접 읽을게요",
   mix: "제가 전에 한 말을 쓰고, 나머지는 AI 목소리로",
+  self_read: "제가 다시 읽을게요 (30초 묶음)", // DEC-042 D2
+  self_original: "제 목소리 그대로 (처음 녹음을 장면마다 잘라 씀)",
 };
 
 /** Always added to AI prompts, whatever was written (DEC-007 rule 4). */

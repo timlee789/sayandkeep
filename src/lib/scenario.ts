@@ -1,3 +1,4 @@
+import { customerVoice } from "./reader";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
@@ -92,13 +93,16 @@ const SYSTEM_V4 = SYSTEM.replace(
     "- 주인공(고객 본인)은 그림에 나와도 됩니다. 얼굴이 크게 보이는 장면(face \"close\")은 영상 전체에서 2~4개면 충분합니다. 다른 사람(가족 등)은 얼굴을 작게, 뒷모습이나 멀리 그립니다. 돌아가신 분은 그리지 않습니다. 한 장면에 물건은 3개 이하로 단순하게.",
   );
 
+/** DEC-042 D2: ① read in the customer's own voice (they read it again, or their first recording is cut per scene). */
+const SYSTEM_V4_OWN = SYSTEM_V4.replace("영상은 성우가 읽는 내레이션과", "영상은 고객 본인의 목소리로 읽는 내레이션과");
+
 /**
  * DEC-038 ② 말하는 영상: the customer reads every word (no narrator, no old recordings); each scene is a
  * photo-like background with no people (the customer's speaking face is put in the corner by code).
  */
 export const SYSTEM_TALK = SYSTEM.replace(
   "영상은 고객 본인이 대본을 읽어 녹음한 내레이션과 사진·영상 장면으로 만들어집니다.",
-  "영상은 고객 본인이 장면마다 대본을 읽어 녹음한 목소리와, 장면마다 사진처럼 보이는 배경 그림으로 만들어집니다. 화면 오른쪽 아래 흰 네모 안에 고객 얼굴이 말하는 모습이 나오고, 들릴 말은 화면에 큰 자막으로 나옵니다.",
+  "영상은 고객 본인의 목소리(대본을 읽은 녹음, 또는 처음 말씀하신 녹음)와, 장면마다 사진처럼 보이는 배경 그림으로 만들어집니다. 화면 오른쪽 아래 흰 네모 안에 고객 얼굴이 말하는 모습이 나오고, 들릴 말은 화면에 큰 자막으로 나옵니다.",
 )
   .replace(/- 고객이 실제로 녹음한 목소리\(voice_recordings\)[^\n]*/, "- sound는 \"narration\"입니다. 고객이 모든 문장을 직접 읽으므로 \"original\"은 쓰지 않고 originalRef, originalQuote는 null입니다.")
   .replace(
@@ -110,7 +114,8 @@ export const SYSTEM_TALK = SYSTEM.replace(
     "- 배경 그림(ai_image)의 visual에는 사람을 넣지 않습니다(말하는 사람은 코드가 따로 넣음). 이야기 속 장소·풍경·물건·빛·계절을 사진처럼 구체적으로. 화면 왼쪽 가운데에 큰 자막이, 오른쪽 아래에 말하는 사람이 들어가므로 그 두 곳에는 하늘·벽·물·들판처럼 무늬가 적은 것이 오게 합니다.",
   )
   .replace(/- face는 그림에서 주인공[^\n]*/, "- face는 모두 \"none\"입니다.")
-  .replace("장면 하나에 1~3문장.", "장면 하나에 1~2문장(읽어서 15초 안쪽).");
+  // DEC-042 D2 (설계 2-3): longer scenes — 3 minutes is 8~12 scenes, not 36 (the background stays calmer too)
+  .replace("장면 하나에 1~3문장.", "장면 하나에 2~4문장(읽어서 15~25초).");
 
 type SceneRow = {
   paragraphIds: string[];
@@ -204,7 +209,7 @@ async function callWriter(projectId: string, sm: ScenarioMaterial, key: string, 
         fallbacks: "default",
         thinking: { type: "adaptive" },
         output_config: { effort: "high", format: betaZodOutputFormat(ScenarioSchema) },
-        system: project.videoKind === "talking" ? SYSTEM_TALK : project.making === "v4" ? SYSTEM_V4 : SYSTEM,
+        system: project.videoKind === "talking" ? SYSTEM_TALK : project.making === "v4" ? (customerVoice(project.narrationVoice) ? SYSTEM_V4_OWN : SYSTEM_V4) : SYSTEM,
         messages: [{ role: "user", content }],
       })
       .finalMessage();

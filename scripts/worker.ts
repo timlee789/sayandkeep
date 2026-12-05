@@ -10,6 +10,7 @@ import { deletePhotoCopies, photoCopiesWanted } from "../src/lib/photoGone";
 import { autoApproveTick } from "../src/lib/autoApprove";
 import { picturesTick } from "../src/lib/pictures";
 import { timAlertTick } from "../src/lib/timAlert";
+import { cutVoice } from "../src/lib/ownVoice";
 
 /**
  * Mac worker (사이트 올리기 계획 v1, 방법 A). The site runs on Vercel; this runs on the Mac
@@ -17,6 +18,7 @@ import { timAlertTick } from "../src/lib/timAlert";
  * 2 seconds and does what Vercel cannot:
  *   - AI picture / video / fix jobs (AiJob rows)            → runAiJobs (relay)
  *   - projects waiting in "video_rendering"                 → renderAutoVideo (ffmpeg)
+ *   - projects waiting in "voice_cutting" (DEC-042 D2)      → cutVoice: the customer's recordings cut per scene (ffmpeg)
  *   - "pc_warm_wanted" events (customer tapped 고칠 곳)      → wake the PC early
  *   - "export_wanted" events (admin: 제작 꾸러미 내보내기)   → write the package to Work
  *   - "photo_copies_wanted" (v4 photo deleted on Vercel)    → delete its copies on Work and the PC
@@ -29,6 +31,7 @@ import { timAlertTick } from "../src/lib/timAlert";
  */
 
 const rendering = new Set<string>();
+const cutting = new Map<string, number>(); // project → when its voice cut was last tried (a failed one waits 10 minutes)
 const seen = new Set<string>();
 const since = new Date(Date.now() - 30 * 60 * 1000); // notes left while the worker was off (30 min)
 const log = (m: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${m}`);
@@ -57,6 +60,24 @@ async function tick() {
       .then((r) => log(r && "busy" in r ? `영상 엮기는 사이트가 하는 중 ${p.code}` : `영상 엮기 끝 ${p.code}`))
       .catch((e) => log(`영상 엮기 오류 ${p.code}: ${e instanceof Error ? e.message : e}`))
       .finally(() => rendering.delete(p.id));
+  }
+
+  // 2b. DEC-042 D2: the customer's voice — 30-second readings and the first recording cut per scene.
+  const voices = await db.project.findMany({ where: { status: "voice_cutting" }, select: { id: true, code: true } });
+  for (const p of voices) {
+    const tried = cutting.get(p.id);
+    if (tried !== undefined && (tried === 0 || Date.now() - tried < 10 * 60 * 1000)) continue;
+    cutting.set(p.id, 0); // 0: running now
+    log(`목소리 나누기 시작 ${p.code}`);
+    void cutVoice(p.id)
+      .then((r) => {
+        cutting.delete(p.id);
+        log(r ? `목소리 나누기 끝 ${p.code} (묶음 ${r.blocks}, 조각 ${r.pieces}, 처음 녹음 ${r.clips}, 못 찾음 ${r.missing}${r.left ? ` → 고객이 ${r.left}장면 읽기` : ""})` : `목소리 나누기 건너뜀 ${p.code}`);
+      })
+      .catch((e) => {
+        cutting.set(p.id, Date.now());
+        log(`목소리 나누기 오류 ${p.code}: ${e instanceof Error ? e.message : e} (10분 뒤 다시)`);
+      });
   }
 
   // 3. The customer's photo was deleted on Vercel: its copies on the Work drive and the PC go too.

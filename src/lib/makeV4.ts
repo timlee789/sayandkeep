@@ -128,18 +128,20 @@ export async function prepareV4(projectId: string) {
     if (!now.aiPrompt) await db.scene.update({ where: { id: s.id }, data: { aiPrompt: talking ? talkPrompt(now.visual) : scenePrompt(project, now.visual, now.depictsPerson ? 1 : 0) } });
   }
 
-  if (talking) {
-    // ② the customer reads now (scene by scene); the backgrounds and the person card are made meanwhile
-    await db.project.update({ where: { id: projectId }, data: { stage: 8, status: "reading", narrationVoice: "self" } });
-    await logEvent(projectId, "making_started", { scenarioId: sc.id, written, images, videos: 0, kind: "talking" });
+  // DEC-042 D2: who reads it (A7). The pictures are made meanwhile in every case.
+  //   self_read     → the customer reads now, in 30-second blocks ("reading"; ② always read before)
+  //   self_original → the Mac worker cuts the first recording per scene ("voice_cutting"); what it cannot find, the customer reads
+  //   typecast (①)  → Tim's narrator; a video with real-voice scenes first finds them in the recording ("voice_cutting")
+  const voice = (await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { narrationVoice: true } })).narrationVoice;
+  const reads = voice === "self_read" || voice === "self" || (talking && voice !== "self_original");
+  const cuts = voice === "self_original" || (!reads && sc.scenes.some((s) => s.sound === "original" && s.originalTellingId));
+  const status = reads ? "reading" : cuts ? "voice_cutting" : "collecting_assets";
+  await db.project.update({ where: { id: projectId }, data: { stage: 8, status, ...(talking && reads && voice !== "self_read" ? { narrationVoice: "self_read" } : {}) } });
+  await logEvent(projectId, "making_started", { scenarioId: sc.id, written, images, videos: talking ? 0 : videos, kind: talking ? "talking" : "picture", voice, next: status });
+  if (reads) {
     const { addText } = await import("./texts");
     await addText(projectId, "reading_ready").catch(() => null);
-    const queued = (await queueAllAiScenes(projectId)) + ((await queueCard(projectId)) ? 1 : 0);
-    if (queued > 0) await scheduleAiJobs(projectId);
-    return;
   }
-
-  await db.project.update({ where: { id: projectId }, data: { stage: 8, status: "collecting_assets" } });
-  await logEvent(projectId, "making_started", { scenarioId: sc.id, written, images, videos });
-  if ((await queueAllAiScenes(projectId)) > 0) await scheduleAiJobs(projectId);
+  const queued = (await queueAllAiScenes(projectId)) + (talking && (await queueCard(projectId)) ? 1 : 0);
+  if (queued > 0) await scheduleAiJobs(projectId);
 }
