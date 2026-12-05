@@ -453,7 +453,7 @@ model SceneAsset {
   tool          String? // for AI or Tim: comfyui | atlas | typecast | camera ...
   transcript    String? // narration: what the speech-to-text heard
   match         Float? // narration: how close it is to the script (0..1)
-  status        String // review (customer to check) | ok | redo | replaced | rejected
+  status        String // review (customer to check) | ok | redo | replaced | rejected | gone (② background photo deleted after the video)
   note          String? // customer's words when asking to redo
   // Feature A (설계 v2 2절, DEC-031): circle + words → fix only that part.
   // On the picture the customer circled: the request. On the fixed picture: parentAssetId points back.

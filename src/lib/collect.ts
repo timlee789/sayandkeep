@@ -40,7 +40,7 @@ export function narrationBy(scene: SceneWith, voice: string | null): "customer" 
 }
 
 export function sceneState(scene: SceneWith, voice: string | null, showingOk: (id: string) => boolean) {
-  const visuals = scene.assets.filter((a) => a.kind === "visual" && a.status !== "rejected");
+  const visuals = scene.assets.filter((a) => a.kind === "visual" && a.status !== "rejected" && a.status !== "gone"); // gone: a ② background photo deleted after the video
   const latest = visuals[0];
   let visual: Part;
   if (scene.choice === "title_card") visual = "done";

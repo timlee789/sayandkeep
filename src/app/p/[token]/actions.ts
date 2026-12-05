@@ -547,10 +547,8 @@ export async function approveVideo(token: string) {
   if (p.status !== "video_customer_review") return;
   await db.project.update({ where: { id: project.id }, data: { status: "video_approved" } });
   await logEvent(project.id, "video_approved");
-  if (p.lookPhotoId) {
-    const { deleteLookPhoto } = await import("@/lib/photoGone");
-    after(() => deleteLookPhoto(project.id, "video_approved"));
-  }
+  const { deleteCustomerPhotos } = await import("@/lib/photoGone");
+  after(() => deleteCustomerPhotos(project.id, "video_approved"));
   refresh();
 }
 

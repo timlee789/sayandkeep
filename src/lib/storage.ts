@@ -84,6 +84,12 @@ export async function fileInfo(key: string): Promise<{ size: number; contentType
   }
 }
 
+/** Only this machine's cached copy of a Blob file (the Mac worker, after the file was deleted on Vercel). */
+export async function removeCachedCopy(key: string): Promise<void> {
+  checkKey(key);
+  await rm(path.join(process.env.FILE_CACHE_DIR || path.join(os.tmpdir(), "sayandkeep-files"), key), { force: true });
+}
+
 /** Delete a stored file for good (Blob or disk), and this machine's cached copy if there is one. */
 export async function removeFile(key: string): Promise<void> {
   checkKey(key);

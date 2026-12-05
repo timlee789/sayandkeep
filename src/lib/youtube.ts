@@ -120,10 +120,9 @@ export async function makeYoutubePack(projectId: string) {
       const { addText } = await import("./texts");
       await addText(projectId, "video_ready");
       // The photo was only for drawing the main character; the pictures are final now.
-      if (project.lookPhotoId) {
-        const { deleteLookPhoto } = await import("./photoGone");
-        await deleteLookPhoto(projectId, "video_approved");
-      }
+      // Tim 2026-12-05: the ② background photos too.
+      const { deleteCustomerPhotos } = await import("./photoGone");
+      await deleteCustomerPhotos(projectId, "video_approved");
       return;
     }
     await db.project.update({ where: { id: projectId }, data: { status: "youtube_review" } });

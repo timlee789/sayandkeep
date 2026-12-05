@@ -311,8 +311,8 @@ export async function likeVideo(token: string) {
   const { makeYoutubePack } = await import("@/lib/youtube");
   after(() => makeYoutubePack(project.id));
   // A5 promise: the photo is deleted once the customer has the video.
-  const { deleteLookPhoto } = await import("@/lib/photoGone");
-  if (project.lookPhotoId) after(() => deleteLookPhoto(project.id, "video_approved"));
+  const { deleteCustomerPhotos } = await import("@/lib/photoGone");
+  after(() => deleteCustomerPhotos(project.id, "video_approved"));
   refresh();
 }
 

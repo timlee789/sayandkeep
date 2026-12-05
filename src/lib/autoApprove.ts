@@ -32,9 +32,9 @@ export async function approveVideoFor(projectId: string, by: "customer" | "auto"
   if (moved.count === 0) return false;
   await logEvent(projectId, "video_approved", by === "auto" ? { auto: true, days: AUTO_APPROVE_DAYS } : undefined);
   const { makeYoutubePack } = await import("./youtube");
-  const { deleteLookPhoto } = await import("./photoGone");
+  const { deleteCustomerPhotos } = await import("./photoGone");
   await makeYoutubePack(projectId);
-  await deleteLookPhoto(projectId, "video_approved");
+  await deleteCustomerPhotos(projectId, "video_approved");
   return true;
 }
 
