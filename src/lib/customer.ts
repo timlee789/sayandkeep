@@ -201,7 +201,7 @@ export async function startPaidStory(accountId: string, kind: VideoKind, sec: nu
 
 /** DEC-039: up to the moment Tim approves the scenes (the pictures start), the customer can cancel and get everything back. */
 const MAKING = new Set([
-  "scene_preparing", "collecting_assets", "reading", "pictures_review", "assets_ready", "video_rendering", "video_failed",
+  "scene_preparing", "collecting_assets", "reading", "voice_cutting", "pictures_review", "assets_ready", "video_rendering", "video_failed",
   "video_tim_review", "video_customer_review", "video_approved", "youtube_preparing", "youtube_review", "youtube_failed",
   "delivered", "video_comment", "done", "canceled",
 ]);
