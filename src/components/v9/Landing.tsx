@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { helpPhone } from "@/lib/customer";
 import { HelpButton } from "./Client";
+import { LandingFoot, MakerCard, PromiseStrip } from "./Promise";
 import { ServiceChooser } from "./Services";
 
 /**
  * The first page for everyone. Tim 2026-12-04: "첫 화면은 아주 간단하게, 긴 설명과 비용은 [도움]을 눌렀을 때".
  * So the page itself is one sentence and [시작하기]; how it works, the looks, the price and the questions
  * open from [도움]. No login, no AI, no database except the launch-price count.
+ * DEC-042 D6: under the service cards, three promises, who makes the videos, and a small footer.
  */
 
 const I = {
@@ -143,6 +145,9 @@ export async function Landing() {
         </div>
         <div className="wrap">
           <ServiceChooser />
+          <PromiseStrip />
+          <MakerCard />
+          <LandingFoot />
         </div>
       </main>
     </div>
@@ -198,6 +203,9 @@ function More() {
       </details>
       <Link className="k-btn k-white" href="/demo">
         견본으로 눌러 보기 (로그인 없이, 무료)
+      </Link>
+      <Link className="k-link" href="/promise" style={{ display: "block", textAlign: "center", marginTop: 10 }}>
+        우리의 약속 (환불 · 고치기 · 사진)
       </Link>
     </div>
   );

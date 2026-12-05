@@ -376,3 +376,24 @@ body {
 .L .svc-btn.svc-go { min-height: 68px; padding: 10px 14px; font-size: 1em; }
 .L .svc-btn.svc-go span { font-family: inherit; font-size: .8em; opacity: .9; }
 .L .svc-note { margin: 8px 0 0; font-size: .8em; color: var(--mute, #57534e); word-break: keep-all; }
+
+/* DEC-042 D6: the first page's promise strip, maker card and footer; /promise list */
+.L .promise-strip { list-style: none; margin: -28px auto 0; padding: 14px 16px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 22px; background: #fff; border: 1px solid #ebe3d4; border-radius: 18px; font-size: .85em; word-break: keep-all; max-width: 900px; }
+.L .promise-strip li { display: flex; gap: 6px; align-items: baseline; }
+.L .promise-strip span { color: var(--teal); font-weight: 800; }
+.L .promise-strip b { color: var(--deep); }
+.L .promise-strip a { color: inherit; }
+.L .maker { display: flex; gap: 16px; align-items: center; max-width: 620px; margin: 28px auto 0; padding: 18px; background: var(--sand); border-radius: 22px; text-align: left; }
+.L .maker-pic { flex: none; width: 76px; height: 76px; border-radius: 999px; object-fit: cover; background: var(--deep); color: #fff; display: flex; align-items: center; justify-content: center; font-family: var(--serif); font-weight: 700; font-size: 1.4em; }
+.L .maker-who { margin: 0; font-size: .8em; color: var(--mute); }
+.L .maker-who b { color: var(--ink); font-size: 1.15em; }
+.L .maker-says { margin: 4px 0 6px; font-size: .9em; word-break: keep-all; }
+.L .maker-link { color: var(--deep); font-weight: 800; text-decoration: underline; text-underline-offset: 4px; font-size: .85em; }
+.L .foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 10px; margin: 30px 0 0; padding: 18px 0 36px; border-top: 1px solid #ebe3d4; font-size: .8em; color: var(--mute); }
+.L .foot a { color: var(--deep); font-weight: 700; }
+.L .foot-c { flex-basis: 100%; text-align: center; font-size: .9em; }
+.k .k-promise { list-style: none; counter-reset: p; padding: 0; margin: 14px 0 0; display: flex; flex-direction: column; gap: 10px; }
+.k .k-promise li { counter-increment: p; background: #fff; border: 2px solid var(--line); border-radius: 18px; padding: 12px 14px 12px 52px; position: relative; }
+.k .k-promise li::before { content: counter(p); position: absolute; left: 12px; top: 12px; width: 28px; height: 28px; border-radius: 999px; background: var(--teal); color: #fff; font-weight: 800; font-size: 16px; display: flex; align-items: center; justify-content: center; }
+.k .k-promise b { display: block; color: var(--teal-d); }
+.k .k-promise span { display: block; font-size: calc(var(--fs) * .8); word-break: keep-all; }
