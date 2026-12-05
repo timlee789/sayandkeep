@@ -58,6 +58,8 @@ model Project {
   picturesAt      DateTime? // the latest "please look at the pictures" text (the 24 h start)
   picturesOkAt    DateTime? // the pictures were approved (by the customer, or after 24 h)
   deliveredAt     DateTime? // the "video is ready" text (3 days for "다르게 나왔어요", files 30 days)
+  youtubeUrl      String? // DEC-042 D1: the customer's own YouTube link (https://youtu.be/<id>), shared with the family
+  youtubeAt       DateTime? // when the customer gave the link
   renderClaimAt   DateTime? // who renders the video took it (the site or the Mac worker), so it is made once
   // DEC-038/039: two services, paid first; cancel before the pictures for a full refund
   videoKind       String    @default("pictures") // pictures (① 그림 영상, Typecast) | talking (② 말하는 영상: the customer's voice and face)

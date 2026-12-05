@@ -38,6 +38,7 @@ import { loadFile } from "@/lib/storage";
 import { cleanMark, planFix, queueFix, warmUpPc, type Mark } from "@/lib/sceneFix";
 import { runAiJobs } from "@/lib/aiGen";
 import { isLook, lockAndStart, writeCharacter } from "@/lib/look";
+import { youtubeLink } from "@/lib/youtubeLink";
 import { VOICES, voiceOf } from "@/lib/voices";
 import { approvePictures } from "@/lib/pictures";
 import { DIFFERENT_DAYS } from "@/lib/texts";
@@ -287,6 +288,26 @@ export async function reportDifferent(token: string, words: string) {
   if (!w) return;
   await db.project.update({ where: { id: project.id }, data: { status: "video_comment", videoComment: w } });
   await logEvent(project.id, "video_different", { words: w });
+  refresh();
+}
+
+/**
+ * DEC-042 D1: the customer put the video on their own YouTube and pastes the link here; the page
+ * then offers [가족에게 보내기] with that link. Empty or not a YouTube video link → a plain message.
+ */
+export async function saveYoutubeLink(token: string, formData: FormData) {
+  const { project } = await ctx(token, "delivered", "video_comment");
+  const url = youtubeLink(text(formData, "url", 500));
+  if (!url) throw new Error("YouTube 영상 주소가 아니에요. YouTube 앱에서 [공유] → [링크 복사]를 누른 뒤 붙여 넣어 주세요.");
+  await db.project.update({ where: { id: project.id }, data: { youtubeUrl: url, youtubeAt: new Date() } });
+  await logEvent(project.id, "youtube_link", { url });
+  refresh();
+}
+
+/** [주소 바꾸기]: back to the upload steps to paste another link. */
+export async function clearYoutubeLink(token: string) {
+  const { project } = await ctx(token, "delivered", "video_comment");
+  await db.project.update({ where: { id: project.id }, data: { youtubeUrl: null, youtubeAt: null } });
   refresh();
 }
 

@@ -342,3 +342,19 @@ body {
 .k .k-read-no { font-size: calc(var(--fs) * .72); font-weight: 800; color: var(--mute); }
 .k .k-read-text { font-size: calc(var(--fs) * 1.08); line-height: 1.7; margin: 0; word-break: keep-all; }
 .k .k-read audio { width: 100%; height: 40px; }
+
+/* DEC-042 D1: the YouTube upload steps on the delivered page */
+.k .k-yt-steps { list-style: none; counter-reset: yt; padding: 0; margin: 8px 0 0; display: grid; gap: 10px; }
+.k .k-yt-steps > li { counter-increment: yt; position: relative; background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 12px 14px 12px 54px; font-size: calc(var(--fs) * .85); }
+.k .k-yt-steps > li::before { content: counter(yt); position: absolute; left: 12px; top: 12px; width: 32px; height: 32px; border-radius: 50%; background: var(--teal); color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: 18px; }
+.k .k-yt-steps > li > b { display: block; font-size: 1.05em; }
+.k .k-yt-steps > li > span { display: block; color: var(--mute); margin-top: 2px; }
+.k .k-yt-steps .k-btn, .k .k-yt-steps .k-stack { margin-top: 8px; }
+.k .k-yt-steps .k-copy-row span { color: var(--ink); }
+.k .k-input.k-link-input { font-size: calc(var(--fs) * .8); font-weight: 600; text-align: left; letter-spacing: 0; }
+.k details.k-fold { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 0 14px; margin-top: 12px; font-size: calc(var(--fs) * .85); }
+.k details.k-fold > summary { cursor: pointer; font-weight: 800; padding: 12px 0; list-style: none; }
+.k details.k-fold > summary::-webkit-details-marker { display: none; }
+.k details.k-fold > summary::before { content: "▸ "; }
+.k details.k-fold[open] > summary::before { content: "▾ "; }
+.k details.k-fold[open] { padding-bottom: 12px; }

@@ -200,3 +200,61 @@ export function CopyButton({ text, label = "복사", className = "k-btn k-white 
     </button>
   );
 }
+
+/**
+ * DEC-042 D1: send the video's YouTube link to the family — the phone's own share sheet (카카오톡,
+ * 문자, 메일…). Phones or browsers without one: the words and link are copied to paste anywhere.
+ */
+export function ShareButton({ url, words, label = "📤 가족에게 보내기", className = "k-btn k-primary" }: { url: string; words: string; label?: string; className?: string }) {
+  const [note, setNote] = useState<string | null>(null);
+  return (
+    <>
+      <button
+        type="button"
+        className={className}
+        onClick={async () => {
+          setNote(null);
+          if (navigator.share) {
+            try {
+              await navigator.share({ text: words, url });
+              return;
+            } catch (e) {
+              if (e instanceof DOMException && e.name === "AbortError") return; // closed the sheet
+            }
+          }
+          try {
+            await navigator.clipboard.writeText(`${words}\n${url}`);
+            setNote("링크를 복사했어요. 카카오톡이나 문자 창에 붙여 넣어 보내세요.");
+          } catch {
+            setNote(`이 주소를 길게 눌러 복사해 보내세요: ${url}`);
+          }
+        }}
+      >
+        {label}
+      </button>
+      {note && <p className="k-note" style={{ marginTop: 6 }}>{note}</p>}
+    </>
+  );
+}
+
+/** DEC-042 D1: paste the YouTube link back (server action; a wrong link shows its message here). */
+export function YoutubeLinkForm({ action }: { action: (f: FormData) => Promise<void> }) {
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <form
+      className="k-stack"
+      action={async (f) => {
+        setErr(null);
+        try {
+          await action(f);
+        } catch (e) {
+          setErr(e instanceof Error ? e.message : "다시 한 번 눌러 주세요.");
+        }
+      }}
+    >
+      <input className="k-input k-link-input" name="url" inputMode="url" autoComplete="off" placeholder="https://youtu.be/…" aria-label="YouTube 영상 주소" />
+      {err && <p className="k-warn">{err}</p>}
+      <Submit>이 주소로 할게요</Submit>
+    </form>
+  );
+}
