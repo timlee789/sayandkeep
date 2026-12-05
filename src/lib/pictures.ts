@@ -50,6 +50,8 @@ export async function approvePictures(projectId: string, by: "customer" | "auto"
   for (const s of sc?.scenes ?? []) {
     if (s.choice !== "ai_video") continue;
     const pic = await db.sceneAsset.findFirst({ where: { sceneId: s.id, kind: "visual", status: "ok", mime: { startsWith: "image/" } }, orderBy: { createdAt: "desc" } });
+    // DEC-042 D3: the customer's own photo is not made to move by the AI (a still photo with the slow push-in)
+    if (pic?.source === "customer") continue;
     if (pic && (await queueClip(s.id, pic.id))) clips++;
   }
   // DEC-038 ②: the approved readings are lip-synced to the person card (the PC), piece by piece

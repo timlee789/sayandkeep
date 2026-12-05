@@ -4,7 +4,7 @@ import { removeFile } from "@/lib/storage";
 import { backgroundScene, setCustomerBackground } from "@/lib/backgroundPhoto";
 
 /**
- * ② 말하는 영상: the customer's own photo as one scene's background (Tim 2026-12-05).
+ * The customer's own photo for one scene: ② 말하는 영상 background (Tim 2026-12-05), ① scene picture (DEC-042 D3).
  * Form: file (or blobKey in production), sceneId. Only the customer's own link (DEC-008).
  */
 export async function POST(request: Request, ctx: RouteContext<"/api/p/[token]/background">) {
