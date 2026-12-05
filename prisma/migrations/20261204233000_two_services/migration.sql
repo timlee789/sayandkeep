@@ -1,0 +1,6 @@
+ALTER TABLE "Project" ADD COLUMN "videoKind" TEXT NOT NULL DEFAULT 'pictures';
+ALTER TABLE "Project" ADD COLUMN "canceledAt" TIMESTAMP(3);
+ALTER TABLE "Project" ADD COLUMN "readingOkAt" TIMESTAMP(3);
+ALTER TABLE "Project" ADD COLUMN "talkCardPath" TEXT;
+ALTER TABLE "Payment" ADD COLUMN "targetSec" INTEGER;
+ALTER TABLE "Payment" ADD COLUMN "refundedAt" TIMESTAMP(3);

@@ -112,6 +112,20 @@ export async function makeYoutubePack(projectId: string) {
       update: { titles, description, thumbs, title: titles[0], thumb: 0, approvedAt: null },
       create: { projectId, titles, description, thumbs, title: titles[0], thumb: 0 },
     });
+    // Tim 2026-12-04: v4 ends here — the pack goes out with the video by text, nothing more to choose
+    if (project.making === "v4" && project.picturesOkAt) {
+      await db.youtubePack.update({ where: { projectId }, data: { approvedAt: new Date() } });
+      await db.project.update({ where: { id: projectId }, data: { status: "delivered" } });
+      await logEvent(projectId, "youtube_pack_ready");
+      const { addText } = await import("./texts");
+      await addText(projectId, "video_ready");
+      // The photo was only for drawing the main character; the pictures are final now.
+      if (project.lookPhotoId) {
+        const { deleteLookPhoto } = await import("./photoGone");
+        await deleteLookPhoto(projectId, "video_approved");
+      }
+      return;
+    }
     await db.project.update({ where: { id: projectId }, data: { status: "youtube_review" } });
     await logEvent(projectId, "youtube_pack_ready");
   } catch (error) {

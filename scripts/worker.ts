@@ -1,13 +1,15 @@
 import { dbWhere, workerEnvFound } from "./workerEnv"; // must stay first: loads .env.worker before the DB client
 import { db } from "../src/lib/db";
 import { ACTIVE, runAiJobs } from "../src/lib/aiGen";
-import { renderAutoVideo } from "../src/lib/autoEdit";
+import { CLAIM_STALE_MS, renderAutoVideo } from "../src/lib/autoEdit";
 import { warmUpPc } from "../src/lib/sceneFix";
 import { exportPackage } from "../src/lib/collect";
 import { usesBlob } from "../src/lib/storage";
 import { writeBeat } from "../src/lib/workerBeat";
 import { deletePhotoCopies, photoCopiesWanted } from "../src/lib/photoGone";
 import { autoApproveTick } from "../src/lib/autoApprove";
+import { picturesTick } from "../src/lib/pictures";
+import { timAlertTick } from "../src/lib/timAlert";
 
 /**
  * Mac worker (사이트 올리기 계획 v1, 방법 A). The site runs on Vercel; this runs on the Mac
@@ -19,6 +21,8 @@ import { autoApproveTick } from "../src/lib/autoApprove";
  *   - "export_wanted" events (admin: 제작 꾸러미 내보내기)   → write the package to Work
  *   - "photo_copies_wanted" (v4 photo deleted on Vercel)    → delete its copies on Work and the PC
  *   - v4 videos the customer has not answered for 7 days   → approved (once a minute)
+ *   - v4 pictures not answered for 24 hours → approved; fixes not looked at → "고친 그림" text (once a minute)
+ *   - Tim's to-dos (texts to send, narration, video check) → a macOS notification (every 10 s)
  * Run with the production settings (DATABASE_URL of Neon, BLOB_READ_WRITE_TOKEN):
  *   npm run worker
  * Do not run it against the development DB while `npm run dev` is doing the same work.
@@ -37,13 +41,20 @@ async function tick() {
   }
 
   // 2. Video renders (a failed render becomes "video_failed", so it is not tried again and again).
-  const renders = await db.project.findMany({ where: { status: "video_rendering" }, select: { id: true, code: true } });
+  // (one the site is rendering right now has a fresh claim: leave it)
+  const renders = await db.project.findMany({
+    where: {
+      status: "video_rendering",
+      OR: [{ renderClaimAt: null }, { renderClaimAt: { lt: new Date(Date.now() - CLAIM_STALE_MS) } }],
+    },
+    select: { id: true, code: true },
+  });
   for (const p of renders) {
     if (rendering.has(p.id)) continue;
     rendering.add(p.id);
     log(`영상 엮기 시작 ${p.code}`);
     void renderAutoVideo(p.id)
-      .then(() => log(`영상 엮기 끝 ${p.code}`))
+      .then((r) => log(r && "busy" in r ? `영상 엮기는 사이트가 하는 중 ${p.code}` : `영상 엮기 끝 ${p.code}`))
       .catch((e) => log(`영상 엮기 오류 ${p.code}: ${e instanceof Error ? e.message : e}`))
       .finally(() => rendering.delete(p.id));
   }
@@ -107,6 +118,17 @@ async function main() {
           if (remind.length) log(`자동 승인 3일 전 문자 차례: ${remind.join(", ")}`);
         })
         .catch((e) => log(`자동 승인 오류: ${e instanceof Error ? e.message : e}`));
+    if (beat % 30 === 0)
+      await picturesTick()
+        .then(({ approved, texted }) => {
+          if (approved.length) log(`그림 24시간 지나 그대로 진행: ${approved.join(", ")}`);
+          if (texted.length) log(`고친 그림 문자 차례: ${texted.join(", ")}`);
+        })
+        .catch((e) => log(`그림 확인 오류: ${e instanceof Error ? e.message : e}`));
+    if (beat % 5 === 0)
+      await timAlertTick()
+        .then((shown) => shown.length && log(`Tim 알림: ${shown.join(", ")}`))
+        .catch((e) => log(`Tim 알림 오류: ${e instanceof Error ? e.message : e}`));
     if (++beat % 30 === 0) log("살아 있음");
     await new Promise((r) => setTimeout(r, 2000));
   }

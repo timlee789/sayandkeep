@@ -3,6 +3,7 @@ import { helpPhone } from "@/lib/customer";
 import Link from "next/link";
 import { BackHistory, HelpButton } from "./Client";
 import { StepMap } from "./StepMap";
+import { CancelStory } from "./Cancel";
 import { isWaiting, partOf } from "./steps";
 
 export { STEPS } from "./steps";
@@ -65,6 +66,7 @@ export function Shell({
       </header>
       <main>
         {children}
+        {map && <CancelStory token={map.token} />}
         {step >= 0 && (
           <p className="k-mute k-small" style={{ textAlign: "center", marginTop: 28 }}>
             하신 것은 저장돼요.{" "}
@@ -93,9 +95,9 @@ export function Waiting({ icon = "⏳", title, body }: { icon?: string; title: s
   );
 }
 
-/** 전화번호 · 확인 번호 · 결제 (coming back: only the first two). */
-export function GateDots({ n, back }: { n: number; back?: boolean }) {
-  const t = back ? ["전화번호", "확인 번호"] : ["전화번호", "확인 번호", "결제"];
+/** 전화번호 · 확인 번호 (Tim 2026-12-04: payment moved to the end, right before making). */
+export function GateDots({ n }: { n: number; back?: boolean }) {
+  const t = ["전화번호", "확인 번호"];
   return (
     <div className="k-mini">
       {t.map((x, i) => (

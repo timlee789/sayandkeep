@@ -83,6 +83,8 @@ export const MAKING_STATUSES = [
   "video_failed",
   "video_tim_review",
   "video_comment",
+  "youtube_preparing",
+  "youtube_failed",
 ];
 
 export type CharacterMeta = { age: number | null; gender: "man" | "woman"; hair: string };
@@ -174,4 +176,27 @@ export async function writeCharacter(projectId: string) {
     await db.job.create({ data: { projectId, type: "character", key, status: "failed", model: claudeModel(), error: describeError(error) } });
     return null;
   }
+}
+
+/**
+ * A7 done and paid → lock the story and start making it (Tim 2026-12-04: payment comes right before this).
+ * Only from the last check, after the likeness box was ticked. Returns false when it is not ready.
+ */
+export async function lockAndStart(projectId: string) {
+  const p = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  const talking = p.videoKind === "talking"; // DEC-038 ②: no style; the photo is required; the customer reads it
+  if (p.status !== "look_confirm" || !p.likenessOkAt || !p.paidAt || (!talking && !p.look) || (talking ? !p.lookPhotoId : !p.lookPhotoId && !p.lookWords)) return false;
+  const moved = await db.project.updateMany({
+    where: { id: projectId, status: "look_confirm" },
+    data: { lockedAt: new Date(), stage: 6, status: "scenario_generating", narrationVoice: talking ? "self" : (p.narrationVoice ?? "typecast") },
+  });
+  if (!moved.count) return false;
+  await logEvent(projectId, "look_locked", { look: p.look, photo: Boolean(p.lookPhotoId), kind: p.videoKind });
+  const { after } = await import("next/server");
+  const { startScenario } = await import("./story");
+  after(async () => {
+    if (!(await db.project.findUniqueOrThrow({ where: { id: projectId } })).character) await writeCharacter(projectId);
+    await startScenario(projectId);
+  });
+  return true;
 }

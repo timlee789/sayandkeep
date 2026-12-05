@@ -74,6 +74,20 @@ export async function collectProgress(projectId: string) {
 export async function maybeReady(projectId: string) {
   const p = await collectProgress(projectId);
   if (!p) return;
+  // Tim 2026-12-04: v4 shows the pictures first; the video waits until they are approved
+  // and every clip from them is made (a clip that failed leaves its approved picture).
+  if (p.project.making === "v4" && p.project.status === "collecting_assets") {
+    const { ACTIVE } = await import("./aiGen");
+    if (await db.aiJob.count({ where: { projectId, step: { in: ACTIVE } } })) return;
+    if (!p.project.picturesOkAt) {
+      const pictured = p.rows.every((r) => r.visual === "done" || r.visual === "review");
+      if (pictured && p.rows.some((r) => r.visual === "review")) {
+        const { picturesIn } = await import("./pictures");
+        await picturesIn(projectId);
+      }
+      return;
+    }
+  }
   if (p.allDone && p.project.status === "collecting_assets") {
     await db.project.update({ where: { id: projectId }, data: { status: "assets_ready" } });
     await db.event.create({ data: { projectId, type: "assets_ready" } });
@@ -127,7 +141,7 @@ export async function addAsset(input: {
   tool?: string | null;
   audio?: Buffer;
 }) {
-  const scene = await db.scene.findUniqueOrThrow({ where: { id: input.sceneId }, include: { scenario: { select: { project: { select: { making: true } } } } } });
+  const scene = await db.scene.findUniqueOrThrow({ where: { id: input.sceneId }, include: { scenario: { select: { project: { select: { making: true, picturesOkAt: true } } } } } });
   let transcript: string | null = null;
   let match: number | null = null;
   if (input.kind === "narration" && input.audio) {
@@ -147,8 +161,10 @@ export async function addAsset(input: {
     data: { status: "replaced" },
   });
   // AI pictures are shown to the customer first (DEC-007 4). The customer's own files are theirs.
-  // Design v4: the customer is not asked about single pictures — Tim checks the whole video (T2).
-  const status = input.source === "ai" && scene.scenario.project.making !== "v4" ? "review" : "ok";
+  // Design v4: Tim 2026-12-04 — the pictures are shown to the customer before the video (all on one
+  // page, approved together); the clips made from them after that are not asked about.
+  const v4 = scene.scenario.project.making === "v4";
+  const status = input.source === "ai" && (!v4 || (input.kind === "visual" && !scene.scenario.project.picturesOkAt && input.mime.startsWith("image/"))) ? "review" : "ok";
   const asset = await db.sceneAsset.create({
     data: {
       sceneId: scene.id,

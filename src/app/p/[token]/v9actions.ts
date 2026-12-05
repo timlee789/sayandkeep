@@ -27,13 +27,20 @@ import {
   startHearing,
   startScenario,
   keepShort,
+  saveCustomerEdit,
+  afterLongPaid,
+  splitStory,
 } from "@/lib/story";
-import { openAddon } from "@/lib/customer";
+import { AI_IMAGE_BASE, AI_VIDEO_BASE, LONG_SEC, applyAddon, cancelStory, openAddon, openStoryPayment, openUpgrade } from "@/lib/customer";
+import { aiLimits, lengthFor } from "@/lib/price";
 import { MAX_AI_REDOS, maybeReady } from "@/lib/collect";
 import { loadFile } from "@/lib/storage";
 import { cleanMark, planFix, queueFix, warmUpPc, type Mark } from "@/lib/sceneFix";
 import { runAiJobs } from "@/lib/aiGen";
-import { isLook, writeCharacter } from "@/lib/look";
+import { isLook, lockAndStart, writeCharacter } from "@/lib/look";
+import { VOICES, voiceOf } from "@/lib/voices";
+import { approvePictures } from "@/lib/pictures";
+import { DIFFERENT_DAYS } from "@/lib/texts";
 
 /** Customer UI v9 actions. Every one checks the link and the step it is allowed in. */
 async function ctx(token: string, ...statuses: string[]) {
@@ -79,10 +86,21 @@ export async function writeStory(token: string, formData: FormData) {
   refresh();
 }
 
+/** [방금 녹음 다시 하기] (Tim 2026-12-04): the last story recording is left out, then the customer says it again. */
+export async function dropLastStory(token: string, tellingId: string) {
+  const { project } = await ctx(token, "telling");
+  const last = await db.telling.findFirst({ where: { projectId: project.id, part: "story", excluded: false }, orderBy: { createdAt: "desc" } });
+  if (!last || last.id !== tellingId) return; // only the newest one, and only if the page is up to date
+  await db.telling.update({ where: { id: last.id }, data: { excluded: true } });
+  await logEvent(project.id, "telling_dropped", { tellingId: last.id, kind: last.kind });
+  refresh();
+}
+
 /** "다 했어요, 글로 만들어 주세요" */
 export async function doneTelling(token: string) {
   const { project } = await ctx(token, "telling");
-  if (!project.topic) return;
+  // v4: no topic page any more — the topic is named from the story while it is being written (startHearing)
+  if (!project.topic && project.making !== "v4") return;
   const n = await db.telling.count({ where: { projectId: project.id, part: "story", excluded: false } });
   if (!n) throw new Error("아직 들려주신 이야기가 없어요.");
   await db.project.update({ where: { id: project.id }, data: { status: "hearing", stage: 5 } });
@@ -115,18 +133,22 @@ export async function unclearFix(token: string, spotId: string, words: string) {
   refresh();
 }
 
-/** B1 [🗣 말씀 그대로 쓸게요] (after the confirm) — and the small button on B2 */
-export async function useOwnWords(token: string) {
+/** B1 [🗣 말씀 그대로 쓸게요] (after the confirm) — and the small button on B2. On B1 the text may have been edited. */
+export async function useOwnWords(token: string, formData?: FormData) {
   const { project } = await ctx(token, "own_review", "draft_customer_review");
+  if (project.status === "own_review" && formData?.has("text")) await saveCustomerEdit(project.id, "own", text(formData));
   await approveText(project.id, "own");
   after(() => startScenario(project.id));
   refresh();
 }
 
-/** B1 [✨ AI가 다듬어 주세요] */
-export async function askPolish(token: string) {
+/** B1 [✨ AI가 다듬어 주세요] — from the own text as the customer left it (edited or not). */
+export async function askPolish(token: string, formData?: FormData) {
   const { project } = await ctx(token, "own_review");
+  const edited = formData?.has("text") ? await saveCustomerEdit(project.id, "own", text(formData)) : false;
   await db.draft.updateMany({ where: { projectId: project.id, kind: "own", status: "customer_review" }, data: { status: "superseded" } });
+  // an edited own text makes the polished text from before out of date
+  if (edited) await db.draft.updateMany({ where: { projectId: project.id, kind: "polished", status: "parked" }, data: { status: "superseded" } });
   // came back from the polished text with "‹ 이전": show it again instead of polishing again
   if (!(await unparkPolished(project.id))) {
     await db.project.update({ where: { id: project.id }, data: { status: "polishing" } });
@@ -161,9 +183,10 @@ export async function fixAgain(token: string, fixId: string, words: string) {
   refresh();
 }
 
-/** E — "다듬은 글로 정할까요?" */
-export async function usePolished(token: string) {
+/** E — "다듬은 글로 정할까요?" (v4: with the customer's own edits) */
+export async function usePolished(token: string, formData?: FormData) {
   const { project } = await ctx(token, "draft_customer_review");
+  if (formData?.has("text")) await saveCustomerEdit(project.id, "polished", text(formData));
   await approveText(project.id, "polished");
   after(() => startScenario(project.id));
   refresh();
@@ -207,14 +230,52 @@ export async function lookWords(token: string, words: string) {
 export async function lockLook(token: string, formData: FormData) {
   const { project } = await ctx(token, "look_confirm");
   if (formData.get("likeness") !== "on") throw new Error("맨 아래 네모를 눌러 주세요.");
-  if (!project.look || (!project.lookPhotoId && !project.lookWords)) throw new Error("그림체와 사진(또는 모습 설명)이 필요해요.");
-  const now = new Date();
-  await db.project.update({ where: { id: project.id }, data: { likenessOkAt: now, lockedAt: now, stage: 6, status: "scenario_generating", narrationVoice: project.narrationVoice ?? "typecast" } });
-  await logEvent(project.id, "look_locked", { look: project.look, photo: Boolean(project.lookPhotoId) });
-  after(async () => {
-    if (!(await db.project.findUniqueOrThrow({ where: { id: project.id } })).character) await writeCharacter(project.id);
-    await startScenario(project.id);
-  });
+  if (project.videoKind === "talking") {
+    // DEC-038 ② 말하는 영상: one photo, the customer's own voice (read later, scene by scene)
+    if (!project.lookPhotoId) throw new Error("사진 한 장을 올려 주세요.");
+  } else {
+    if (!project.look || (!project.lookPhotoId && !project.lookWords)) throw new Error("그림체와 사진(또는 모습 설명)이 필요해요.");
+    if (VOICES.length && !voiceOf(project.voicePick)) throw new Error("읽어 드릴 목소리를 골라 주세요.");
+  }
+  await db.project.update({ where: { id: project.id }, data: { likenessOkAt: new Date() } });
+  // Tim 2026-12-04: payment comes here, right before making. Paid already (older stories) → start at once.
+  if (!project.paidAt) {
+    if (!project.accountId) throw new Error("담당자에게 말씀해 주세요.");
+    const pay = await openStoryPayment(project.accountId, project.id);
+    redirect(`/pay?id=${pay.id}`);
+  }
+  await lockAndStart(project.id);
+  refresh();
+}
+
+/** A7: the narrator, from Tim's Typecast samples (lib/voices.ts). */
+export async function pickVoice(token: string, key: string) {
+  const { project } = await ctx(token, "look_confirm");
+  if (!voiceOf(key)) throw new Error("목소리를 다시 골라 주세요.");
+  await db.project.update({ where: { id: project.id }, data: { voicePick: key } });
+  await logEvent(project.id, "voice_picked", { key });
+  refresh();
+}
+
+// Tim 2026-12-04: the pictures first, then the video -----------------------------------
+
+/** [이 그림들로 영상 만들어 주세요] */
+export async function okPictures(token: string) {
+  const { project } = await ctx(token, "pictures_review");
+  const done = await approvePictures(project.id, "customer");
+  if (!done) throw new Error("그림을 고치고 있어요. 다 되면 눌러 주세요.");
+  refresh();
+}
+
+/** The finished video differs from the approved story or pictures (3 days after the text). */
+export async function reportDifferent(token: string, words: string) {
+  const { project } = await ctx(token, "delivered");
+  const until = project.deliveredAt ? project.deliveredAt.getTime() + DIFFERENT_DAYS * 24 * 3600 * 1000 : 0;
+  if (Date.now() > until) throw new Error(`완성하고 ${DIFFERENT_DAYS}일이 지나 받을 수 없어요. 담당자에게 연락해 주세요.`);
+  const w = words.trim().slice(0, 2000);
+  if (!w) return;
+  await db.project.update({ where: { id: project.id }, data: { status: "video_comment", videoComment: w } });
+  await logEvent(project.id, "video_different", { words: w });
   refresh();
 }
 
@@ -344,14 +405,83 @@ export async function lengthShort(token: string) {
 export async function buyAddon(token: string, kind: "long" | "clips") {
   const { project } = await ctx(token, ...(kind === "long" ? ["scenario_length"] : ["scene_planning"]));
   if (!project.accountId) throw new Error("담당자에게 말씀해 주세요.");
+  // Tim 2026-12-04: a story not paid yet chooses 6 minutes now and pays it with the story at the end ($5 more).
+  // longPaid then means "6 minutes chosen"; the price at A7 and on the pay page follows targetSec.
+  if (kind === "long" && !project.paidAt) {
+    await db.project.update({
+      where: { id: project.id },
+      data: { longPaid: true, targetSec: LONG_SEC, aiImageMax: { increment: AI_IMAGE_BASE }, aiVideoMax: { increment: AI_VIDEO_BASE } },
+    });
+    if (await afterLongPaid(project.id)) after(() => startScenario(project.id));
+    refresh();
+    return;
+  }
   const pay = await openAddon(project.accountId, project.id, kind);
   redirect(`/pay/checkout?id=${pay.id}&m=card`);
+}
+
+// ② 대본 읽기 (DEC-038) ------------------------------------------------------------
+
+/** [좋아요, 이걸로 할게요] on one scene's recording. */
+export async function okReading(token: string, assetId: string) {
+  const { project } = await ctx(token, "reading");
+  const n = await db.sceneAsset.updateMany({ where: { id: assetId, kind: "narration", status: "review", scene: { scenario: { projectId: project.id, status: "approved" } } }, data: { status: "ok" } });
+  if (n.count) await logEvent(project.id, "reading_ok", { assetId });
+  refresh();
+}
+
+/** [다 읽었어요 · 넘어가기] */
+export async function doneReading(token: string) {
+  const { project } = await ctx(token, "reading");
+  const { finishReading } = await import("@/lib/reading");
+  if (!(await finishReading(project.id))) throw new Error("아직 [좋아요]를 누르지 않은 장면이 있어요.");
+  refresh();
+}
+
+// 취소 (DEC-039) --------------------------------------------------------------
+
+/** [취소하고 전액 돌려받기] — only before the pictures start (canCancel). */
+export async function cancelMine(token: string) {
+  const { project } = await ctx(token);
+  if (!project.accountId || !(await cancelStory(project.accountId, project.id))) throw new Error("지금은 취소할 수 없어요. [도움]을 눌러 주세요.");
+  redirect(`/p/${token}`);
+}
+
+/** DEC-039 [$5 더 내고 6분으로 할게요]: the difference to the longer length. */
+export async function lengthUpgrade(token: string, sec: number) {
+  const { project } = await ctx(token, "scenario_length");
+  if (!project.accountId) throw new Error("담당자에게 말씀해 주세요.");
+  const to = lengthFor(sec);
+  if (!to || to <= project.targetSec) throw new Error("지금은 할 수 없는 일이에요. 화면을 새로 열어 주세요.");
+  // an older story not paid yet: the new length is paid with the story at the end
+  if (!project.paidAt) {
+    await db.project.update({ where: { id: project.id }, data: { targetSec: to, longPaid: true, ...aiLimits(to) } });
+    if (await afterLongPaid(project.id)) after(() => startScenario(project.id));
+    refresh();
+    return;
+  }
+  const pay = await openUpgrade(project.accountId, project.id, to);
+  if (pay.amountCents === 0) {
+    await applyAddon(pay.id, "free");
+    if (await afterLongPaid(project.id)) after(() => startScenario(project.id));
+    refresh();
+    return;
+  }
+  redirect(`/pay/checkout?id=${pay.id}&m=card`);
+}
+
+/** DEC-039 [두 편으로 나눌게요]: this story keeps the first part; the rest waits as a new story to be paid. */
+export async function lengthSplit(token: string) {
+  const { project } = await ctx(token, "scenario_length");
+  if (!project.accountId) throw new Error("담당자에게 말씀해 주세요.");
+  await splitStory(project.id);
+  refresh();
 }
 
 // ④ 영상 ------------------------------------------------------------------
 
 export async function redoPicture(token: string, assetId: string, words: string) {
-  await ctx(token, "collecting_assets");
+  await ctx(token, "collecting_assets", "pictures_review");
   const f = new FormData();
   f.set("note", words);
   const { redoAsset } = await import("./actions");
@@ -376,12 +506,12 @@ export type FixAnswer = { plan: string; question?: string; found?: Mark | null; 
 /** A3 → A4: circle + words → "이렇게 고칠게요" (or A4-2 when they do not match). Nothing is changed yet. */
 /** A1 "고칠 곳이 있어요" / A6 "아직이에요": wake the PC while the customer circles and talks. */
 export async function warmUpForFix(token: string) {
-  const { project } = await ctx(token, "collecting_assets");
+  const { project } = await ctx(token, "collecting_assets", "pictures_review");
   await warmUpPc(project);
 }
 
 export async function planSceneFix(token: string, assetId: string, mark: Mark, words: string): Promise<FixAnswer> {
-  const { project } = await ctx(token, "collecting_assets");
+  const { project } = await ctx(token, "collecting_assets", "pictures_review");
   const a = await pictureToFix(project.id, assetId);
   const m = cleanMark(mark);
   const w = words.trim().slice(0, 1000);
@@ -405,7 +535,7 @@ export async function planSceneFix(token: string, assetId: string, mark: Mark, w
 
 /** A4-2 "네, 그거예요": use the place Claude found instead of the customer's circle. */
 export async function acceptFixGuess(token: string, assetId: string): Promise<Mark | null> {
-  const { project } = await ctx(token, "collecting_assets");
+  const { project } = await ctx(token, "collecting_assets", "pictures_review");
   const a = await pictureToFix(project.id, assetId);
   const found = cleanMark((a.editAsk as { found?: Mark } | null)?.found);
   if (found) await db.sceneAsset.update({ where: { id: a.id }, data: { mark: found } });
@@ -414,7 +544,7 @@ export async function acceptFixGuess(token: string, assetId: string): Promise<Ma
 
 /** A4 "네, 고쳐 주세요": counts as one of the two redos (DEC-007 4) and starts the fix on the RTX 5090. */
 export async function confirmSceneFix(token: string, assetId: string) {
-  const { project } = await ctx(token, "collecting_assets");
+  const { project } = await ctx(token, "collecting_assets", "pictures_review");
   const a = await pictureToFix(project.id, assetId);
   if (!a.editPrompt || !a.mark) throw new Error("고칠 곳과 말씀을 먼저 알려 주세요.");
   await db.sceneAsset.update({ where: { id: a.id }, data: { status: "redo" } });
@@ -425,14 +555,15 @@ export async function confirmSceneFix(token: string, assetId: string) {
 
 /** A6 "전 그림이 나아요": back to the picture before the fix (the fix still counts). */
 export async function keepBeforeFix(token: string, assetId: string) {
-  const { project } = await ctx(token, "collecting_assets");
+  const { project } = await ctx(token, "collecting_assets", "pictures_review");
   const a = await db.sceneAsset.findFirst({ where: { id: assetId, status: "review", scene: { scenario: { projectId: project.id } } } });
   if (!a?.parentAssetId) throw new Error("이미 답하신 그림이에요. 화면을 새로 열어 주세요.");
   await db.sceneAsset.update({ where: { id: a.id }, data: { status: "rejected" } });
   // The parent row stays "redo" (it counts the request); a copy of it becomes the scene's picture.
   const parent = await db.sceneAsset.findUniqueOrThrow({ where: { id: a.parentAssetId } });
   await db.sceneAsset.create({
-    data: { sceneId: parent.sceneId, kind: "visual", source: parent.source, filePath: parent.filePath, mime: parent.mime, originalName: parent.originalName, tool: parent.tool, status: "ok", note: "전 그림이 나아요" },
+    // v4 before the pictures are approved: it stays open to more fixes like every picture on the page
+    data: { sceneId: parent.sceneId, kind: "visual", source: parent.source, filePath: parent.filePath, mime: parent.mime, originalName: parent.originalName, tool: parent.tool, status: project.making === "v4" && !project.picturesOkAt ? "review" : "ok", note: "전 그림이 나아요" },
   });
   await logEvent(project.id, "asset_fix_undo", { sceneId: a.sceneId });
   await maybeReady(project.id);

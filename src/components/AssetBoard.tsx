@@ -1,6 +1,8 @@
 import { collectProgress, exportRoot } from "@/lib/collect";
 import { CHOICE_LABEL, type Choice } from "@/lib/scenePlan";
-import { exportProjectPackage, makeSceneWithComfy, rejectAsset, renderVideo, resumeAiJobs, sendVideoToCustomer, setAiProvider, setEditMode, setSceneDuration, uploadSceneAssetAdmin } from "@/app/admin/actions";
+import { canTestVoice, exportProjectPackage, fillTestNarration, makeSceneWithComfy, rejectAsset, renderVideo, resumeAiJobs, sendVideoToCustomer, setAiProvider, setEditMode, setSceneDuration, uploadNarrationsAdmin, uploadSceneAssetAdmin } from "@/app/admin/actions";
+import { voiceOf } from "@/lib/voices";
+import { CopyButton } from "./v9/Client";
 import { db } from "@/lib/db";
 import { macState, RELAY_FIX, WORKER_FIX } from "@/lib/workerBeat";
 import ExportBox from "./ExportBox";
@@ -27,6 +29,12 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
   ]);
   const relayOn = mac.relay;
   const activeJobs = jobs.filter((j) => !["done", "failed"].includes(j.step));
+  const testVoice = await canTestVoice();
+  const narrMissing = rows.map((r, i) => ({ r, n: i + 1 })).filter(({ r }) => r.narration === "waiting_tim");
+  const visualMissing = rows.filter((r) => r.visual !== "done").length;
+  const voice = voiceOf(project.voicePick);
+  const waitingPictures = project.making === "v4" && !project.picturesOkAt;
+  const script = narrMissing.map(({ r, n }) => `S${String(n).padStart(2, "0")}  ${r.scene.narration.trim()}`).join("\n\n");
   const STEP: Record<string, string> = {
     wake: "PC 켜는 중", t2i: "그림 만드는 중 (Krea 2)", copy: "그림 넘기는 중", i2v: "영상 만드는 중 (LTX 2.5)",
     copy_up: "영상 넘기는 중", upscale: "업스케일 중 (SeedVR2)", import: "가져오는 중", done: "완료", failed: "실패",
@@ -40,6 +48,46 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
           {done} / {total} 장면 준비 {p.allDone ? "· 제작 준비 완료" : ""}
         </span>
       </div>
+      {/* Tim 2026-12-04: why the video has not started yet, and the quickest way to finish it */}
+      {project.status === "collecting_assets" && (
+        <div className="space-y-3 rounded-xl bg-amber-50 p-4 ring-2 ring-amber-300">
+          <h3 className="text-lg font-bold text-amber-900">🎬 영상은 아래가 다 모이면 저절로 만들어져요</h3>
+          <ul className="space-y-1">
+            {waitingPictures && <li>🖼 고객이 장면 그림을 확인하는 중이에요 (문자 · 24시간). 확인되면 움직이는 장면을 만들어요.</li>}
+            {!waitingPictures && visualMissing > 0 && <li>🖼 그림·움직이는 장면 {visualMissing}개를 아직 만드는 중 (RTX 5090)</li>}
+            {narrMissing.length > 0 ? (
+              <li className="font-bold">
+                🎙 내레이션 {narrMissing.length}장면이 없어요 — Tim 차례 ({narrMissing.map((x) => x.n).join(", ")}번 장면)
+              </li>
+            ) : (
+              <li>🎙 내레이션 다 있음</li>
+            )}
+          </ul>
+          {narrMissing.length > 0 && (
+            <div className="space-y-2 rounded-lg bg-white p-3 ring-1 ring-amber-200">
+              <p className="font-semibold">
+                1) Typecast에서 아래 글로 내레이션 만들기{voice ? ` — 고객이 고른 목소리: ${voice.name} (${voice.typecast})` : ""}
+              </p>
+              <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded bg-stone-50 p-2 text-sm">{script}</pre>
+              <CopyButton text={script} label="글 전체 복사" className="rounded-lg bg-white px-3 py-1.5 text-sm font-semibold ring-1 ring-stone-300" />
+              <p className="pt-2 font-semibold">2) 장면마다 파일로 받아 한꺼번에 올리기</p>
+              <p className="text-sm text-stone-600">파일 이름에 장면 번호를 넣어 주세요: S03.mp3, 3.wav, 03_내레이션.m4a → 3번 장면.</p>
+              <form action={uploadNarrationsAdmin.bind(null, projectId)} className="flex flex-wrap items-center gap-2">
+                <input type="file" name="files" accept="audio/*" multiple required className="text-sm" />
+                <button className="rounded-lg bg-teal-700 px-3 py-1.5 font-semibold text-white">내레이션 올리기</button>
+              </form>
+              {testVoice && (
+                <form action={fillTestNarration.bind(null, projectId)} className="border-t border-amber-200 pt-2">
+                  <button className="rounded-lg bg-white px-3 py-1.5 text-sm font-semibold ring-1 ring-stone-300">시험용: Mac 목소리로 빈 내레이션 채우기</button>
+                  <span className="ml-2 text-xs text-stone-500">이 Mac에서 시험할 때만 보여요. 고객 영상에는 쓰지 마세요.</span>
+                </form>
+              )}
+            </div>
+          )}
+          <p className="text-sm text-stone-600">‘제작 꾸러미 내보내기’는 Resolve로 편집할 파일을 Work 폴더에 내보내기만 해요. 영상은 만들지 않아요.</p>
+        </div>
+      )}
+
       <div className="space-y-2 rounded-xl bg-stone-50 p-3 ring-1 ring-stone-200">
         <h3 className="font-bold">AI 그림·영상 만들기</h3>
         <form action={setAiProvider.bind(null, projectId)} className="flex flex-wrap items-center gap-3 text-sm">
@@ -96,7 +144,7 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
             <div className="flex flex-wrap gap-2">
               <form action={renderVideo.bind(null, projectId)}>
                 <button disabled={project.status === "video_rendering"} className="rounded-lg bg-white px-3 py-1.5 text-sm font-semibold ring-1 ring-stone-300 disabled:opacity-40">
-                  {project.autoVideoPath ? "지금 자료로 다시 편집" : "지금 자료로 편집하기"}
+                  {project.autoVideoPath ? "지금 자료로 다시 편집" : narrMissing.length ? "지금 자료로 편집하기 (빠진 내레이션은 소리 없이)" : "지금 자료로 편집하기"}
                 </button>
               </form>
               {project.autoVideoPath && ["video_tim_review", "video_comment"].includes(project.status) && (
@@ -193,12 +241,13 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
           );
         })}
       </ol>
-      <div className="rounded-xl bg-stone-50 p-3 ring-1 ring-stone-200">
-        <h3 className="mb-2 font-bold">제작 꾸러미</h3>
+      <details open={project.editMode === "resolve"} className="rounded-xl bg-stone-50 p-3 ring-1 ring-stone-200">
+        <summary className="cursor-pointer font-bold">Resolve 편집용 제작 꾸러미 (영상은 만들지 않아요)</summary>
+        <p className="my-2 text-sm text-stone-600">Work 폴더에 그림·목소리·대본을 내보내요. DaVinci Resolve로 Tim이 직접 편집할 때만 쓰세요.</p>
         {project.exportedTo && <p className="mb-2 break-all text-sm">마지막으로 내보낸 곳: {project.exportedTo}</p>}
         {!p.allDone && <p className="mb-2 text-sm text-amber-800">아직 모이지 않은 장면이 있습니다. 지금 내보내면 있는 것만 들어갑니다.</p>}
         <ExportBox action={exportProjectPackage.bind(null, projectId)} defaultName={`${project.code}_Story`} root={exportRoot()} />
-      </div>
+      </details>
     </section>
   );
 }

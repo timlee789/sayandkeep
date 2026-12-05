@@ -9,7 +9,8 @@ import { currentAccount, smsTestMode } from "@/lib/customer";
 async function StartInner({ searchParams }: PageProps<"/start">) {
   const back = (await searchParams).back === "1";
   const a = await currentAccount();
-  if (a) redirect(back ? "/my" : "/pay");
+  // logged in already: 내 이야기 (a new story starts from its button; payment comes at the end, Tim 2026-12-04)
+  if (a) redirect("/my");
   return (
     <Shell who="시작하기" back="/">
       <GateDots n={0} back={back} />

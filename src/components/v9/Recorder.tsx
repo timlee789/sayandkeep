@@ -9,6 +9,8 @@ const fmt = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStar
 /**
  * Big 🎤 → full-screen "녹음 중" → 들어 보기 / 보내기 / 다시 하기 (design v9 §2).
  * part: topic (30 s) | story (10 min) | fix (1 min, the words come back through onText).
+ * autoSend (the story, Tim 2026-12-04): [다 말했어요] saves at once, the page stays the same and the
+ * button says "이어서 말하기" — no separate "잘 받았어요" step. The last recording can be heard or redone on the page.
  */
 export function Recorder({
   token,
@@ -17,6 +19,7 @@ export function Recorder({
   label = "눌러서 말하기",
   small,
   onText,
+  autoSend,
 }: {
   token: string;
   part: "topic" | "story" | "fix";
@@ -24,6 +27,7 @@ export function Recorder({
   label?: string;
   small?: boolean;
   onText?: (text: string | null) => void;
+  autoSend?: boolean;
 }) {
   const router = useRouter();
   const rec = useRef<MediaRecorder | null>(null);
@@ -32,7 +36,12 @@ export function Recorder({
   const secs = useRef(0);
   const [seconds, setSeconds] = useState(0);
   const [mode, setMode] = useState<"idle" | "rec" | "done" | "sending">("idle");
-  const [clip, setClip] = useState<{ blob: Blob; url: string; seconds: number } | null>(null);
+  const [clip, setClipState] = useState<{ blob: Blob; url: string; seconds: number } | null>(null);
+  const clipNow = useRef<{ blob: Blob; url: string; seconds: number } | null>(null);
+  const setClip = (c: { blob: Blob; url: string; seconds: number } | null) => {
+    clipNow.current = c;
+    setClipState(c);
+  };
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
@@ -56,8 +65,10 @@ export function Recorder({
       r.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(chunks.current, { type: r.mimeType || "audio/webm" });
-        setClip({ blob, url: URL.createObjectURL(blob), seconds: secs.current });
+        const c = { blob, url: URL.createObjectURL(blob), seconds: secs.current };
+        setClip(c);
         setMode("done");
+        if (autoSend) void send(c);
       };
       rec.current = r;
       r.start();
@@ -81,7 +92,8 @@ export function Recorder({
     rec.current = null;
   }
 
-  async function send() {
+  async function send(given?: { blob: Blob; url: string; seconds: number }) {
+    const clip = given ?? clipNow.current;
     if (!clip) return;
     setMode("sending");
     const ext = clip.blob.type.includes("mp4") ? "m4a" : "webm";
@@ -121,6 +133,14 @@ export function Recorder({
     );
   }
 
+  if (autoSend && mode === "sending") {
+    return (
+      <div className="k-card" style={{ textAlign: "center" }}>
+        <b>저장하는 중이에요…</b>
+      </div>
+    );
+  }
+
   if ((mode === "done" || mode === "sending") && clip) {
     return (
       <div className="k-card k-stack">
@@ -132,7 +152,7 @@ export function Recorder({
           <button type="button" className="k-btn k-white" onClick={() => { setClip(null); setMode("idle"); }} disabled={mode === "sending"}>
             다시 하기
           </button>
-          <button type="button" className="k-btn k-primary" onClick={send} disabled={mode === "sending"}>
+          <button type="button" className="k-btn k-primary" onClick={() => send()} disabled={mode === "sending"}>
             {mode === "sending" ? (onText ? "받아 적는 중…" : "보내는 중…") : "보내기"}
           </button>
         </div>

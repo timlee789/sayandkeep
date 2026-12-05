@@ -18,9 +18,9 @@ async function CheckoutInner({ searchParams }: PageProps<"/pay/checkout">) {
   const id = typeof sp.id === "string" ? sp.id : "";
   const method = sp.m === "wallet" ? "wallet" : "card";
   const pay = await db.payment.findFirst({ where: { id, accountId: a.id, status: "pending" } });
-  if (!pay) redirect("/pay");
+  if (!pay) redirect("/my");
   return (
-    <Shell who="결제 (시험 화면)" back={pay.kind !== "story" ? "history" : "/pay"}>
+    <Shell who="결제 (시험 화면)" back={pay.kind !== "story" ? "history" : `/pay?id=${pay.id}`}>
       <p className="k-warn">
         <b>시험용 가짜 결제 화면이에요.</b> 돈이 나가지 않고, 카드 번호도 받지 않아요. 나중에 이 자리에 Stripe 결제 화면이 들어가요.
       </p>
@@ -34,7 +34,7 @@ async function CheckoutInner({ searchParams }: PageProps<"/pay/checkout">) {
       <form action={fakePay.bind(null, pay.id, method)} className="k-stack" style={{ marginTop: 16 }}>
         <Submit>시험으로 결제하기</Submit>
       </form>
-      {pay.kind === "story" && <a className="k-btn k-white" href="/pay" style={{ marginTop: 10 }}>돌아가기</a>}
+      {pay.kind === "story" && <a className="k-btn k-white" href={`/pay?id=${pay.id}`} style={{ marginTop: 10 }}>돌아가기</a>}
     </Shell>
   );
 }

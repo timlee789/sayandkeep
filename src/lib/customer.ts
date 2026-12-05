@@ -1,8 +1,10 @@
+import { VOICES } from "./voices";
 import { cookies } from "next/headers";
 import { randomInt } from "node:crypto";
 import { db } from "./db";
 import { hashToken, newToken, safeEqual, sign } from "./tokens";
 import { logEvent } from "./flow";
+import { aiLimits, asKind, launchLeft as launchLeftNow, lengthFor, priceNow, priceOf, type VideoKind } from "./price";
 
 /**
  * Customer login and payment (DEC-017/018).
@@ -21,37 +23,33 @@ const envCents = (name: string, fallback: number) => {
   return process.env[name] && Number.isFinite(n) && n >= 0 ? Math.round(n) : fallback;
 };
 
-/** Prices (DEC-019/020): list $49, church/group coupon 20% off ($39), launch $25 for the first 30, 3 stories $119. */
-export const priceCents = () => envCents("PRICE_CENTS", 4900);
-export const launchCents = () => envCents("LAUNCH_PRICE_CENTS", 2500);
+/**
+ * Prices (Tim 2026-12-04): a 3-minute video $15, 6 minutes $20 ($5 more); launch price $10 / $15 for the first ones.
+ * Paid at the end, right before we start making it (after the text, the look and the last check).
+ * The 3-story bundle is gone (its code stays for credits sold before).
+ */
+export const priceCents = () => envCents("PRICE_CENTS", 1500);
+export const launchCents = () => envCents("LAUNCH_PRICE_CENTS", 1000);
 export const launchLimit = () => envCents("LAUNCH_LIMIT", 30);
 export const bundleCents = () => envCents("BUNDLE_CENTS", 11900);
 export const BUNDLE_STORIES = 3;
-/** DEC-021: the video is up to 3 minutes; "긴 이야기" makes it up to 6 for $20 more; 3 more moving scenes for $9. */
+/** DEC-021: the video is up to 3 minutes; "긴 이야기" makes it up to 6 (Tim 2026-12-04: $5 more); 3 more moving scenes for $9. */
 export const BASE_SEC = 180;
 export const LONG_SEC = 360;
-export const longCents = () => envCents("LONG_CENTS", 2000);
+export const longCents = () => envCents("LONG_CENTS", 500);
 export const clipsCents = () => envCents("CLIP_PACK_CENTS", 900);
 export const AI_IMAGE_BASE = 12;
 export const AI_VIDEO_BASE = 3;
 export const CLIP_PACK = 3;
 export const BUNDLE_MONTHS = 12;
 
-/** The launch price holds for the first LAUNCH_LIMIT paid customers and, if LAUNCH_UNTIL is set, until that day. */
-export async function launchLeft() {
-  const until = process.env.LAUNCH_UNTIL ? new Date(process.env.LAUNCH_UNTIL) : null;
-  if (until && !Number.isNaN(until.getTime()) && until < new Date()) return 0;
-  const used = await db.payment.count({ where: { status: "paid", stories: 1, couponCode: null, amountCents: launchCents(), method: { not: "bundle" } } });
-  return Math.max(0, launchLimit() - used);
-}
-
-/** What one story costs right now. */
-export async function storyPrice() {
-  const left = await launchLeft();
-  return left > 0 ? { cents: Math.min(launchCents(), priceCents()), launch: true, left } : { cents: priceCents(), launch: false, left: 0 };
+/** DEC-039: prices live in lib/price.ts (two services × 3/6/9 minutes). These stay for older callers. */
+export const launchLeft = launchLeftNow;
+export async function storyPrice(long = false, kind: VideoKind = "pictures") {
+  return priceOf(kind, long ? LONG_SEC : BASE_SEC);
 }
 /** What one story includes (DEC-017 4절 7). */
-export const INCLUDED = ["영상 3분까지", "글 다듬기 대화", `장면 그림 ${AI_IMAGE_BASE}장 · 움직이는 장면 ${AI_VIDEO_BASE}개까지`, "성우 목소리", "YouTube 올리기 준비"];
+export const INCLUDED = ["글 다듬기", `장면 그림 ${AI_IMAGE_BASE}장 · 움직이는 장면 ${AI_VIDEO_BASE}개까지 (6분은 두 배)`, "영상 만들기 전 그림 확인 · 장면마다 2번 고치기", VOICES.length ? `성우 목소리 (${VOICES.length}가지 중 고르기)` : "성우 목소리", "YouTube 올리기 준비"];
 
 export const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 
@@ -168,6 +166,66 @@ export async function openPayment(accountId: string, kind: "one" | "bundle" = "o
 }
 
 /** A coupon gives 20% (or what the coupon says) off the list price — or the launch price, whichever is lower. Not for bundles. */
+/** Tim 2026-12-04: the payment for a story that already exists, right before it is made. The price follows its length. */
+export async function openStoryPayment(accountId: string, projectId: string) {
+  const p = await db.project.findFirstOrThrow({ where: { id: projectId, accountId } });
+  const amount = (await priceOf(asKind(p.videoKind), p.targetSec)).cents;
+  const open = await db.payment.findFirst({ where: { projectId, status: "pending", kind: "story" } });
+  if (open) return open.amountCents === amount || open.couponCode ? open : db.payment.update({ where: { id: open.id }, data: { amountCents: amount } });
+  return db.payment.create({ data: { accountId, projectId, amountCents: amount, stories: 1, status: "pending" } });
+}
+
+/** Tim 2026-12-04: a new story starts free (payment comes right before we make it). Kept for links made before DEC-039. */
+export async function startStory(accountId: string) {
+  const project = await createStory(accountId);
+  return linkFor(accountId, project.id);
+}
+
+/**
+ * DEC-039: the customer picks the service and the length first and pays before telling the story.
+ * Makes the story and its pending payment; returns the payment page path.
+ */
+export async function startPaidStory(accountId: string, kind: VideoKind, sec: number) {
+  const len = lengthFor(sec) ?? BASE_SEC;
+  const pick = { videoKind: kind, targetSec: len, ...aiLimits(len) };
+  // a story picked but not paid and not begun (back button, a second tap) is used again, not doubled
+  const unpaid = await db.project.findFirst({
+    where: { accountId, paidAt: null, status: "telling", topic: null, tellings: { none: {} }, canceledAt: null, payment: { status: "pending" } },
+    orderBy: { createdAt: "desc" },
+  });
+  const project = unpaid ? await db.project.update({ where: { id: unpaid.id }, data: pick }) : await createStory(accountId, pick);
+  await logEvent(project.id, "service_chosen", { kind, sec: len });
+  const pay = await openStoryPayment(accountId, project.id);
+  return `/pay?id=${pay.id}`;
+}
+
+/** DEC-039: up to the moment Tim approves the scenes (the pictures start), the customer can cancel and get everything back. */
+const MAKING = new Set([
+  "scene_preparing", "collecting_assets", "reading", "pictures_review", "assets_ready", "video_rendering", "video_failed",
+  "video_tim_review", "video_customer_review", "video_approved", "youtube_preparing", "youtube_review", "youtube_failed",
+  "delivered", "video_comment", "done", "canceled",
+]);
+export const canCancel = (p: { paidAt: Date | null; canceledAt: Date | null; status: string }) =>
+  !!p.paidAt && !p.canceledAt && !MAKING.has(p.status);
+
+/**
+ * Cancel and refund in full (the story and any length upgrade). The checkout is still the fake one,
+ * so the refund is only marked here; with a real card service this is where its refund is called.
+ */
+export async function cancelStory(accountId: string, projectId: string) {
+  const p = await db.project.findFirstOrThrow({ where: { id: projectId, accountId } });
+  if (!canCancel(p)) return false;
+  const pays = await db.payment.findMany({ where: { status: "paid", OR: [{ projectId }, { addonFor: projectId }] } });
+  const now = new Date();
+  await db.$transaction([
+    db.payment.updateMany({ where: { id: { in: pays.map((x) => x.id) } }, data: { status: "refunded", refundedAt: now } }),
+    db.payment.updateMany({ where: { status: "pending", OR: [{ projectId }, { addonFor: projectId }] }, data: { status: "canceled" } }),
+    db.project.update({ where: { id: projectId }, data: { status: "canceled", canceledAt: now } }),
+  ]);
+  await logEvent(projectId, "canceled_refunded", { cents: pays.reduce((n, x) => n + x.amountCents, 0), payments: pays.length, provider: pays[0]?.provider ?? null });
+  return true;
+}
+
 export async function couponCents(percentOff: number) {
   return Math.min(afterCoupon(priceCents(), percentOff), (await storyPrice()).cents);
 }
@@ -192,6 +250,19 @@ export async function startBundleStory(accountId: string) {
 export async function markPaid(paymentId: string, method: string, extra: { couponCode?: string } = {}) {
   const pay = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
   if (pay.status === "paid" && pay.projectId) return linkFor(pay.accountId, pay.projectId);
+  // Tim 2026-12-04: paying for a story that already exists (at the end) → it is locked and making starts
+  if (pay.projectId && pay.kind === "story") {
+    await db.payment.update({ where: { id: pay.id }, data: { status: "paid", method, paidAt: new Date(), couponCode: extra.couponCode ?? pay.couponCode } });
+    const p = await db.project.update({ where: { id: pay.projectId }, data: { paidAt: new Date() } });
+    // DEC-039: paid first (before the story) → just open the story; paid at the last check (older stories) → start making
+    const atEnd = p.status === "look_confirm";
+    await logEvent(pay.projectId, "paid", { method, cents: pay.amountCents, provider: pay.provider, at: atEnd ? "before_making" : "first" });
+    if (atEnd) {
+      const { lockAndStart } = await import("./look");
+      await lockAndStart(pay.projectId);
+    }
+    return linkFor(pay.accountId, pay.projectId);
+  }
   await db.payment.update({
     where: { id: pay.id },
     data: { status: "paid", method, paidAt: new Date(), couponCode: extra.couponCode ?? pay.couponCode },
@@ -217,7 +288,20 @@ export async function markPaid(paymentId: string, method: string, extra: { coupo
 
 // --- add-ons (DEC-021) ---------------------------------------------------------
 
-export const ADDON_LABEL: Record<string, string> = { long: "긴 이야기 (6분까지)", clips: `움직이는 장면 ${CLIP_PACK}개 더` };
+export const ADDON_LABEL: Record<string, string> = { long: "긴 이야기 (6분까지)", clips: `움직이는 장면 ${CLIP_PACK}개 더`, upgrade: "영상 길이 늘리기" };
+
+/** DEC-039: the text came out longer than the length paid for → pay the difference to the length that holds it. */
+export async function openUpgrade(accountId: string, projectId: string, sec: number) {
+  const p = await db.project.findFirstOrThrow({ where: { id: projectId, accountId } });
+  const to = lengthFor(sec);
+  if (!to || to <= p.targetSec) throw new Error("no longer length to buy");
+  const left = await launchLeftNow();
+  const kind = asKind(p.videoKind);
+  const amountCents = Math.max(0, priceNow(kind, to, left).cents - priceNow(kind, p.targetSec, left).cents);
+  const open = await db.payment.findFirst({ where: { accountId, status: "pending", kind: "upgrade", addonFor: projectId } });
+  if (open) return db.payment.update({ where: { id: open.id }, data: { amountCents, targetSec: to } });
+  return db.payment.create({ data: { accountId, amountCents, stories: 0, kind: "upgrade", targetSec: to, addonFor: projectId, status: "pending" } });
+}
 
 /** A pending add-on payment for a story. Reuses the open one. */
 export async function openAddon(accountId: string, projectId: string, kind: "long" | "clips") {
@@ -241,12 +325,15 @@ export async function applyAddon(paymentId: string, method: string) {
     });
   }
   if (pay.kind === "clips") await db.project.update({ where: { id: p.id }, data: { aiVideoMax: { increment: CLIP_PACK } } });
+  if (pay.kind === "upgrade" && pay.targetSec && pay.targetSec > p.targetSec) {
+    await db.project.update({ where: { id: p.id }, data: { targetSec: pay.targetSec, longPaid: true, ...aiLimits(pay.targetSec) } });
+  }
   await logEvent(p.id, "addon_paid", { kind: pay.kind, cents: pay.amountCents, method });
   return p.id;
 }
 
 /** A new story (project) for this account, like the admin "새 이야기". */
-async function createStory(accountId: string) {
+export async function createStory(accountId: string, extra: { videoKind?: VideoKind; targetSec?: number; aiImageMax?: number; aiVideoMax?: number } = {}) {
   const account = await db.account.findUniqueOrThrow({ where: { id: accountId } });
   const template = await db.guideTemplate.findFirst({
     where: { status: "active" },
@@ -258,6 +345,7 @@ async function createStory(accountId: string) {
       code: `C${String(count + 1).padStart(2, "0")}`,
       flow: "v9",
       accountId,
+      ...extra,
       participants: { create: { role: "subject", name: account.name || "고객", contact: account.phone } },
       ...(template
         ? {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { approveAsset } from "../actions";
 import { acceptFixGuess, confirmSceneFix, keepBeforeFix, planSceneFix, redoPicture, warmUpForFix } from "../v9actions";
@@ -130,6 +131,7 @@ export function SceneFix({
   before,
   fixed,
   limit,
+  okHref,
 }: {
   token: string;
   pid: string;
@@ -141,6 +143,7 @@ export function SceneFix({
   before?: string; // A6: the picture before the fix
   fixed?: { plan: string | null; mark: Mark | null };
   limit: ReactNode; // shown instead of "고칠 곳이 있어요" when the redos are used up
+  okHref?: string; // v4 (all pictures on one page): [좋아요] goes back to the list instead of approving one picture
 }) {
   const router = useRouter();
   const [step, setStep] = useState<Step>("a1");
@@ -288,9 +291,15 @@ export function SceneFix({
       {isFixed && fixed?.plan && <p className="k-mute" style={{ margin: 0 }}>부탁하신 것: {fixed.plan}</p>}
       {caption && <p className="k-mute" style={{ margin: 0 }}>{caption}</p>}
       <div className="k-row">
-        <form action={approveAsset.bind(null, token, assetId)}>
-          <button className="k-btn k-primary" style={{ width: "100%" }}>좋아요</button>
-        </form>
+        {okHref ? (
+          <Link className="k-btn k-primary" href={okHref} style={{ width: "100%" }}>
+            좋아요
+          </Link>
+        ) : (
+          <form action={approveAsset.bind(null, token, assetId)}>
+            <button className="k-btn k-primary" style={{ width: "100%" }}>좋아요</button>
+          </form>
+        )}
         {redosLeft > 0 ? (
           <button type="button" className="k-btn k-white" onClick={() => { setMark(null); setStep("a2"); void warmUpForFix(token); }}>
             {isFixed ? "아직이에요" : "고칠 곳이 있어요"}

@@ -23,25 +23,33 @@ export const PARTS: Part[] = [
 
 /** Design v4 (DEC-033~037): after the text, the customer picks the look and confirms once; then we make it. */
 export const PARTS_V4: Part[] = [
-  ...PARTS.slice(0, 5),
+  // Tim 2026-12-04: no separate topic page — one "이야기 말하기"; the AI names the topic
+  { ...PARTS[1], look: "topic" },
+  ...PARTS.slice(2, 4),
+  // Tim 2026-12-04: the polished text comes at once and is edited by hand
+  { ...PARTS[4], title: "AI가 다듬은 글 보고 고치기" },
   { step: 2, title: "영상 길이 정하기", you: true, statuses: ["scenario_length"], maybe: true },
-  { step: 2, title: "그림체 고르기", you: true, statuses: ["look_style"] },
-  { step: 2, title: "주인공 사진 한 장 올리기", you: true, statuses: ["look_photo"] },
+  { step: 2, title: "그림체 고르기", you: true, statuses: ["look_style"], maybe: true },
+  { step: 2, title: "사진 한 장 올리기", you: true, statuses: ["look_photo"] },
   { step: 2, title: "마지막 확인", you: true, statuses: ["look_confirm"] },
+  // Tim 2026-12-04: the pictures are shown first (by text), then the video; it ends with a text and the files
+  { step: 3, title: "장면 그림 그리기", you: false, statuses: ["scenario_generating", "scenario_tim_review", "scenario_failed", "scenario_approved", "scene_preparing", "collecting_assets"] },
+  // DEC-038 ② 말하는 영상: the customer reads the script, scene by scene, and approves each recording
+  { step: 3, title: "대본 읽어 녹음하기", you: true, statuses: ["reading"], maybe: true },
+  { step: 3, title: "그림 보고 확인하기", you: true, statuses: ["pictures_review"] },
   {
     step: 3,
-    title: "그림 그리고 영상 엮기",
+    title: "영상 엮기",
     you: false,
-    statuses: ["scenario_generating", "scenario_tim_review", "scenario_failed", "scenario_approved", "scene_preparing", "collecting_assets", "assets_ready", "video_rendering", "video_failed", "video_tim_review", "video_comment"],
+    statuses: ["assets_ready", "video_rendering", "video_failed", "video_tim_review", "video_comment", "youtube_preparing", "youtube_failed", "video_customer_review", "video_approved"],
   },
-  { step: 3, title: "영상 보고 [좋아요] 누르기", you: true, statuses: ["video_customer_review", "video_approved"] },
-  ...PARTS.slice(-2),
+  { step: 3, title: "완성 · 받아 가기", you: true, statuses: ["delivered"] },
 ];
 export const partsFor = (making?: string) => (making === "v4" ? PARTS_V4 : PARTS);
 
 /** Which part a story is in. */
 export function partOf(status: string, hasTopic: boolean, making?: string) {
-  if (status === "telling" && !hasTopic) return 0;
+  if (status === "telling" && !hasTopic && making !== "v4") return 0;
   const i = partsFor(making).findIndex((p) => p.statuses.includes(status));
   return i >= 0 ? i : 0;
 }

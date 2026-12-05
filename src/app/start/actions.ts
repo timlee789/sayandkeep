@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { afterLongPaid, startScenario } from "@/lib/story";
 import { db } from "@/lib/db";
+import { asKind, asLength, CHOICE_COOKIE } from "@/lib/price";
 import {
   applyAddon,
   couponCents,
@@ -17,7 +18,7 @@ import {
   normalizePhone,
   openPayment,
   paymentByChildToken,
-  startBundleStory,
+  startPaidStory,
   sendLoginCode,
   verifyLoginCode,
 } from "@/lib/customer";
@@ -53,11 +54,21 @@ export async function askCode(_prev: FormState, formData: FormData): Promise<For
   redirect("/start/code");
 }
 
-/** First time → payment, coming back (or has stories) → 내 이야기. */
+/**
+ * DEC-039: a service and length picked on the first screen → that story and its payment. Otherwise coming back
+ * (or has stories) → 내 이야기, and a first-timer without a choice → the choice on the first screen.
+ */
 async function afterLogin(phone: string, back: boolean) {
   const account = await db.account.findUniqueOrThrow({ where: { phone } });
+  const c = await cookies();
+  const choice = c.get(CHOICE_COOKIE)?.value;
+  if (choice && !back) {
+    c.delete(CHOICE_COOKIE);
+    const [kind, sec] = choice.split(":");
+    return startPaidStory(account.id, asKind(kind), asLength(sec));
+  }
   const stories = await db.project.count({ where: { accountId: account.id } });
-  return back || stories ? "/my" : "/pay";
+  return back || stories ? "/my" : "/new";
 }
 
 /** G2: the 6 digits. First time → payment, coming back → 내 이야기. */
@@ -89,10 +100,11 @@ async function needAccount() {
   return a;
 }
 
-/** G3: card or Apple Pay → the (fake, for now) checkout page. */
-export async function goCheckout(method: "card" | "wallet", kind: "one" | "bundle" = "one") {
+/** G3: card or Apple Pay → the (fake, for now) checkout page. paymentId: the story's payment (pay at the end). */
+export async function goCheckout(method: "card" | "wallet", kind: "one" | "bundle" = "one", paymentId?: string) {
   const a = await needAccount();
-  const pay = await openPayment(a.id, kind);
+  const pay = paymentId ? await db.payment.findFirst({ where: { id: paymentId, accountId: a.id, status: "pending" } }) : await openPayment(a.id, kind);
+  if (!pay) redirect("/my");
   redirect(`/pay/checkout?id=${pay.id}&m=${method}`);
 }
 
@@ -104,7 +116,7 @@ export async function fakePay(paymentId: string, method: string) {
   if (pay.kind !== "story") {
     // DEC-021 add-on: back to the story, which goes on from where it was
     const projectId = await applyAddon(pay.id, method === "wallet" ? "wallet" : "card");
-    if (pay.kind === "long" && (await afterLongPaid(projectId))) after(() => startScenario(projectId));
+    if ((pay.kind === "long" || pay.kind === "upgrade") && (await afterLongPaid(projectId))) after(() => startScenario(projectId));
     redirect(await linkFor(a.id, projectId));
   }
   // Tim 2026-12-03: the "고맙습니다 → 이야기 시작하기" page in between was confusing → straight into the story
@@ -158,9 +170,8 @@ export async function logout() {
   redirect("/");
 }
 
-/** "내 이야기" [+ 새 이야기]: a bundle story if one is left, otherwise the payment page. */
+/** "내 이야기" [+ 새 이야기 시작하기] → DEC-039: pick the service and length first (then pay). */
 export async function newStory() {
-  const a = await needAccount();
-  const link = await startBundleStory(a.id);
-  redirect(link ? `/pay/done?to=${encodeURIComponent(link)}` : "/pay");
+  await needAccount();
+  redirect("/new");
 }

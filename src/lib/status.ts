@@ -36,6 +36,8 @@ export const STATUS: Record<string, { label: string; next: "customer" | "tim" | 
   video_customer_review: { label: "고객이 영상 보는 중", next: "customer" },
   video_comment: { label: "영상에 고객 의견 (Tim 확인)", next: "tim" },
   video_approved: { label: "영상 승인 완료", next: "wait" },
+  pictures_review: { label: "고객이 장면 그림 보는 중 (24시간)", next: "customer" },
+  delivered: { label: "완성 · 문자로 보냄", next: "wait" },
   // Customer UI v9 (design v9)
   hearing: { label: "받아쓰기·안 들린 곳 찾는 중", next: "wait" },
   hearing_failed: { label: "받아쓰기 실패 (Tim 확인)", next: "tim" },
@@ -45,7 +47,7 @@ export const STATUS: Record<string, { label: string; next: "customer" | "tim" | 
   polishing: { label: "AI가 글 다듬는 중", next: "wait" },
   fixing: { label: "고객 의견으로 고칠 곳 찾는 중", next: "wait" },
   fix_review: { label: "고객이 고칠 곳 하나씩 확인 중", next: "customer" },
-  scenario_length: { label: "글이 3분 넘음 — 고객이 길이 고르는 중", next: "customer" },
+  scenario_length: { label: "글이 결제한 길이보다 김 — 고객이 고르는 중 (차액·두 편·줄이기)", next: "customer" },
   youtube_preparing: { label: "YouTube 제목·설명·썸네일 만드는 중", next: "wait" },
   youtube_review: { label: "고객이 YouTube 올릴 것 보는 중", next: "customer" },
   youtube_failed: { label: "YouTube 준비 실패 (Tim 확인)", next: "tim" },
@@ -54,6 +56,9 @@ export const STATUS: Record<string, { label: string; next: "customer" | "tim" | 
   look_style: { label: "고객이 그림체 고르는 중", next: "customer" },
   look_photo: { label: "고객이 주인공 사진 올리는 중", next: "customer" },
   look_confirm: { label: "고객이 마지막 확인 중", next: "customer" },
+  // DEC-038/039
+  reading: { label: "② 고객이 대본 읽어 녹음하는 중", next: "customer" },
+  canceled: { label: "취소 · 전액 환불", next: "wait" },
 };
 
 export const statusLabel = (s: string) => STATUS[s]?.label ?? s;
@@ -62,6 +67,7 @@ export const statusLabel = (s: string) => STATUS[s]?.label ?? s;
 export function stepOf(status: string, hasTopic: boolean, making?: string) {
   if (status === "telling") return 0;
   if (status.startsWith("look_")) return 2;
+  if (status === "reading" || status === "pictures_review" || status === "delivered") return 3;
   if (making === "v4" && /^(scenario_(generating|tim_review|failed|approved)|scene_)/.test(status)) return 3;
   if (/^(scenario_|scene_)/.test(status)) return 2;
   if (/^(collecting_assets|assets_ready|video_|youtube_|done)/.test(status)) return 3;

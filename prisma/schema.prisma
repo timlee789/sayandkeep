@@ -53,6 +53,17 @@ model Project {
   likenessOkAt   DateTime? // A7: "그림 속 주인공은 똑같지 않을 수 있어요" checked
   lockedAt       DateTime? // A7: [이대로 만들어 주세요] — no more questions to the customer after this
   lookPhotoGoneAt DateTime? // the A5 photo was deleted (after the customer approved the video, or by Tim)
+  // Tim 2026-12-04: pictures first (texted, 24 h), then the video, then a text with the files
+  voicePick       String? // A7: the narrator sample the customer chose (lib/voices.ts key)
+  picturesAt      DateTime? // the latest "please look at the pictures" text (the 24 h start)
+  picturesOkAt    DateTime? // the pictures were approved (by the customer, or after 24 h)
+  deliveredAt     DateTime? // the "video is ready" text (3 days for "다르게 나왔어요", files 30 days)
+  renderClaimAt   DateTime? // who renders the video took it (the site or the Mac worker), so it is made once
+  // DEC-038/039: two services, paid first; cancel before the pictures for a full refund
+  videoKind       String    @default("pictures") // pictures (① 그림 영상, Typecast) | talking (② 말하는 영상: the customer's voice and face)
+  canceledAt      DateTime? // the customer canceled before the pictures (full refund)
+  readingOkAt     DateTime? // ② the customer read every scene and approved the recordings
+  talkCardPath    String? // ② the customer on a white background (upper body, color): the lip-sync start picture
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -74,6 +85,22 @@ model Project {
   opinions     Opinion[]
   payment      Payment?
   youtube      YoutubePack?
+  texts        TextTodo[]
+}
+
+/// Tim 2026-12-04: texts to the customer. There is no SMS service yet: Tim sends them by hand
+/// from the admin page; the Mac worker shows an alert when one is due.
+model TextTodo {
+  id        String    @id @default(cuid())
+  projectId String
+  project   Project   @relation(fields: [projectId], references: [id])
+  kind      String // pictures_ready | pictures_fixed | video_ready
+  status    String    @default("due") // due | sent | skipped
+  createdAt DateTime  @default(now())
+  alertedAt DateTime? // the Mac alert was shown
+  sentAt    DateTime?
+
+  @@index([status])
 }
 
 model Participant {
@@ -417,7 +444,7 @@ model SceneAsset {
   id            String   @id @default(cuid())
   sceneId       String
   scene         Scene    @relation(fields: [sceneId], references: [id])
-  kind          String // visual | narration
+  kind          String // visual | narration | talk (② lip-sync clip of one piece of the narration)
   source        String // customer | helper | tim | ai
   participantId String? // who uploaded (customer or family member)
   filePath      String
@@ -511,7 +538,8 @@ model Payment {
   project      Project?  @relation(fields: [projectId], references: [id])
   amountCents  Int
   stories      Int       @default(1) // DEC-020: 3 for the bundle. 0 for an add-on
-  kind         String    @default("story") // story | long (긴 이야기, DEC-021) | clips (움직이는 장면 3개 더)
+  kind         String    @default("story") // story | long (긴 이야기, DEC-021) | clips (움직이는 장면 3개 더) | upgrade (DEC-039: a longer length after the text)
+  targetSec    Int? // upgrade: the length paid for (360 or 540)
   addonFor     String? // add-ons: the story (project id) it is for
   status       String // pending | paid | refunded | canceled
   method       String? // card | wallet | coupon | child
@@ -522,6 +550,7 @@ model Payment {
   payTokenHash String?   @unique // the link sent to the person who pays
   createdAt    DateTime  @default(now())
   paidAt       DateTime?
+  refundedAt   DateTime? // DEC-039: canceled before the pictures, full refund
 }
 
 /// A number from a church or group: free or cheaper.

@@ -1,0 +1,72 @@
+import { execFile } from "node:child_process";
+import { db } from "./db";
+import { logEvent } from "./flow";
+import { TEXT_LABEL, type TextKind } from "./texts";
+import { collectProgress } from "./collect";
+
+/**
+ * Tim 2026-12-04: "AI가 문자 보낼 시점에 나한테 이메일 혹은 warning sign 같은 걸 보내 주어야 합니다."
+ * The Mac worker shows a macOS notification (with a sound) once for each:
+ *   - a text to send (TextTodo due)                          → admin "📱 문자 보낼 차례"
+ *   - the pictures were approved and the narration is missing → Typecast, with the voice the customer picked
+ *   - a finished video waiting for Tim's check               → admin [고객에게 보내기]
+ *   - the customer said the video came out different (3 days) → read it and fix
+ * Email is not sent yet (it needs a mail account on this Mac or a mail service — Tim decides).
+ */
+
+export function notifyMac(title: string, body: string) {
+  if (process.platform !== "darwin") return Promise.resolve(false);
+  const q = (s: string) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  const script = `display notification "${q(body)}" with title "SayAndKeep" subtitle "${q(title)}" sound name "Glass"`;
+  return new Promise<boolean>((resolve) => execFile("osascript", ["-e", script], (err) => resolve(!err)));
+}
+
+async function once(projectId: string, type: string, since?: Date | null) {
+  const seen = await db.event.findFirst({ where: { projectId, type, ...(since ? { createdAt: { gt: since } } : {}) }, select: { id: true } });
+  if (seen) return false;
+  await logEvent(projectId, type);
+  return true;
+}
+
+export async function timAlertTick() {
+  const shown: string[] = [];
+  // 1. texts
+  const texts = await db.textTodo.findMany({ where: { status: "due", alertedAt: null }, include: { project: { select: { code: true } } } });
+  for (const t of texts) {
+    await notifyMac(`📱 문자 보낼 차례 · ${t.project.code}`, `${TEXT_LABEL[t.kind as TextKind] ?? t.kind} — 관리 화면 맨 위에서 복사해 보내 주세요.`);
+    await db.textTodo.update({ where: { id: t.id }, data: { alertedAt: new Date() } });
+    shown.push(`text:${t.project.code}`);
+  }
+  // 2. narration after the pictures were approved
+  const making = await db.project.findMany({ where: { making: "v4", status: "collecting_assets", picturesOkAt: { not: null } }, select: { id: true, code: true, picturesOkAt: true, voicePick: true } });
+  for (const p of making) {
+    const prog = await collectProgress(p.id);
+    if (!prog?.rows.some((r) => r.narration === "waiting_tim")) continue;
+    if (await once(p.id, "tim_alert_narration", p.picturesOkAt)) {
+      const { voiceOf } = await import("./voices");
+      const v = voiceOf(p.voicePick);
+      await notifyMac(`🎙 내레이션 만들 차례 · ${p.code}`, `그림이 확인됐어요. Typecast로 내레이션을 만들어 올려 주세요${v ? ` (목소리: ${v.name} · ${v.typecast})` : ""}.`);
+      shown.push(`narration:${p.code}`);
+    }
+  }
+  // 3. a finished video to check
+  const videos = await db.project.findMany({ where: { making: "v4", status: "video_tim_review" }, select: { id: true, code: true, updatedAt: true } });
+  for (const p of videos) {
+    const rendered = await db.event.findFirst({ where: { projectId: p.id, type: { in: ["video_rendered", "auto_video_done"] } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+    if (await once(p.id, "tim_alert_video", rendered?.createdAt ?? null)) {
+      await notifyMac(`🎬 영상 확인할 차례 · ${p.code}`, "영상을 보시고 [고객에게 보내기]를 눌러 주세요. 그러면 받아 가기 문자가 목록에 생겨요.");
+      shown.push(`video:${p.code}`);
+    }
+  }
+  // 4. "다르게 나왔어요" from the customer
+  const said = await db.project.findMany({ where: { making: "v4", status: "video_comment" }, select: { id: true, code: true } });
+  for (const p of said) {
+    const at = await db.event.findFirst({ where: { projectId: p.id, type: "video_different" }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+    if (!at) continue;
+    if (await once(p.id, "tim_alert_different", at.createdAt)) {
+      await notifyMac(`⚠️ 다르게 나왔대요 · ${p.code}`, "고객이 확인한 것과 다른 곳을 말씀하셨어요. 관리 화면에서 읽어 봐 주세요.");
+      shown.push(`different:${p.code}`);
+    }
+  }
+  return shown;
+}

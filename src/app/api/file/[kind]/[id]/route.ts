@@ -7,6 +7,8 @@ import { loadFile, signedUrl, usesBlob } from "@/lib/storage";
 export async function GET(request: Request, ctx: RouteContext<"/api/file/[kind]/[id]">) {
   const { kind, id } = await ctx.params;
   const token = new URL(request.url).searchParams.get("t");
+  // Tim 2026-12-04: the customer downloads the finished video and thumbnails ("dl=1")
+  const download = new URL(request.url).searchParams.get("dl") === "1";
 
   let file: { projectId: string; path: string; mime: string; uploader?: string | null } | null = null;
   if (kind === "showing") {
@@ -42,10 +44,14 @@ export async function GET(request: Request, ctx: RouteContext<"/api/file/[kind]/
   // Production (Vercel Blob): the check above is done, so send the browser to a short-lived link.
   // Vercel functions cannot answer with more than 4.5 MB, and Blob handles byte ranges itself.
   if (usesBlob()) {
-    return NextResponse.redirect(await signedUrl(file.path), { status: 302, headers: { "Cache-Control": "private, no-store" } });
+    const url = new URL(await signedUrl(file.path));
+    if (download) url.searchParams.set("download", "1"); // Vercel Blob: download instead of showing
+    return NextResponse.redirect(url.toString(), { status: 302, headers: { "Cache-Control": "private, no-store" } });
   }
   const data = await loadFile(file.path);
-  const headers = { "Content-Type": file.mime, "Cache-Control": "private, no-store", "Accept-Ranges": "bytes" };
+  const name = kind === "video" ? "sayandkeep-video.mp4" : kind === "thumb" ? `thumbnail-${Number(id.split("-")[1]) + 1}.png` : "file";
+  const headers: Record<string, string> = { "Content-Type": file.mime, "Cache-Control": "private, no-store", "Accept-Ranges": "bytes" };
+  if (download) headers["Content-Disposition"] = `attachment; filename="${name}"`;
   // iPhone Safari plays video/audio only with byte ranges.
   const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("range") ?? "");
   if (range) {

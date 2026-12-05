@@ -7,7 +7,10 @@ import { postWithFile } from "@/lib/sendUpload";
 const MAX_SEC = 120;
 
 /** Stage 8: the customer reads one scene's script aloud. Press, read, press again, listen, send. */
-export default function SceneRecorder({ token, sceneId, redo }: { token: string; sceneId: string; redo?: boolean }) {
+export default function SceneRecorder({ token, sceneId, redo, kit }: { token: string; sceneId: string; redo?: boolean; kit?: "k" }) {
+  // kit "k": the v9 customer screens' buttons (DEC-038 ② 대본 읽기); otherwise the older stage-8 look
+  const primary = kit === "k" ? "k-btn k-primary" : "btn-primary w-full";
+  const secondary = kit === "k" ? "k-btn k-white" : "btn-secondary w-full";
   const [state, setState] = useState<"idle" | "recording" | "recorded" | "sending" | "error">("idle");
   const [sec, setSec] = useState(0);
   const [url, setUrl] = useState<string | null>(null);
@@ -67,7 +70,7 @@ export default function SceneRecorder({ token, sceneId, redo }: { token: string;
 
   if (state === "recording") {
     return (
-      <button type="button" onClick={stop} className="btn-primary w-full bg-red-700">
+      <button type="button" onClick={stop} className={kit === "k" ? "k-btn k-primary k-rec-on" : "btn-primary w-full bg-red-700"}>
         ■ 다 읽었어요 ({sec}초)
       </button>
     );
@@ -77,10 +80,10 @@ export default function SceneRecorder({ token, sceneId, redo }: { token: string;
       <div className="space-y-2">
         {url && <audio controls src={url} className="w-full" />}
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={start} className="btn-secondary w-full">
+          <button type="button" onClick={start} className={secondary}>
             다시 읽기
           </button>
-          <button type="button" onClick={send} disabled={state === "sending"} className="btn-primary w-full">
+          <button type="button" onClick={send} disabled={state === "sending"} className={primary}>
             {state === "sending" ? "보내는 중…" : "이걸로 보내기"}
           </button>
         </div>
@@ -89,11 +92,11 @@ export default function SceneRecorder({ token, sceneId, redo }: { token: string;
   }
   return (
     <div>
-      <button type="button" onClick={start} className={redo ? "btn-secondary w-full" : "btn-primary w-full"}>
+      <button type="button" onClick={start} className={redo ? secondary : primary}>
         🎤 {redo ? "다시 녹음하기" : "누르고 읽어 주세요"}
       </button>
       {state === "error" && (
-        <p className="mt-1 text-lg text-red-700">녹음을 하지 못했어요. 마이크를 허락해 주시고 다시 눌러 주세요.</p>
+        <p className={kit === "k" ? "k-warn" : "mt-1 text-lg text-red-700"}>녹음을 하지 못했어요. 마이크를 허락해 주시고 다시 눌러 주세요.</p>
       )}
     </div>
   );

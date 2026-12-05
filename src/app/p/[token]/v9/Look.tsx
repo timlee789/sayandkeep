@@ -5,7 +5,12 @@ import { SheetButton, Submit } from "@/components/v9/Client";
 import { AutoRefresh } from "@/components/v9/Recorder";
 import { LOOK_KEYS, LOOKS, isLook } from "@/lib/look";
 import { readSeconds, showMinutes } from "@/lib/story";
-import { backToPhoto, backToStyle, lockLook, lookWords, pickLook } from "../v9actions";
+import { dollars } from "@/lib/customer";
+import { asKind, minutes, priceOf } from "@/lib/price";
+import { backToPhoto, backToStyle, lockLook, lookWords, pickLook, pickVoice } from "../v9actions";
+import { VOICES, voiceFile, voiceOf } from "@/lib/voices";
+import { MAX_AI_REDOS } from "@/lib/collect";
+import { DIFFERENT_DAYS, PICTURE_HOURS } from "@/lib/texts";
 import { CheckThenGo, PhotoUpload, WordsSheet } from "./Parts";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
@@ -17,7 +22,9 @@ type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
  */
 export async function LookStage({ token, found, who, exit }: { token: string; found: Found; who: string; exit: string }) {
   const { project } = found;
-  const back: Back = project.status === "look_photo" ? backToStyle.bind(null, token) : project.status === "look_confirm" ? backToPhoto.bind(null, token) : exit;
+  const talking = project.videoKind === "talking"; // DEC-038 ② 말하는 영상: no style, the photo is required
+  const back: Back =
+    project.status === "look_photo" ? (talking ? exit : backToStyle.bind(null, token)) : project.status === "look_confirm" ? backToPhoto.bind(null, token) : exit;
   const frame = (children: React.ReactNode, foot?: React.ReactNode) => (
     <Shell who={who} step={2} foot={foot} back={back} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
       {children}
@@ -58,6 +65,27 @@ export async function LookStage({ token, found, who, exit }: { token: string; fo
     );
   }
 
+  // ② A5: the photo that will speak (required)
+  if (project.status === "look_photo" && talking) {
+    return frame(
+      <>
+        <h1>말하는 모습으로 만들 사진 한 장을 올려 주세요</h1>
+        <p className="k-mute" style={{ margin: 0 }}>혼자 찍은 사진, 얼굴이 정면으로 잘 보이고, 가슴까지 나오면 가장 좋아요.</p>
+        <div className="k-note">
+          이 사진으로 고객님 얼굴이 고객님 목소리에 맞춰 <b style={{ display: "inline", fontSize: "inherit" }}>입을 움직이며 말하는 모습</b>을 AI로 만들어요. 영상 오른쪽 아래 흰 네모 안에 나와요.
+          <br />
+          배경은 지워서 흰색으로 바꾸고, 흑백 사진이면 컬러로 바꿔요.
+        </div>
+        <div style={{ marginTop: 14 }}>
+          <PhotoUpload token={token} look />
+        </div>
+        <p className="k-mute k-small" style={{ marginTop: 12 }}>
+          사진은 이 영상을 만드는 데만 쓰고, 영상을 받으신 뒤 지워요. 다른 곳에 쓰거나 보여 드리지 않아요. 선글라스나 모자로 얼굴이 가려진 사진, 여러 사람이 나온 사진은 잘 안 돼요.
+        </p>
+      </>,
+    );
+  }
+
   // A5 사진 한 장
   if (project.status === "look_photo") {
     return frame(
@@ -90,6 +118,71 @@ export async function LookStage({ token, found, who, exit }: { token: string; fo
     );
   }
 
+  // ② A7: the last check before making — no style, no narrator; consent that the face is made to speak
+  if (project.status === "look_confirm" && talking) {
+    const [draft, photo] = await Promise.all([
+      db.draft.findFirst({ where: { projectId: project.id, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } }),
+      project.lookPhotoId ? db.showing.findFirst({ where: { id: project.lookPhotoId, projectId: project.id } }) : null,
+    ]);
+    const text = draft?.paragraphs.map((p) => p.text) ?? [];
+    const sec = readSeconds(text.join(" "));
+    return frame(
+      <>
+        <h1>이대로 만들까요?</h1>
+        <p className="k-mute" style={{ margin: 0 }}>마지막으로 한 번 보시고 아래 버튼을 눌러 주세요.</p>
+        <div className="k-sum">
+          <div className="k-sum-row">
+            <span>
+              <b>이야기 글</b>
+              {draft?.title || project.topic} · 영상으로 대략 {showMinutes(sec)}
+            </span>
+            <SheetButton label="보기" className="k-link">
+              <h3>{draft?.title || project.topic}</h3>
+              <div className="k-text">
+                {text.map((p, i) => (
+                  <p key={i}>{p}</p>
+                ))}
+              </div>
+            </SheetButton>
+          </div>
+          <div className="k-sum-row">
+            <span>
+              <b>말하는 모습</b>
+              {photo ? "올려 주신 사진으로 만들어요" : "사진을 올려 주세요"}
+            </span>
+            {photo && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={`/api/file/showing/${photo.id}?t=${encodeURIComponent(token)}`} alt="올리신 사진" />
+            )}
+          </div>
+          <div className="k-sum-row">
+            <span>
+              <b>목소리</b>
+              고객님 목소리 · 장면이 정해지면 대본을 읽어 녹음해 주세요
+            </span>
+          </div>
+          <div className="k-sum-row">
+            <span>
+              <b>배경</b>
+              장면마다 사진 같은 그림 · 글은 화면에 큰 자막으로
+            </span>
+          </div>
+        </div>
+        <div className="k-note">
+          <b>이렇게 해 드려요</b>
+          글을 장면으로 나누면 문자로 알려 드려요. 그때 <b style={{ display: "inline", fontSize: "inherit" }}>장면마다 대본을 읽어 녹음</b>해 주세요. 들어 보시고 마음에 드실 때 넘어가요.{" "}
+          그다음 배경 그림과 말하는 모습을 먼저 보여 드려요. 고칠 곳은 장면마다 {MAX_AI_REDOS}번까지 고쳐 드리고, {PICTURE_HOURS}시간 안에 말씀이 없으시면 그대로 영상을 만들어요.{" "}
+          완성 뒤에는 확인하신 그림·이야기와 다르게 나온 곳만 {DIFFERENT_DAYS}일 안에 고쳐 드려요.
+        </div>
+      </>,
+      <CheckThenGo
+        action={lockLook.bind(null, token)}
+        box="제 사진으로 AI가 제 얼굴이 제 목소리에 맞춰 말하는 모습을 만든다는 것을 알고 동의해요. 실제와 조금 다르게 보일 수 있어요."
+        label={project.paidAt ? "이대로 만들어 주세요" : "결제하고 만들기 시작"}
+      />,
+    );
+  }
+
   // A7 최종 확인 · 잠금
   if (project.status === "look_confirm") {
     const [draft, photo] = await Promise.all([
@@ -97,12 +190,17 @@ export async function LookStage({ token, found, who, exit }: { token: string; fo
       project.lookPhotoId ? db.showing.findFirst({ where: { id: project.lookPhotoId, projectId: project.id } }) : null,
     ]);
     const look = isLook(project.look) ? project.look : "watercolor";
+    // Tim 2026-12-04: payment comes right after this check (older stories were paid at the start)
+    const price = project.paidAt ? null : await priceOf(asKind(project.videoKind), project.targetSec);
     const text = draft?.paragraphs.map((p) => p.text) ?? [];
     const sec = readSeconds(text.join(" "));
+    const voice = voiceOf(project.voicePick);
     return frame(
       <>
         <h1>이대로 만들까요?</h1>
-        <p className="k-mute" style={{ margin: 0 }}>마지막으로 한 번 보시고 [이대로 만들어 주세요]를 눌러 주세요.</p>
+        <p className="k-mute" style={{ margin: 0 }}>
+          마지막으로 한 번 보시고 아래 버튼을 눌러 주세요.{price ? " 다음 화면에서 결제하시면 만들기 시작해요." : ""}
+        </p>
         <div className="k-sum">
           <div className="k-sum-row">
             <span>
@@ -139,42 +237,104 @@ export async function LookStage({ token, found, who, exit }: { token: string; fo
           <div className="k-sum-row">
             <span>
               <b>목소리</b>
-              성우 목소리로 읽어 드려요
+              {voice ? `${voice.name} · ${voice.says}` : VOICES.length ? "아래에서 골라 주세요" : "성우 목소리로 읽어 드려요"}
             </span>
           </div>
+          {price && (
+            <div className="k-sum-row">
+              <span>
+                <b>가격</b>
+                영상 {minutes(project.targetSec)}분까지 · {price.cents < price.list && <s className="k-mute">{dollars(price.list)}</s>} <b style={{ display: "inline" }}>{dollars(price.cents)}</b>
+                {price.launch ? " (시작 기념가)" : ""}
+              </span>
+            </div>
+          )}
         </div>
+        {VOICES.length > 0 && (
+          <>
+            <p className="k-label" style={{ marginTop: 18 }}>누가 읽어 드릴까요?</p>
+            <p className="k-mute k-small" style={{ margin: "0 0 8px" }}>▶를 눌러 들어 보시고 마음에 드는 목소리를 골라 주세요. 고르신 목소리는 완성 영상에서 들으실 수 있어요.</p>
+            <div className="k-stack">
+              {VOICES.map((v) => (
+                <div key={v.key} className={`k-voice${project.voicePick === v.key ? " on" : ""}`}>
+                  <div>
+                    <b>{v.name}</b> <span className="k-mute k-small">{v.says}</span>
+                  </div>
+                  <audio controls preload="none" src={voiceFile(v)} aria-label={`${v.name} 목소리 듣기`} />
+                  {project.voicePick === v.key ? (
+                    <span className="k-ok-tag">✓ 골랐어요</span>
+                  ) : (
+                    <form action={pickVoice.bind(null, token, v.key)}>
+                      <Submit className="k-btn k-white">이 목소리로 할게요</Submit>
+                    </form>
+                  )}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
         <div className="k-note">
           <b>이렇게 해 드려요</b>
-          이 뒤로는 저희가 만들어요. 다 되면 문자로 알려 드려요. 완성 영상에서 가벼운 수정 1번(그림 한 장 다시, 자막, 읽는 발음)을 해 드려요.{" "}
-          얼굴을 사진과 똑같이 바꿔 달라는 요청은 수정에 들어가지 않아요. 영상을 보내 드리고 7일 동안 말씀이 없으시면 좋다고 보고 마무리해요.
+          이 뒤로는 저희가 만들어요. 먼저 <b style={{ display: "inline", fontSize: "inherit" }}>장면 그림</b>을 그려 문자로 알려 드려요. 그림을 보시고 고칠 곳은 장면마다 {MAX_AI_REDOS}번까지 고쳐 드려요.{" "}
+          {PICTURE_HOURS}시간 안에 말씀이 없으시면 그대로 영상을 만들어요. 영상이 완성되면 받아 가실 링크를 문자로 보내 드려요.{" "}
+          완성 뒤에는 확인하신 그림·이야기와 다르게 나온 곳만 {DIFFERENT_DAYS}일 안에 고쳐 드려요. 얼굴을 사진과 똑같이 바꿔 달라는 요청은 고치기에 들어가지 않아요.
         </div>
       </>,
       <CheckThenGo
         action={lockLook.bind(null, token)}
         box="그림 속 주인공은 저를 참고해 그린 그림이고, 실제 얼굴과 똑같지 않을 수 있다는 것을 알아요."
-        label="이대로 만들어 주세요"
+        label={price ? `결제하고 만들기 시작 · ${dollars(price.cents)}` : "이대로 만들어 주세요"}
       />,
     );
   }
   return frame(<><AutoRefresh /><Waiting title="잠시만 기다려 주세요" /></>);
 }
 
-/** After the lock (DEC-035): one waiting screen until the finished video. */
-export function MakingWait({ token, found, who, exit }: { token: string; found: Found; who: string; exit: string }) {
+/** After the lock (DEC-035): we work, the customer waits — until the pictures, then until the video. */
+/** Tim 2026-12-04: say that a text comes to the phone number they gave, first for the pictures, then for the video. */
+export async function MakingWait({ token, found, who, exit }: { token: string; found: Found; who: string; exit: string }) {
   const { project } = found;
+  const account = project.accountId ? await db.account.findUnique({ where: { id: project.accountId }, select: { phone: true } }) : null;
+  const tail = account?.phone.replace(/\D/g, "").slice(-4);
+  const phone = tail ? <>입력하신 전화번호(끝자리 <b>{tail}</b>)로</> : "입력하신 전화번호로";
+  const look = LOOKS[isLook(project.look) ? project.look : "watercolor"].label;
+  const pictures = !project.picturesOkAt;
+  const talking = project.videoKind === "talking";
+  // ② before the reading: the scenes are being made (then the customer reads them)
+  const beforeReading = talking && /^scen/.test(project.status);
+  const checking = project.status === "video_comment";
   return (
     <Shell who={who} step={3} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
       <Waiting
-        icon="🎨"
-        title="영상을 만들고 있어요"
+        icon={checking ? "🔎" : "🎨"}
+        title={checking ? "말씀하신 곳을 살펴보고 있어요" : beforeReading ? "글을 영상 장면으로 나누고 있어요" : pictures ? (talking ? "배경 그림과 말하는 모습을 만들고 있어요" : "장면 그림을 그리고 있어요") : "영상을 만들고 있어요"}
         body={
-          <>
-            고르신 {LOOKS[isLook(project.look) ? project.look : "watercolor"].label}으로 장면을 그리고, 성우 목소리로 읽어 영상으로 엮어요.
-            <br />
-            담당자가 확인한 뒤 다 되면 문자로 알려 드려요. 더 하실 일은 없어요.
-          </>
+          checking
+            ? "확인하신 그림·이야기와 다른 곳을 고쳐서 다시 문자로 알려 드려요."
+            : beforeReading
+              ? "장면이 정해지면 문자로 알려 드려요. 그때 장면마다 대본을 읽어 녹음해 주세요. 지금은 하실 일이 없어요."
+              : pictures
+              ? talking
+                ? "장면마다 사진 같은 배경 그림과, 고객님 사진으로 말하는 모습을 만들고 있어요. 지금은 하실 일이 없어요."
+                : `고르신 ${look}으로 장면 그림을 그리고 있어요. 지금은 하실 일이 없어요.`
+              : talking
+                ? "확인하신 그림에 말하는 모습과 큰 자막, 고객님 목소리를 넣어 영상으로 엮고 있어요. 더 하실 일은 없어요."
+                : "확인하신 그림에 움직임과 성우 목소리를 넣어 영상으로 엮고 있어요. 더 하실 일은 없어요."
         }
       />
+      <div className="k-card k-stack" style={{ marginTop: 18 }}>
+        {pictures && !checking ? (
+          <>
+            <span>📱 그림이 다 되면 {phone} <b>문자</b>를 보내 드려요. {PICTURE_HOURS}시간 안에 보시고 확인해 주세요.</span>
+            <span>✏️ 그림을 보시고 고칠 곳은 장면마다 <b>{MAX_AI_REDOS}번</b>까지 고쳐 드려요.</span>
+          </>
+        ) : (
+          <>
+            <span>📱 영상이 완성되면 {phone} 받아 가실 링크를 <b>문자</b>로 보내 드려요.</span>
+            <span>🎬 영상과 함께 YouTube에 올릴 제목·설명·썸네일도 드려요.</span>
+          </>
+        )}
+      </div>
     </Shell>
   );
 }

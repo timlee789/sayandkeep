@@ -531,7 +531,7 @@ export async function redoAsset(token: string, assetId: string, formData: FormDa
   const p = await db.project.findUniqueOrThrow({ where: { id: project.id } });
   if (redos <= MAX_AI_REDOS && p.aiProvider === "comfyui" && a.source === "ai") {
     const scene = await db.scene.findUniqueOrThrow({ where: { id: a.sceneId } });
-    const prompt = note ? await revisePrompt(scene.aiPrompt ?? scene.visual, note) : (scene.aiPrompt ?? scene.visual);
+    const prompt = note ? await revisePrompt(scene.aiPrompt ?? scene.visual, note, p.making === "v4") : (scene.aiPrompt ?? scene.visual);
     await db.scene.update({ where: { id: scene.id }, data: { aiPrompt: prompt } });
     if (await queueScene(scene.id, prompt)) after(() => runAiJobs(project.id));
   }

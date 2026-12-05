@@ -1,6 +1,6 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { after } from "next/server";
@@ -16,6 +16,7 @@ import { currentScenario, generateScenario, METHODS, recheckScenario } from "@/l
 import { CHOICES, prepareScenePlan, withGuard } from "@/lib/scenePlan";
 import { addAsset, exportPackage, maybeReady } from "@/lib/collect";
 import { onVercel } from "@/lib/where";
+import { markTextSent, textBody, textLinkPath } from "@/lib/texts";
 import { renderAutoVideo } from "@/lib/autoEdit";
 import { queueAllAiScenes, queueScene, runAiJobs } from "@/lib/aiGen";
 import { allowedMime, saveFile } from "@/lib/storage";
@@ -686,9 +687,35 @@ export async function sendVideoToCustomer(projectId: string) {
   await requireAdmin();
   const p = await db.project.findUniqueOrThrow({ where: { id: projectId } });
   if (!p.autoVideoPath || !["video_tim_review", "video_comment"].includes(p.status)) return;
+  // Tim 2026-12-04: v4 (pictures approved first) — no [좋아요] step: make the YouTube pack, then text the customer
+  if (p.making === "v4" && p.picturesOkAt) {
+    await db.project.update({ where: { id: projectId }, data: { status: "youtube_preparing" } });
+    await db.event.create({ data: { projectId, type: "video_sent" } });
+    const { makeYoutubePack } = await import("@/lib/youtube");
+    after(() => makeYoutubePack(projectId));
+    refresh();
+    return;
+  }
   await db.project.update({ where: { id: projectId }, data: { status: "video_customer_review" } });
   await db.event.create({ data: { projectId, type: "video_sent" } });
   refresh();
+}
+
+/** Tim pressed [보냈어요] after texting the customer from his phone. */
+export async function textSent(id: string) {
+  await requireAdmin();
+  await markTextSent(id);
+  refresh();
+}
+
+/** The words and a fresh link for one text (the link is made now; only its hash is kept). */
+export async function textToCopy(id: string) {
+  await requireAdmin();
+  const t = await db.textTodo.findUniqueOrThrow({ where: { id } });
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "www.sayandkeep.com";
+  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") || /^\d/.test(host) ? "http" : "https");
+  return textBody(t.kind, `${proto}://${host}${await textLinkPath(t.projectId)}`);
 }
 
 /** Stage 8 / video comments: Tim lengthens or shortens a scene, then re-edits the video. */
@@ -729,5 +756,66 @@ export async function makeSceneWithComfy(projectId: string, sceneId: string) {
 export async function resumeAiJobs(projectId: string) {
   await requireAdmin();
   after(() => runAiJobs(projectId));
+  refresh();
+}
+
+/**
+ * Tim 2026-12-04: "영상을 만들라고 꾸러미 보내기를 했는데 영상이 만들어지지 않습니다." The video starts by
+ * itself once every scene has its picture and narration; the missing part was the Typecast narration.
+ * Uploading it one scene at a time was slow, so: several files at once, matched by the scene number in
+ * the file name (S03.mp3, 3.wav, 03_장면.m4a → scene 3).
+ */
+export async function uploadNarrationsAdmin(projectId: string, formData: FormData) {
+  await requireAdmin();
+  const { collectProgress } = await import("@/lib/collect");
+  const prog = await collectProgress(projectId);
+  if (!prog) return;
+  const files = formData.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
+  const used: number[] = [];
+  const skipped: string[] = [];
+  for (const file of files) {
+    const n = Number(file.name.match(/\d+/)?.[0]);
+    const row = Number.isInteger(n) ? prog.rows[n - 1] : undefined;
+    if (!row || !row.narrationBy || !allowedMime(file.type) || !file.type.startsWith("audio/")) {
+      skipped.push(file.name);
+      continue;
+    }
+    const data = Buffer.from(await file.arrayBuffer());
+    const filePath = await saveFile(projectId, file.type, data);
+    await addAsset({ sceneId: row.scene.id, kind: "narration", source: "tim", filePath, mime: file.type, originalName: file.name, tool: "Typecast", audio: data });
+    used.push(n);
+  }
+  await db.event.create({ data: { projectId, type: "narrations_uploaded_by_tim", detail: { scenes: used, skipped } } });
+  await maybeReady(projectId);
+  refresh();
+}
+
+/** Only on Tim's Mac while testing: fill the missing narration with the Mac's Korean voice (Yuna), so a test video can be made. */
+export const canTestVoice = async () => process.platform === "darwin" && !onVercel();
+
+export async function fillTestNarration(projectId: string) {
+  await requireAdmin();
+  if (!(await canTestVoice())) return;
+  const { collectProgress } = await import("@/lib/collect");
+  const prog = await collectProgress(projectId);
+  if (!prog) return;
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtempSync, readFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const path = await import("node:path");
+  const dir = mkdtempSync(path.join(tmpdir(), "sak-voice-"));
+  let made = 0;
+  for (const [i, r] of prog.rows.entries()) {
+    if (r.narration !== "waiting_tim" || !r.scene.narration.trim()) continue;
+    const aiff = path.join(dir, `${i + 1}.aiff`);
+    const m4a = path.join(dir, `${i + 1}.m4a`);
+    execFileSync("say", ["-v", "Yuna", "-o", aiff, r.scene.narration]);
+    execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", aiff, "-c:a", "aac", m4a]);
+    const filePath = await saveFile(projectId, "audio/mp4", readFileSync(m4a));
+    await addAsset({ sceneId: r.scene.id, kind: "narration", source: "tim", filePath, mime: "audio/mp4", originalName: `test_voice_S${String(i + 1).padStart(2, "0")}.m4a`, tool: "Mac 시험 목소리" });
+    made++;
+  }
+  await db.event.create({ data: { projectId, type: "test_narration_by_tim", detail: { scenes: made } } });
+  await maybeReady(projectId);
   refresh();
 }

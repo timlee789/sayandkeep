@@ -4,7 +4,10 @@ import sharp from "sharp";
 import Anthropic from "@anthropic-ai/sdk";
 import { db } from "./db";
 import { claudeModel, hasClaudeCredentials } from "./ai";
-import { loadFile, saveFile } from "./storage";
+import { loadFile, localPath, saveFile } from "./storage";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { CARD_PX, LIPSYNC_LORA, LIPSYNC_PROMPT, TAKE_OFF_MAX, TAKE_REDO_MAX, lipsyncFrames, takeFraming, talkOf } from "./talking";
 import { onVercel } from "./where";
 import { RELAY_FIX } from "./workerBeat";
 import { smartPaste, type Mark } from "./sceneFix";
@@ -51,6 +54,18 @@ const WF = {
   edit: "30_Workflows/ComfyUI/Workflow-API/I2I-image_qwen_image_edit_2511_int8_noscale - API.json",
   // T10/T17d: the same with a second picture (image 2 = the customer's photo)
   edit2: "30_Workflows/ComfyUI/Workflow-API/I2I-image_qwen_image_edit_2511_int8_noscale_2ref - API.json",
+  // DEC-038 ② (T20~T22): one picture + one voice → a talking clip (544×544, 24 fps, 8n+3 frames)
+  // Tim 2026-12-04: the card photo is both the first and the last frame, so every piece starts and ends
+  // on the same face and the pieces join without a jump (node 7 last_frame = node 6)
+  lipsync: "30_Workflows/ComfyUI/Workflow-API/IA2V-video_minimax_h3_lipsync_firstlast - API.json",
+};
+const runFile = promisify(execFile);
+const FFMPEG_BIN = process.env.FFMPEG_PATH || "ffmpeg";
+/** ② lip-sync: the card and the piece of the reading, as named in ComfyUI's input folder. */
+const talkInputs = (job: { id: string; kind: string; edit: unknown }, tag: string) => {
+  const t = talkOf(job)!;
+  const base = `sayandkeep_${tag}_talk${String(t.part).padStart(2, "0")}_${job.id.slice(-6)}`;
+  return { img: `${base}.png`, aud: `${base}.wav` };
 };
 /** v4 face fix: the photo (a Showing id) is kept on the image/video job in `edit` (kind "edit" jobs use it for feature A). */
 const faceFixOf = (job: { kind: string; edit: unknown }) => (job.kind === "edit" ? null : ((job.edit as { faceFix?: string } | null)?.faceFix ?? null));
@@ -58,8 +73,8 @@ const faceInputs = (job: { id: string }, tag: string) => ({ scene: `sayandkeep_$
 type EditInfo = { sourceAssetId: string; inputPath: string; mark: Mark; scope: "normal" | "wide" };
 const editInfo = (job: { edit: unknown }) => job.edit as EditInfo;
 const editInput = (job: { id: string }, tag: string) => `sayandkeep_${tag}_edit_${job.id.slice(-6)}.png`;
-const STEP_TIMEOUT_MIN = { wake: 6, ready: 8, t2i: 20, copy: 5, i2v: 40, copy_up: 5, upscale: 50, edit: 10, copy_face: 5, face: 10 } as Record<string, number>;
-export const ACTIVE = ["wake", "ready", "start", "t2i", "copy", "i2v", "copy_up", "upscale", "edit", "copy_face", "face", "import"];
+const STEP_TIMEOUT_MIN = { wake: 6, ready: 8, t2i: 20, copy: 5, i2v: 40, copy_up: 5, upscale: 50, edit: 10, copy_face: 5, face: 10, lipsync: 20 } as Record<string, number>;
+export const ACTIVE = ["wake", "ready", "start", "t2i", "copy", "i2v", "copy_up", "upscale", "edit", "copy_face", "face", "lipsync", "import"];
 const READY_RETRY_SEC = 20;
 const START_COMFY_AFTER_MIN = 2;
 
@@ -99,12 +114,14 @@ export async function queueScene(sceneId: string, promptOverride?: string) {
   if (project.making === "v4") {
     // The prompt already has the style sentence, the character card and "no text" (look.ts scenePrompt).
     const face = project.lookPhotoId && scene.face === "close" && project.aiRefConsent !== false ? project.lookPhotoId : null;
+    // Tim 2026-12-04: before the customer approves the pictures, a moving scene is drawn as a picture
+    // only; its clip is made from the approved picture afterwards (queueClip).
     return db.aiJob.create({
       data: {
         projectId: project.id,
         sceneId,
         provider: "comfyui",
-        kind: scene.choice === "ai_video" ? "video" : "image",
+        kind: scene.choice === "ai_video" && project.picturesOkAt ? "video" : "image",
         step: "wake",
         prompt: text,
         edit: face ? { faceFix: face } : undefined,
@@ -145,6 +162,28 @@ async function refPhoto(
   if (!ids.length) return null;
   const photos = await db.showing.findMany({ where: { id: { in: ids }, projectId: project.id, familyOk: { not: false }, mime: { startsWith: "image/" } } });
   return ids.map((id) => photos.find((x) => x.id === id)).find(Boolean) ?? null;
+}
+
+/** v4, after the pictures were approved: make the moving scene from its approved picture (no drawing). */
+export async function queueClip(sceneId: string, assetId: string) {
+  const { scene, project } = await sceneInfo(sceneId);
+  if (scene.choice !== "ai_video" || project.aiProvider !== "comfyui") return null;
+  await db.aiJob.updateMany({ where: { sceneId, step: { in: ACTIVE } }, data: { step: "failed", error: "새 요청으로 바뀜" } });
+  return db.aiJob.create({
+    data: { projectId: project.id, sceneId, provider: "comfyui", kind: "video", step: "wake", prompt: scene.aiPrompt ?? scene.visual, edit: { fromAsset: assetId }, seed: Math.floor(Math.random() * 2 ** 31) },
+  });
+}
+const fromAssetOf = (job: { kind: string; edit: unknown }) => (job.kind === "video" ? ((job.edit as { fromAsset?: string } | null)?.fromAsset ?? null) : null);
+
+/** On the Mac (worker): put the approved picture on the Work drive as the clip's first frame. */
+async function writeFromAsset(job: { id: string; edit: unknown }, code: string, tag: string) {
+  const asset = await db.sceneAsset.findUniqueOrThrow({ where: { id: fromAssetOf({ kind: "video", edit: job.edit })! } });
+  const rel = path.join("10_Projects", "5_SayAndKeep", "_ai_runs", code, "clip_inputs", `${tag}-${Date.now()}.png`);
+  const abs = path.join(WORK(), rel);
+  await mkdir(path.dirname(abs), { recursive: true });
+  await writeFile(abs, await sharp(await loadFile(asset.filePath)).png().toBuffer(), { flag: "wx" });
+  await mark(job.id, { imagePath: rel });
+  return rel;
 }
 
 /** With the customer's own photo the face rule (AI_GUARD) does not apply: they want to see themselves. */
@@ -246,7 +285,8 @@ async function advance(jobId: string): Promise<boolean> {
       if (r === "failed") return fail(job.id, "입력 파일 복사 실패 (Jobs 로그 확인)");
       if (job.step === "copy_up") return next(job.id, "upscale");
       if (job.step === "copy_face") return next(job.id, "face");
-      return next(job.id, job.kind === "edit" || (job.kind === "image" && job.refShowingId) ? "edit" : "i2v");
+      if (job.kind === "lipsync") return next(job.id, "lipsync");
+      return next(job.id, job.kind === "edit" || job.kind === "card" || (job.kind === "image" && job.refShowingId) ? "edit" : "i2v");
     }
     const res = await readResult(job.request);
     if (!res) return checkTimeout(job);
@@ -257,7 +297,8 @@ async function advance(jobId: string): Promise<boolean> {
     if (job.step === "ready") {
       if (res.ok && res.result?.windows_port_8188_open) {
         if (job.kind === "video" && job.videoPath) return next(job.id, "upscale");
-        return next(job.id, job.kind === "edit" || job.refShowingId ? "copy" : "t2i"); // a customer photo skips drawing (t2i)
+        // a customer photo, or an approved picture (v4 clip), skips drawing (t2i)
+        return next(job.id, job.kind === "edit" || job.kind === "lipsync" || job.refShowingId || fromAssetOf(job) ? "copy" : "t2i");
       }
       // Not up yet: ask again after a short wait; after 2 minutes start ComfyUI once (KB-013 5절 B).
       const waited = (Date.now() - job.createdAt.getTime()) / 60000;
@@ -330,6 +371,13 @@ async function advance(jobId: string): Promise<boolean> {
       await mark(job.id, { imagePath: img });
       return next(job.id, "import");
     }
+    if (job.step === "lipsync") {
+      const part = String(talkOf(job)?.part ?? 1).padStart(2, "0");
+      const vid = pickFile(files, /\.(mp4|mov|webm)$/i, `${tag}_talk${part}`);
+      if (!vid) return fail(job.id, "립싱크 영상 파일이 없음");
+      await mark(job.id, { videoPath: vid });
+      return next(job.id, "import");
+    }
     if (job.step === "i2v") {
       const vid = pickFile(files, /\.(mp4|mov|webm)$/i, `${tag}_i2v`);
       if (!vid) return fail(job.id, "영상 파일이 없음");
@@ -349,7 +397,19 @@ async function advance(jobId: string): Promise<boolean> {
   }
 
   // Nothing sent yet for this step: send it.
-  if (job.step === "import") return job.kind === "edit" ? importEdit(job.id, project.code) : importResult(job.id, project.code);
+  if (job.step === "import") {
+    if (job.kind === "card") return importCard(job.id, project.code);
+    if (job.kind === "lipsync") return importTalk(job.id, project.code);
+    return job.kind === "edit" ? importEdit(job.id, project.code) : importResult(job.id, project.code);
+  }
+  if (job.step === "lipsync") {
+    // T25 (C35): six takes sent at once waited in ComfyUI's line and the last ones passed the 20 minutes.
+    // One take on the PC at a time, oldest first; the step's clock starts when it is really sent.
+    const sent = await db.aiJob.count({ where: { kind: "lipsync", step: "lipsync", request: { not: null }, id: { not: job.id } } });
+    if (sent) return true;
+    const first = await db.aiJob.findFirst({ where: { kind: "lipsync", step: "lipsync", request: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+    if (first && first.id !== job.id) return true;
+  }
   if (!(await relayAlive())) {
     await mark(job.id, { error: `중계가 꺼져 있음 — ${RELAY_FIX}` });
     return true; // keep waiting; picked up when the relay is back
@@ -411,19 +471,49 @@ async function advance(jobId: string): Promise<boolean> {
       wait: true,
       timeout: 900,
     });
+  } else if (job.step === "copy" && job.kind === "lipsync") {
+    const rel = job.imagePath && job.refPath ? { imgRel: job.imagePath, audRel: job.refPath } : await writeTalkInputs(job, project.code, tag);
+    const inp = talkInputs(job, tag);
+    await sendJob(name, [copyToComfyInputScript(rel.imgRel, inp.img), copyToComfyInputScript(rel.audRel, inp.aud)].join("\r\n"));
+  } else if (job.step === "lipsync") {
+    const t = talkOf(job)!;
+    const inp = talkInputs(job, tag);
+    await sendRequest(name, {
+      action: "comfy",
+      workflow: WF.lipsync,
+      set: {
+        "6.inputs.image": inp.img,
+        "19.inputs.audio": inp.aud,
+        "7.inputs.prompt": job.prompt || LIPSYNC_PROMPT,
+        "7.inputs.width": CARD_PX,
+        "7.inputs.height": CARD_PX,
+        "7.inputs.length": lipsyncFrames((t.lead ?? 0) + t.dur + (t.tail ?? 0)),
+        "2.inputs.strength_model": LIPSYNC_LORA, // T26: a smaller mouth
+        "8.inputs.noise_seed": job.seed,
+        "16.inputs.filename_prefix": `${prefix}_talk${String(t.part).padStart(2, "0")}`,
+      },
+      wait: true,
+      timeout: 1200,
+    });
   } else if (job.step === "copy" && job.kind === "edit") {
     await sendJob(name, copyToComfyInputScript(editInfo(job).inputPath, editInput(job, tag)));
+  } else if (job.step === "copy" && fromAssetOf(job)) {
+    const rel = job.imagePath ?? (await writeFromAsset(job, project.code, tag));
+    await sendJob(name, copyToComfyInputScript(rel, `sayandkeep_${tag}.png`));
   } else if (job.step === "copy" && job.refShowingId) {
     const rel = job.refPath ?? (await writeRef(job, project.code, tag));
     await sendJob(name, copyToComfyInputScript(rel, refInput(job, tag)));
   } else if (job.step === "edit") {
     const fromPhoto = job.kind === "image";
+    const card = job.kind === "card"; // ② the person card: the customer's photo → upper body on white, in color
     await sendRequest(name, {
       action: "comfy",
       workflow: WF.edit,
       set: {
-        "41.inputs.image": fromPhoto ? refInput(job, tag) : editInput(job, tag),
-        "170:151.inputs.prompt": fromPhoto
+        "41.inputs.image": fromPhoto || card ? refInput(job, tag) : editInput(job, tag),
+        "170:151.inputs.prompt": card
+          ? job.prompt
+          : fromPhoto
           ? `Redraw this photo as a ${styleInEnglish(project.aiStyle)} for this scene: ${job.prompt}\nKeep the same person exactly: the same face, hair, age, body and clothes, so the family recognizes them.`
           : job.prompt,
         "170:149.inputs.prompt": "",
@@ -470,6 +560,93 @@ async function advance(jobId: string): Promise<boolean> {
   }
   await mark(job.id, { request: name, runs: add(name), error: null });
   return true;
+}
+
+/** ② On the Mac (worker): the square card picture and this piece of the reading, on the Work drive. */
+async function writeTalkInputs(job: { id: string; projectId: string; kind: string; edit: unknown }, code: string, tag: string) {
+  const t = talkOf(job)!;
+  const p = await db.project.findUniqueOrThrow({ where: { id: job.projectId } });
+  const dir = path.join("10_Projects", "5_SayAndKeep", "_ai_runs", code, "talk_inputs");
+  await mkdir(path.join(WORK(), dir), { recursive: true });
+  const stem = `${tag}-p${String(t.part).padStart(2, "0")}-${Date.now()}`;
+  const imgRel = path.join(dir, `${stem}.png`);
+  const audRel = path.join(dir, `${stem}.wav`);
+  const cardFile = p.talkCardPath ?? (p.lookPhotoId ? (await db.showing.findUniqueOrThrow({ where: { id: p.lookPhotoId } })).filePath : null);
+  if (!cardFile) throw new Error("사람 카드도 사진도 없음");
+  const square = await sharp(await loadFile(cardFile)).rotate().resize(CARD_PX, CARD_PX, { fit: "cover", position: "north" }).flatten({ background: "#ffffff" }).png().toBuffer();
+  await writeFile(path.join(WORK(), imgRel), square, { flag: "wx" });
+  const lead = t.lead ?? 0;
+  if (t.take && t.readings) {
+    // one take: silence for lead + dur, every reading of the take laid at its place on the video's timeline
+    const files = await Promise.all(t.readings.map(async (r) => localPath((await db.sceneAsset.findUniqueOrThrow({ where: { id: r.readingId } })).filePath)));
+    const total = (lead + t.dur).toFixed(3);
+    const chains = t.readings.map((r, k) => `[${k + 1}:a]aformat=sample_rates=44100:channel_layouts=mono,adelay=${Math.round((lead + r.at) * 1000)}:all=1[r${k}]`);
+    const mix = `[0:a]${t.readings.map((_, k) => `[r${k}]`).join("")}amix=inputs=${t.readings.length + 1}:duration=first:normalize=0[out]`;
+    await runFile(FFMPEG_BIN, ["-n", "-v", "error", "-f", "lavfi", "-t", total, "-i", "anullsrc=r=44100:cl=mono", ...files.flatMap((f) => ["-i", f]), "-filter_complex", [...chains, mix].join(";"), "-map", "[out]", "-ac", "1", "-ar", "44100", path.join(WORK(), audRel)]);
+  } else {
+    const reading = await db.sceneAsset.findUniqueOrThrow({ where: { id: t.readingId } });
+    await runFile(FFMPEG_BIN, ["-n", "-v", "error", "-ss", String(t.start), "-t", String(t.dur), "-i", await localPath(reading.filePath), "-af", `adelay=${Math.round(lead * 1000)}:all=1,apad=pad_dur=${t.tail ?? 0}`, "-ac", "1", "-ar", "44100", path.join(WORK(), audRel)]);
+  }
+  await db.aiJob.update({ where: { id: job.id }, data: { imagePath: imgRel, refPath: audRel } });
+  return { imgRel, audRel };
+}
+
+const archiveOf = (src: string, code: string) => {
+  const fromName = src.match(/Relay\/out\/(.+?)_files\//)?.[1];
+  return fromName ? path.join(WORK(), "10_Projects", "5_SayAndKeep", "_ai_runs", code, `${fromName.match(/-(\d{8})-/)?.[1] ?? "run"}_${fromName}`) : undefined;
+};
+
+/** ② the person card is in: kept on the project (and shown with the pictures as a "card" asset of the first scene). */
+async function importCard(jobId: string, code: string) {
+  const job = await db.aiJob.findUniqueOrThrow({ where: { id: jobId } });
+  if (!job.imagePath) return fail(job.id, "사람 카드 그림이 없음");
+  const data = await readWorkFile(job.imagePath, archiveOf(job.imagePath, code));
+  const filePath = await saveFile(job.projectId, "image/png", await sharp(data).png().toBuffer());
+  await db.sceneAsset.updateMany({ where: { sceneId: job.sceneId, kind: "card", status: { in: ["ok", "review"] } }, data: { status: "replaced" } });
+  await db.sceneAsset.create({ data: { sceneId: job.sceneId, kind: "card", source: "ai", filePath, mime: "image/png", originalName: path.basename(job.imagePath), tool: "ComfyUI Qwen Edit", status: "ok" } });
+  await db.project.update({ where: { id: job.projectId }, data: { talkCardPath: filePath } });
+  for (const name of job.runs.split(",").filter(Boolean)) await archiveRun(code, name).catch(() => null);
+  await mark(job.id, { step: "done", request: null, error: null });
+  await db.event.create({ data: { projectId: job.projectId, type: "talk_card_done" } });
+  await maybeReady(job.projectId);
+  return false;
+}
+
+/** ② one lip-sync piece is in: a "talk" asset of its scene (the video uses the customer's own recording). */
+async function importTalk(jobId: string, code: string) {
+  const job = await db.aiJob.findUniqueOrThrow({ where: { id: jobId } });
+  const t = talkOf(job);
+  if (!job.videoPath || !t) return fail(job.id, "립싱크 영상이 없음");
+  const data = await readWorkFile(job.videoPath, archiveOf(job.videoPath, code));
+  const filePath = await saveFile(job.projectId, "video/mp4", data);
+  const name = `talk_p${String(t.part).padStart(2, "0")}.mp4`;
+  // T25: a take that cut to a close-up (out of the photo's framing) is made again with another seed
+  if (t.take) {
+    const fr = await takeFraming(await localPath(filePath)).catch(() => null);
+    const tries = t.try ?? 0;
+    if (fr && fr.off > TAKE_OFF_MAX) {
+      const detail = { part: t.part, off: Math.round(fr.off * 100), worst: Math.round(fr.worst), try: tries };
+      if (tries < TAKE_REDO_MAX) {
+        await db.sceneAsset.create({ data: { sceneId: job.sceneId, kind: "talk", source: "ai", filePath, mime: "video/mp4", originalName: name, tool: "ComfyUI lipsync", status: "rejected", note: `framing off ${detail.off}%` } });
+        for (const n of job.runs.split(",").filter(Boolean)) await archiveRun(code, n).catch(() => null);
+        await mark(job.id, { step: "replaced", request: null, error: `사진 구도에서 벗어남 ${detail.off}% — 다시 만듦` });
+        await db.aiJob.create({
+          data: { projectId: job.projectId, sceneId: job.sceneId, provider: job.provider, kind: "lipsync", step: "wake", prompt: job.prompt, edit: { talk: { ...t, try: tries + 1 } }, seed: Math.floor(Math.random() * 2 ** 31) },
+        });
+        await db.event.create({ data: { projectId: job.projectId, type: "take_redo", detail } });
+        return false;
+      }
+      // out of tries: keep it (better than no person) and tell Tim
+      await db.event.create({ data: { projectId: job.projectId, type: "take_framing_bad", detail } });
+    }
+  }
+  await db.sceneAsset.updateMany({ where: { sceneId: job.sceneId, kind: "talk", originalName: name, status: "ok" }, data: { status: "replaced" } });
+  await db.sceneAsset.create({ data: { sceneId: job.sceneId, kind: "talk", source: "ai", filePath, mime: "video/mp4", originalName: name, tool: "ComfyUI lipsync", status: "ok" } });
+  for (const n of job.runs.split(",").filter(Boolean)) await archiveRun(code, n).catch(() => null);
+  await mark(job.id, { step: "done", request: null, error: null });
+  await db.event.create({ data: { projectId: job.projectId, type: "ai_job_done", detail: { sceneId: job.sceneId, kind: "lipsync", part: t.part } } });
+  await maybeReady(job.projectId);
+  return false;
 }
 
 async function next(id: string, step: string) {
@@ -592,18 +769,20 @@ export async function scheduleAiJobs(projectId: string) {
 }
 
 /** "다시 만들어 주세요": fold the customer's words into the prompt (Claude), keeping the face rule. */
-export async function revisePrompt(prompt: string, note: string) {
+export async function revisePrompt(prompt: string, note: string, v4 = false) {
   if (!hasClaudeCredentials() || !note.trim()) return prompt;
   try {
     const res = await new Anthropic().messages.create({
       model: claudeModel(),
       max_tokens: 2000,
-      system:
-        "You rewrite an English prompt for an image model. Apply the customer's request (written in Korean) and keep everything else. Never show recognizable faces of real people; keep people seen from behind, as hands or distant silhouettes. No text or letters in the image. Reply with the new prompt only.",
+      // v4: the prompt holds the style sentence and the main character's card (the customer is drawn on purpose)
+      system: v4
+        ? "You rewrite an English prompt for an image model. Apply the customer's request (written in Korean) to the scene and keep everything else: keep the art-style sentence at the start, the description of the main character and the last sentence about no text exactly as they are. Reply with the new prompt only."
+        : "You rewrite an English prompt for an image model. Apply the customer's request (written in Korean) and keep everything else. Never show recognizable faces of real people; keep people seen from behind, as hands or distant silhouettes. No text or letters in the image. Reply with the new prompt only.",
       messages: [{ role: "user", content: `<prompt>\n${prompt.replace(`\n\nAvoid: ${AI_GUARD}.`, "")}\n</prompt>\n<customer_request>\n${note}\n</customer_request>` }],
     });
     const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
-    return text ? withGuard(text) : prompt;
+    return text ? (v4 ? text : withGuard(text)) : prompt;
   } catch {
     return prompt;
   }

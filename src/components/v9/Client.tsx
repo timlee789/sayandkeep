@@ -22,8 +22,9 @@ export function Sheet({ open, onClose, center, children }: { open: boolean; onCl
   );
 }
 
-/** [도움]: call or text the person in charge, bigger letters. No read-aloud (DEC-010). */
-export function HelpButton({ phone, later }: { phone: string; later?: boolean }) {
+/** [도움]: call or text the person in charge, bigger letters. No read-aloud (DEC-010).
+ *  more: extra content under the contact buttons (the first page puts how it works, the price and the questions here). */
+export function HelpButton({ phone, later, more }: { phone: string; later?: boolean; more?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [big, setBig] = useState(false);
   useEffect(() => {
@@ -51,6 +52,7 @@ export function HelpButton({ phone, later }: { phone: string; later?: boolean })
         ) : (
           <p className="k-mute">담당자 연락처를 준비하고 있어요.</p>
         )}
+        {more}
         {later && (
           <a className="k-btn k-white" href="/later">
             ⏸ 그만하고 나중에 할게요
@@ -175,4 +177,26 @@ export function Dock({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("scroll", on);
   }, []);
   return <div className={`dock${show ? "" : " hide"}`}>{children}</div>;
+}
+
+/** Tim 2026-12-04: copy a YouTube title or description on the finished page. */
+export function CopyButton({ text, label = "복사", className = "k-btn k-white k-copy" }: { text: string; label?: string; className?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      className={className}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setDone(true);
+          setTimeout(() => setDone(false), 2000);
+        } catch {
+          /* old phones: the text is on the screen to select by hand */
+        }
+      }}
+    >
+      {done ? "✓ 복사했어요" : label}
+    </button>
+  );
 }

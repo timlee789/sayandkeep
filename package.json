@@ -17,6 +17,7 @@
     "draft": "tsx scripts/write-draft.ts",
     "scenario": "tsx scripts/write-scenario.ts",
     "coupon": "tsx scripts/coupon.ts",
+    "talk-check": "tsx scripts/talk-check.ts",
     "worker": "tsx scripts/worker.ts"
   },
   "dependencies": {

@@ -7,6 +7,7 @@ import { logEvent } from "./flow";
 import { DEFAULT_VOICE } from "./scenePlan";
 import { MAIN, scenePrompt, writeCharacter, lookOf } from "./look";
 import { queueAllAiScenes, scheduleAiJobs } from "./aiGen";
+import { TALK_PREP_SYSTEM, queueCard, talkPrompt } from "./talking";
 
 /**
  * Design v4 ② (DEC-035): after Tim's first check (T1) the scenes are made without asking the
@@ -50,7 +51,9 @@ export async function prepareV4(projectId: string) {
   });
   if (!sc) return;
   let project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
-  if (!project.character) {
+  // DEC-038 ② 말하는 영상: photo-like backgrounds with no people, the customer's own voice, no moving pictures
+  const talking = project.videoKind === "talking";
+  if (!project.character && !talking) {
     await writeCharacter(projectId);
     project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
   }
@@ -60,7 +63,7 @@ export async function prepareV4(projectId: string) {
   let images = 0;
   let videos = 0;
   for (const s of sc.scenes) {
-    let choice = s.method === "title_card" ? "title_card" : s.method === "ai_video" ? "ai_video" : "ai_image";
+    let choice = s.method === "title_card" ? "title_card" : s.method === "ai_video" && !talking ? "ai_video" : "ai_image";
     if (choice === "ai_video" && videos >= project.aiVideoMax) choice = "ai_image";
     if (choice === "ai_image" && images >= project.aiImageMax) choice = "title_card";
     if (choice === "ai_video") videos++;
@@ -74,7 +77,7 @@ export async function prepareV4(projectId: string) {
   if (hasClaudeCredentials()) {
     const refs = sc.scenes.map((s, i) => ({ ref: `SC${i + 1}`, s }));
     const content = [
-      `<look>${lookOf(project).label}</look>`,
+      talking ? "<look>사진처럼 보이는 실사 배경 (사람 없음)</look>" : `<look>${lookOf(project).label}</look>`,
       `<scenes>\n${refs
         .map(({ ref, s }) => `[${ref}] 방법: ${s.choice} / face: ${s.face ?? "none"} / 보일 것: ${s.visual} / 들릴 말: ${s.sound === "original" ? s.originalQuote : s.narration || "(없음)"}`)
         .join("\n")}\n</scenes>`,
@@ -87,7 +90,7 @@ export async function prepareV4(projectId: string) {
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
         output_config: { effort: "medium", format: betaZodOutputFormat(PrepSchema) },
-        system: SYSTEM,
+        system: talking ? TALK_PREP_SYSTEM : SYSTEM,
         messages: [{ role: "user", content }],
       });
       await db.job.create({
@@ -98,6 +101,11 @@ export async function prepareV4(projectId: string) {
         const s = byRef.get(it.sceneRef);
         if (!s || s.choice === "title_card" || !it.aiPrompt?.trim()) continue;
         const people = Math.max(0, Math.round(it.people));
+        if (talking) {
+          await db.scene.update({ where: { id: s.id }, data: { aiPrompt: talkPrompt(it.aiPrompt), depictsPerson: false, personNote: null, motion: null } });
+          written++;
+          continue;
+        }
         await db.scene.update({
           where: { id: s.id },
           data: {
@@ -117,7 +125,18 @@ export async function prepareV4(projectId: string) {
   for (const s of sc.scenes) {
     if (s.choice === "title_card") continue;
     const now = await db.scene.findUniqueOrThrow({ where: { id: s.id } });
-    if (!now.aiPrompt) await db.scene.update({ where: { id: s.id }, data: { aiPrompt: scenePrompt(project, now.visual, now.depictsPerson ? 1 : 0) } });
+    if (!now.aiPrompt) await db.scene.update({ where: { id: s.id }, data: { aiPrompt: talking ? talkPrompt(now.visual) : scenePrompt(project, now.visual, now.depictsPerson ? 1 : 0) } });
+  }
+
+  if (talking) {
+    // ② the customer reads now (scene by scene); the backgrounds and the person card are made meanwhile
+    await db.project.update({ where: { id: projectId }, data: { stage: 8, status: "reading", narrationVoice: "self" } });
+    await logEvent(projectId, "making_started", { scenarioId: sc.id, written, images, videos: 0, kind: "talking" });
+    const { addText } = await import("./texts");
+    await addText(projectId, "reading_ready").catch(() => null);
+    const queued = (await queueAllAiScenes(projectId)) + ((await queueCard(projectId)) ? 1 : 0);
+    if (queued > 0) await scheduleAiJobs(projectId);
+    return;
   }
 
   await db.project.update({ where: { id: projectId }, data: { stage: 8, status: "collecting_assets" } });

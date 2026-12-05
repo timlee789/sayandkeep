@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { logEvent } from "@/lib/flow";
 import { receiveUpload } from "@/lib/upload";
 import { addAsset, maybeReady, narrationBy } from "@/lib/collect";
+import { readLine } from "@/lib/reading";
 
 /**
  * Stage 8 upload: a picture/clip shot for a scene, or the customer's narration
@@ -13,7 +14,9 @@ export async function POST(request: Request, ctx: RouteContext<"/api/p/[token]/s
   const up = await receiveUpload(token, request, "file");
   if ("error" in up) return up.error;
   const { project, participant, form, file, path } = up;
-  if (project.status !== "collecting_assets" && project.status !== "assets_ready") {
+  // DEC-038 ②: the customer reads the script scene by scene while the status is "reading"
+  const reading = project.status === "reading";
+  if (project.status !== "collecting_assets" && project.status !== "assets_ready" && !reading) {
     return NextResponse.json({ error: "지금은 올릴 수 없습니다." }, { status: 409 });
   }
   const kind = form.get("kind") === "narration" ? "narration" : "visual";
@@ -28,7 +31,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/p/[token]/s
       return NextResponse.json({ error: "이 장면에는 올릴 수 없습니다." }, { status: 400 });
     }
   } else {
-    if (!/^audio\//.test(file.type) || narrationBy({ ...scene, assets: [] }, project.narrationVoice) !== "customer") {
+    const mine = reading ? Boolean(readLine(scene)) : narrationBy({ ...scene, assets: [] }, project.narrationVoice) === "customer";
+    if (!/^audio\//.test(file.type) || !mine) {
       return NextResponse.json({ error: "이 장면에는 녹음을 올릴 수 없습니다." }, { status: 400 });
     }
   }
@@ -43,6 +47,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/p/[token]/s
     originalName: file.name,
     audio,
   });
+  // ② the customer listens and approves each reading ([좋아요]) before it is used
+  if (reading && kind === "narration") await db.sceneAsset.update({ where: { id: asset.id }, data: { status: "review" } });
   await logEvent(project.id, "scene_asset", { sceneId: scene.id, kind });
   await maybeReady(project.id);
   return NextResponse.json({ ok: true, match: asset.match, transcript: asset.transcript });

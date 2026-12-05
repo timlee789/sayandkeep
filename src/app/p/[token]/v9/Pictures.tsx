@@ -1,0 +1,241 @@
+import Link from "next/link";
+import { db } from "@/lib/db";
+import type { resolveToken } from "@/lib/access";
+import { Shell } from "@/components/v9/Shell";
+import { ConfirmButton, CopyButton } from "@/components/v9/Client";
+import { AutoRefresh } from "@/components/v9/Recorder";
+import { collectProgress, MAX_AI_REDOS } from "@/lib/collect";
+import { fixRunning } from "@/lib/sceneFix";
+import { DIFFERENT_DAYS, KEEP_FILES_DAYS, PICTURE_HOURS, stillBefore } from "@/lib/texts";
+import { okPictures, redoPicture, reportDifferent } from "../v9actions";
+import { WordsSheet } from "./Parts";
+import { SceneFix } from "./SceneFix";
+
+type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
+type SP = Record<string, string | string[] | undefined>;
+
+const DAY = 24 * 3600 * 1000;
+/** "12월 5일 (토) 오후 1시 52분" in the site's time zone (toLocaleString printed "PM" on the server). */
+const when = (d: Date) => {
+  const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", ...o }).format(d);
+  const h = Number(f({ hour: "numeric", hourCycle: "h23" }));
+  const m = Number(f({ minute: "numeric" }));
+  const day = d.toLocaleDateString("ko-KR", { timeZone: "America/New_York", month: "long", day: "numeric", weekday: "short" });
+  return `${day} ${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시${m ? ` ${m}분` : ""}`;
+};
+
+/**
+ * Tim 2026-12-04 (설계 그림먼저확인 v2): all scene pictures on one page. Tapping one opens the
+ * same fix screen as before (circle + words, twice per scene); [이 그림들로 영상 만들어 주세요]
+ * approves them all. No answer for 24 hours: the pictures are used as they are (picturesTick).
+ */
+export async function PicturesStage({ token, found, who, sp, exit }: { token: string; found: Found; who: string; sp: SP; exit: string }) {
+  const { project } = found;
+  const frame = (children: React.ReactNode, foot?: React.ReactNode, back?: string) => (
+    <Shell who={who} step={3} foot={foot} back={back ?? exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
+      {children}
+    </Shell>
+  );
+  const p = await collectProgress(project.id);
+  if (!p) return frame(<p>잠시만요.</p>);
+  const url = (id: string) => `/api/file/asset/${id}?t=${encodeURIComponent(token)}`;
+  const list = `/p/${token}`;
+  const fixing = await fixRunning(p.rows.map((r) => r.scene.id));
+  const fixingScene = (id: string) => fixing.some((f) => f.sceneId === id);
+  const saying = (s: (typeof p.rows)[number]["scene"]) => (s.sound === "original" ? s.originalQuote : s.narration) || "";
+
+  // One picture: the fix screen
+  const n = Number(Array.isArray(sp.scene) ? sp.scene[0] : sp.scene);
+  const open = Number.isInteger(n) ? p.rows[n - 1] : undefined;
+  if (open && open.latestVisual && open.visual === "review" && !fixingScene(open.scene.id)) {
+    const v = open.latestVisual;
+    return frame(
+      <SceneFix
+        key={v.id}
+        token={token}
+        pid={project.id}
+        assetId={v.id}
+        sceneNo={n}
+        src={url(v.id)}
+        caption={saying(open.scene)}
+        redosLeft={Math.max(0, MAX_AI_REDOS - open.redos)}
+        before={v.parentAssetId ? url(v.parentAssetId) : undefined}
+        fixed={v.parentAssetId ? { plan: v.editPlan, mark: v.mark as { cx: number; cy: number; rx: number; ry: number } | null } : undefined}
+        okHref={list}
+        limit={
+          <WordsSheet token={token} pid={project.id} label="마음에 안 들어요" title="어떤 점이 마음에 안 드세요?" hint="담당자가 보고 연락드릴게요." act={redoPicture.bind(null, token, v.id)} />
+        }
+      />,
+      undefined,
+      list,
+    );
+  }
+
+  const until = project.picturesAt ? new Date(project.picturesAt.getTime() + PICTURE_HOURS * 3600 * 1000) : null;
+  const moving = p.rows.filter((r) => r.scene.choice === "ai_video").length;
+  // DEC-038 ②: the person card (the customer's photo on white) is shown with the backgrounds
+  const talking = project.videoKind === "talking";
+  const card = talking
+    ? await db.sceneAsset.findFirst({ where: { kind: "card", status: "ok", scene: { scenario: { projectId: project.id, status: "approved" } } }, orderBy: { createdAt: "desc" } })
+    : null;
+  return frame(
+    <>
+      {fixing.length > 0 && <AutoRefresh every={4000} />}
+      <h1>{talking ? "배경 그림과 말하는 모습이 나왔어요" : "장면 그림이 나왔어요"}</h1>
+      {card && (
+        <div className="k-card" style={{ display: "flex", gap: 12, alignItems: "center" }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={url(card.id)} alt="말하는 모습으로 만들 사진" style={{ width: 112, height: 112, objectFit: "cover", objectPosition: "top", borderRadius: 14, background: "#fff" }} />
+          <span>
+            <b style={{ display: "block" }}>말하는 모습</b>
+            <span className="k-mute k-small">이 모습이 영상 오른쪽 아래에서 고객님 목소리에 맞춰 말해요. 고칠 곳이 있으면 [도움]을 눌러 말씀해 주세요.</span>
+          </span>
+        </div>
+      )}
+      <p className="k-mute" style={{ margin: 0 }}>
+        하나씩 보시고, 고칠 곳이 있으면 그 그림을 눌러 주세요. 다 괜찮으면 맨 아래 버튼을 눌러 주세요.
+      </p>
+      {until && (
+        <p className="k-note">
+          <b style={{ display: "inline", fontSize: "inherit" }}>{when(until)}</b>까지 말씀이 없으시면 이 그림들로 영상을 만들어요.
+        </p>
+      )}
+      {fixing.length > 0 && <p className="k-note">✏️ 그림을 고치고 있어요. 다 되면 이 화면에 바로 보여 드려요.</p>}
+      <div className="k-pics">
+        {p.rows.map((r, i) => {
+          const s = r.scene;
+          const v = r.latestVisual;
+          const busy = fixingScene(s.id);
+          const pic =
+            s.choice === "title_card" || !v ? (
+              <div className="k-pic-card">{saying(s) || s.visual}</div>
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={url(v.id)} alt={`장면 ${i + 1} 그림`} loading={i > 3 ? "lazy" : undefined} />
+            );
+          const tags = (
+            <span className="k-pic-tags">
+              {s.choice === "ai_video" && <span>🎬 조금 움직여요</span>}
+              {s.choice === "title_card" && <span>🔤 글자 화면</span>}
+              {v?.parentAssetId && !busy && <span className="on">✓ 고쳤어요</span>}
+              {busy && <span className="on">✏️ 고치는 중…</span>}
+            </span>
+          );
+          const body = (
+            <>
+              <div className="k-pic-img">{pic}</div>
+              <div className="k-pic-say">
+                <b>장면 {i + 1}</b> {tags}
+                {saying(s) && s.choice !== "title_card" && <p>{saying(s)}</p>}
+              </div>
+            </>
+          );
+          return r.visual === "review" && !busy ? (
+            <Link key={s.id} href={`${list}?scene=${i + 1}`} className="k-pic" aria-label={`장면 ${i + 1} 그림 보고 고치기`}>
+              {body}
+            </Link>
+          ) : (
+            <div key={s.id} className="k-pic">
+              {body}
+            </div>
+          );
+        })}
+      </div>
+      <p className="k-mute k-small" style={{ marginTop: 12 }}>
+        그림 {p.rows.filter((r) => r.scene.choice !== "title_card").length}장{moving ? ` · 그중 ${moving}장은 영상에서 조금 움직여요` : ""}. 그림마다 {MAX_AI_REDOS}번까지 고칠 수 있어요.
+      </p>
+    </>,
+    fixing.length > 0 ? (
+      <button type="button" className="k-btn k-primary" disabled>
+        그림을 고치고 있어요…
+      </button>
+    ) : (
+      <ConfirmButton
+        label="이 그림들로 영상 만들어 주세요"
+        title="이 그림들로 만들까요?"
+        body={`${talking ? "이제 말하는 모습에 고객님 목소리를 맞추고 자막을 넣어 영상을 만들어요." : "이제 움직임과 성우 목소리를 넣어 영상을 만들어요."} 완성 뒤에는 확인하신 그림·이야기와 다르게 나온 곳만 고쳐 드려요.`}
+        yes="네, 만들어 주세요"
+        action={okPictures.bind(null, token)}
+      />
+    ),
+  );
+}
+
+/**
+ * Tim 2026-12-04: the end. The text brings the customer here: the video and the YouTube title,
+ * description and thumbnails to take away (30 days). "다르게 나왔어요" for 3 days.
+ */
+export async function DeliveredStage({ token, found, who, exit }: { token: string; found: Found; who: string; exit: string }) {
+  const { project } = found;
+  const pack = await db.youtubePack.findUnique({ where: { projectId: project.id } });
+  const titles = (pack?.titles as string[] | null) ?? [];
+  const thumbs = (pack?.thumbs as string[] | null) ?? [];
+  const t = encodeURIComponent(token);
+  const sent = project.deliveredAt ?? new Date();
+  const keepUntil = new Date(sent.getTime() + KEEP_FILES_DAYS * DAY);
+  const differentUntil = new Date(sent.getTime() + DIFFERENT_DAYS * DAY);
+  const date = (d: Date) => d.toLocaleDateString("ko-KR", { timeZone: "America/New_York", month: "long", day: "numeric" });
+  return (
+    <Shell who={who} step={3} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
+      <h1>영상이 완성됐어요 🎉</h1>
+      <p className="k-mute" style={{ margin: 0 }}>
+        영상과 YouTube에 올릴 것을 받아 가세요. <b style={{ display: "inline", fontSize: "inherit" }}>{date(keepUntil)}</b>까지 받으실 수 있어요.
+      </p>
+      <video className="k-video" src={`/api/file/video/${project.id}?t=${t}`} controls playsInline style={{ marginTop: 12 }} />
+      <a className="k-btn k-primary" href={`/api/file/video/${project.id}?t=${t}&dl=1`} download style={{ marginTop: 10 }}>
+        ⬇ 영상 내려받기
+      </a>
+
+      {pack && (
+        <>
+          <p className="k-label" style={{ marginTop: 22 }}>YouTube 제목 (마음에 드는 것을 복사하세요)</p>
+          <div className="k-stack">
+            {titles.map((x) => (
+              <div key={x} className="k-copy-row">
+                <span>{x}</span>
+                <CopyButton text={x} />
+              </div>
+            ))}
+          </div>
+          <p className="k-label" style={{ marginTop: 18 }}>YouTube 설명</p>
+          <div className="k-text" style={{ whiteSpace: "pre-wrap" }}>{pack.description}</div>
+          <div style={{ marginTop: 8 }}>
+            <CopyButton text={pack.description} label="설명 복사" />
+          </div>
+          <p className="k-label" style={{ marginTop: 18 }}>썸네일 (YouTube 첫 화면 그림)</p>
+          <div className="k-stack">
+            {thumbs.map((_, n) => (
+              <div key={n}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={`/api/file/thumb/${project.id}-${n}?t=${t}`} alt={`썸네일 ${n + 1}`} style={{ width: "100%", borderRadius: 12, display: "block" }} />
+                <a className="k-btn k-white" href={`/api/file/thumb/${project.id}-${n}?t=${t}&dl=1`} download style={{ marginTop: 6 }}>
+                  ⬇ 썸네일 {n + 1} 내려받기
+                </a>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {stillBefore(differentUntil) && (
+        <div className="k-sum" style={{ marginTop: 24 }}>
+          <p style={{ margin: 0, fontWeight: 700 }}>확인하신 것과 다르게 나왔나요?</p>
+          <p className="k-mute k-small" style={{ margin: "4px 0 10px" }}>
+            확인하신 그림·이야기와 다른 곳(다른 그림이 들어감, 글과 다르게 읽음, 이름을 잘못 읽음, 자막 틀림, 움직이는 장면에서 얼굴이 이상함)은 {date(differentUntil)}까지 말씀해 주시면 고쳐 드려요.
+          </p>
+          <WordsSheet
+            token={token}
+            pid={project.id}
+            label="다르게 나온 곳이 있어요"
+            title="어디가 어떻게 다른가요?"
+            hint="예: 장면 5에서 제 이름을 잘못 읽어요"
+            act={reportDifferent.bind(null, token)}
+          />
+        </div>
+      )}
+      <Link className="k-btn k-white" href="/my" style={{ marginTop: 18 }}>
+        내 이야기로
+      </Link>
+    </Shell>
+  );
+}

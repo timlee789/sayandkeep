@@ -9,13 +9,16 @@ import SceneRecorder from "@/components/SceneRecorder";
 import SceneUpload from "@/components/SceneUpload";
 import { currentScenario } from "@/lib/scenario";
 import { aiLeft, planIssues } from "@/lib/scenePlan";
-import { CLIP_PACK, clipsCents, dollars, LONG_SEC, longCents } from "@/lib/customer";
-import { readSeconds, showMinutes } from "@/lib/story";
+import { CLIP_PACK, clipsCents, dollars } from "@/lib/customer";
+import { LENGTHS, MAX_SEC, asKind, lengthFor, minutes, priceOf } from "@/lib/price";
+import { LENGTH_SLACK_SEC, readSeconds, showMinutes, splitPoint } from "@/lib/story";
 import { collectProgress, MAX_AI_REDOS } from "@/lib/collect";
 import { approveAsset, approveScenario, confirmScenePlan, removeSceneComment, sendSceneComments, setAiRefConsent, setNarrationVoice } from "../actions";
 import {
   approveYoutube,
   buyAddon,
+  lengthSplit,
+  lengthUpgrade,
   chooseSceneV9,
   lengthShort,
   editDescription,
@@ -70,37 +73,62 @@ export async function ScenesStage({ token, found, who, sp, exit }: { token: stri
     </Shell>
   );
 
-  // ③-0 글이 3분을 넘어요 (DEC-021)
+  // ③-0 글이 고르신 길이보다 길어요 (DEC-021 → DEC-039): a longer length for the difference / two stories / shorten
   if (project.status === "scenario_length") {
-    const draft = await db.draft.findFirst({ where: { projectId: project.id, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: true } });
-    const sec = readSeconds((draft?.paragraphs ?? []).map((p) => p.text).join(" "));
+    const draft = await db.draft.findFirst({ where: { projectId: project.id, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } });
+    const paras = draft?.paragraphs ?? [];
+    const sec = readSeconds(paras.map((p) => p.text).join(" "));
+    const kind = asKind(project.videoKind);
+    const target = project.targetSec;
+    const fit = LENGTHS.find((l) => sec <= l + LENGTH_SLACK_SEC && l > target) ?? null;
+    const [now, up] = await Promise.all([priceOf(kind, target), fit ? priceOf(kind, fit) : null]);
+    const diff = up ? Math.max(0, up.cents - now.cents) : 0;
+    const split = splitPoint(paras, target + LENGTH_SLACK_SEC);
+    const canSplit = Boolean(project.accountId) && split.cut < paras.length;
+    const restLen = lengthFor(split.restSec) ?? MAX_SEC;
+    const restPrice = canSplit ? await priceOf(kind, restLen) : null;
     return frame(
       <>
-        <h1>이야기가 길어요</h1>
+        <h1>이야기가 고르신 길이보다 길어요</h1>
         <p>
-          글을 그대로 읽으면 <b>{showMinutes(sec)}쯤</b> 돼요. 영상은 3분까지 만들어 드려요.
+          글을 그대로 영상으로 만들면 <b>대략 {showMinutes(sec)}</b>이에요. 고르신 길이는 <b>{minutes(target)}분까지</b>예요.
         </p>
         <div className="k-stack" style={{ marginTop: 14 }}>
+          {fit && project.accountId && (
+            <form action={lengthUpgrade.bind(null, token, fit)}>
+              <button className="k-pick">
+                {project.paidAt ? (diff ? `${dollars(diff)} 더 내고 ` : "") : ""}
+                {minutes(fit)}분까지로 늘릴게요
+                <small>
+                  {project.paidAt ? "이미 내신 값과의 차액만 내요." : `마지막에 영상 값(${dollars(up!.cents)})과 함께 내요.`} 글은 그대로 다 넣고, 그림도 길이만큼 더 넣어 드려요.
+                </small>
+              </button>
+            </form>
+          )}
+          {canSplit && (
+            <form action={lengthSplit.bind(null, token)}>
+              <button className="k-pick">
+                두 편으로 나눌게요
+                <small>
+                  앞부분(대략 {showMinutes(split.firstSec)})은 이 이야기로 지금 만들고, 뒷부분(대략 {showMinutes(split.restSec)})은 새 이야기로 따로 만들어요. 새 이야기는
+                  ‘내 이야기’에서 {minutes(restLen)}분 값 {dollars(restPrice!.cents)}을 내시면 시작해요.
+                </small>
+              </button>
+            </form>
+          )}
           <form action={lengthShort.bind(null, token)}>
             <button className="k-pick">
-              3분으로 줄여 주세요
+              {minutes(target)}분으로 줄여 주세요
               <small>중요한 이야기를 남기고 줄여요. 줄인 장면을 먼저 보여 드려요. 돈은 더 들지 않아요.</small>
             </button>
           </form>
-          {project.accountId ? (
-            <form action={buyAddon.bind(null, token, "long")}>
-              <button className="k-pick">
-                {dollars(longCents())} 더 내고 {LONG_SEC / 60}분까지 할게요
-                <small>그림과 움직이는 장면도 두 배로 넣어 드려요.</small>
-              </button>
-            </form>
-          ) : (
-            <p className="k-mute">더 길게 만들고 싶으시면 [도움]을 눌러 담당자에게 말씀해 주세요.</p>
-          )}
+          {!project.accountId && <p className="k-mute">더 길게 만들고 싶으시면 [도움]을 눌러 담당자에게 말씀해 주세요.</p>}
         </div>
-        <p className="k-mute k-small" style={{ marginTop: 14 }}>
-          {LONG_SEC / 60}분보다 더 긴 이야기는 두 편으로 나눠 만드시는 걸 권해요. 남는 이야기는 다음 편에 쓰시면 돼요.
-        </p>
+        {!fit && (
+          <p className="k-mute k-small" style={{ marginTop: 14 }}>
+            영상 한 편은 {minutes(MAX_SEC)}분까지 만들어요. 그보다 긴 이야기는 두 편으로 나누거나 줄여서 만들어요.
+          </p>
+        )}
       </>,
     );
   }

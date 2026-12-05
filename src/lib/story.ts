@@ -2,7 +2,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { db } from "./db";
-import { BASE_SEC } from "./customer";
+import { createStory, openStoryPayment } from "./customer";
+import { MAX_SEC, aiLimits, lengthFor } from "./price";
 import { claudeModel, describeError, hasClaudeCredentials } from "./ai";
 import { logEvent } from "./flow";
 import { transcribeTelling, type Unsure } from "./transcribe";
@@ -50,7 +51,11 @@ export function readSeconds(text: string) {
   const chars = text.replace(/\s/g, "").length;
   return Math.round(chars / 5);
 }
-export const showMinutes = (sec: number) => (sec < 60 ? `${sec}초` : `${Math.floor(sec / 60)}분${sec % 60 >= 10 ? ` ${Math.round((sec % 60) / 10) * 10}초` : ""}`);
+export const showMinutes = (sec: number) => {
+  if (sec < 60) return `${sec}초`;
+  const r = Math.round(sec / 10) * 10; // to 10 seconds (3:55 → 4분, not 3분 60초)
+  return `${Math.floor(r / 60)}분${r % 60 ? ` ${r % 60}초` : ""}`;
+};
 
 const bigrams = (x: string) => {
   const t = x.replace(/[\s.,!?…·'"“”‘’~\-]/g, "");
@@ -165,6 +170,43 @@ export async function heardTopic(projectId: string, tellingId: string) {
   return topic;
 }
 
+const NameSchema = z.object({ topic: z.string() });
+
+/** v4: the story's title, from what the customer said or wrote. Short, in their own words. Falls back to the first words. */
+export async function nameTopic(projectId: string, story: string) {
+  const text = story.trim();
+  let topic = "";
+  try {
+    const out = await callClaude(
+      projectId,
+      "topic",
+      NameSchema,
+      `어르신이 말하거나 쓴 이야기입니다. 이 이야기의 제목을 한 줄로 정합니다.
+- topic: 20자 안쪽. 이야기에 나온 낱말을 그대로 쓰고, 없는 내용이나 꾸미는 말을 보태지 않습니다. 따옴표·마침표 없이.
+- 예: "처음 미국에 온 날", "아버지의 자전거", "자식들에게 하고 싶은 말"`,
+      text.slice(0, 12000),
+      { model: fixModel(), effort: "low", maxTokens: 1000 },
+    );
+    topic = out?.topic?.trim() ?? "";
+  } catch {
+    // the title must never stop the story
+  }
+  topic = (topic || splitSentences(text)[0] || "나의 이야기").replace(/^["'“‘]|["'”’.]$/g, "").trim().slice(0, 40);
+  await db.scopeItem.upsert({
+    where: { projectId_key: { projectId, key: "what" } },
+    update: { value: topic, source: "heard", confirmed: true },
+    create: { projectId, key: "what", value: topic, source: "heard", confirmed: true },
+  });
+  await db.scopeItem.upsert({
+    where: { projectId_key: { projectId, key: "form" } },
+    update: { value: "YouTube 영상", confirmed: true },
+    create: { projectId, key: "form", value: "YouTube 영상", source: "answered", confirmed: true },
+  });
+  await db.project.update({ where: { id: projectId }, data: { topic } });
+  await logEvent(projectId, "topic", { topic, named: "from_story" });
+  return topic;
+}
+
 export async function confirmTopic(projectId: string) {
   const item = await db.scopeItem.findUnique({ where: { projectId_key: { projectId, key: "what" } } });
   if (!item?.value) return;
@@ -210,6 +252,10 @@ export async function startHearing(projectId: string) {
     if (!tellings.some((t) => t.text?.trim())) {
       await setStatus(projectId, "telling", 1);
       return;
+    }
+    // Tim 2026-12-04: v4 has no topic page — the topic is named from the story itself
+    if (!(await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { topic: true } })).topic) {
+      await nameTopic(projectId, tellings.map((t) => t.text ?? "").join("\n\n"));
     }
     await db.unclearSpot.deleteMany({ where: { projectId, status: "open" } });
     const voices = tellings.filter((t) => t.kind === "voice" && t.text);
@@ -409,7 +455,8 @@ export async function polish(projectId: string) {
     const extra = paras.flat().filter((x) => newNumbers(x.s, ownText).length);
     const checks = [{ name: "없던 숫자", ok: !extra.length, detail: extra.map((x) => x.s).join(" / ").slice(0, 300) }];
     const d = await newDraft(projectId, "polished", project.topic ?? "", paras, out?.note?.trim() || null, checks);
-    const toTim = project.gateDraft || !checks[0].ok;
+    // Tim 2026-12-04: v4 customers see the polished text at once (they can edit it themselves); the check stays on the admin page.
+    const toTim = project.making !== "v4" && (project.gateDraft || !checks[0].ok);
     await db.draft.update({ where: { id: d.id }, data: { status: toTim ? "tim_review" : "customer_review" } });
     await setStatus(projectId, toTim ? "draft_tim_review" : "draft_customer_review");
     await logEvent(projectId, "polished_ready", { draftId: d.id, to: toTim ? "tim" : "customer" });
@@ -442,6 +489,31 @@ const FIX_SYSTEM = `어르신이 다듬은 글을 읽고 의견을 말했습니�
 - said: 그 고친 곳이 고객의 어느 말에서 왔는지 한 줄(고객 말 그대로 줄여서).
 - 고객이 누른 문장이 있으면 그 문장을 고치는 것입니다.
 - 어느 문장인지 알 수 없으면 found=false, fixes=[].`;
+
+/**
+ * Tim 2026-12-04: the customer edits the text by hand (own words on B1, the polished text on B2).
+ * A changed text becomes a new version made by the customer; the old one is kept (superseded).
+ * Paragraphs are separated by an empty line. Returns true when something changed.
+ */
+export async function saveCustomerEdit(projectId: string, kind: "own" | "polished", text: string) {
+  const cur = await readingText(projectId);
+  if (!cur || cur.kind !== kind) return false;
+  const t = text.replace(/\r/g, "").trim().slice(0, 20000);
+  const norm = (x: string) => x.replace(/\s+/g, " ").trim();
+  if (!t || norm(t) === norm(cur.paragraphs.map((p) => p.text).join(" "))) return false;
+  const paras: Sentence[][] = t
+    .split(/\n\s*\n/)
+    .map((p) => splitSentences(p.replace(/\s*\n\s*/g, " ")).map((s) => ({ s })))
+    .filter((p) => p.length);
+  if (!paras.length) return false;
+  const d = await newDraft(projectId, kind, cur.title, paras, cur.aiNote, [{ name: "고객이 직접 고침", ok: true, detail: "" }]);
+  await db.$transaction([
+    db.draft.update({ where: { id: cur.id }, data: { status: "superseded" } }),
+    db.draft.update({ where: { id: d.id }, data: { status: "customer_review", createdBy: "customer" } }),
+  ]);
+  await logEvent(projectId, "customer_edited_text", { kind, from: cur.version, to: d.version });
+  return true;
+}
 
 /** The draft the customer is reading now. */
 export async function readingText(projectId: string) {
@@ -593,19 +665,92 @@ export async function approveText(projectId: string, kind: "own" | "polished") {
     orderBy: { version: "desc" },
   });
   if (!draft) throw new Error("정할 글이 없어요.");
-  // DEC-021: a text longer than about 3 minutes → ask first (shorten / 6 minutes for $20 more)
+  // DEC-039: about how long the video will be; longer than the length paid for → ask first
+  // (a longer length for the difference / two stories / shorten). The length screen says how long it is.
   const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
   const paras = await db.draftParagraph.findMany({ where: { draftId: draft.id } });
-  const long = !project.longPaid && readSeconds(paras.map((p) => p.text).join(" ")) > BASE_SEC + LENGTH_SLACK_SEC;
+  const sec = readSeconds(paras.map((p) => p.text).join(" "));
+  const long = sec > project.targetSec + LENGTH_SLACK_SEC;
   await db.$transaction([
     db.draft.updateMany({ where: { projectId, id: { not: draft.id }, status: { in: ["customer_review", "tim_review", "parked"] } }, data: { status: "superseded" } }),
     db.draft.update({ where: { id: draft.id }, data: { status: "approved", approvedAt: new Date() } }),
     db.project.update({ where: { id: projectId }, data: { textMode: kind, stage: 6, status: long ? "scenario_length" : afterText(project) } }),
   ]);
-  await logEvent(projectId, "draft_approved", { version: draft.version, kind });
+  await logEvent(projectId, "draft_approved", { version: draft.version, kind, estSec: sec, targetSec: project.targetSec });
 }
 
-const LENGTH_SLACK_SEC = 20;
+/** A text fits a length when it reads at most this much longer (a few sentences). */
+export const LENGTH_SLACK_SEC = 20;
+
+/** About how long the approved text is as a video (seconds). */
+export async function approvedSeconds(projectId: string) {
+  const draft = await db.draft.findFirst({ where: { projectId, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: true } });
+  return readSeconds((draft?.paragraphs ?? []).map((p) => p.text).join(" "));
+}
+
+type Para = { heading: string; text: string; sentences: unknown; sources: unknown; showingIds: unknown };
+const copyParas = (ps: Para[]) =>
+  ps.map((x, order) => ({ order, heading: x.heading, text: x.text, sentences: (x.sentences ?? undefined) as object | undefined, sources: (x.sources ?? []) as object, showingIds: (x.showingIds ?? []) as object, changed: false }));
+
+/** Where the text splits for "두 편으로": as many whole paragraphs as fit the paid length (at least one). */
+export function splitPoint(paras: { text: string }[], limitSec: number) {
+  let used = 0;
+  let cut = 0;
+  for (const x of paras) {
+    const s = readSeconds(x.text);
+    if (cut > 0 && used + s > limitSec) break;
+    used += s;
+    cut++;
+  }
+  return { cut, firstSec: used, restSec: readSeconds(paras.slice(cut).map((x) => x.text).join(" ")) };
+}
+
+/**
+ * DEC-039 "두 편으로 나눌게요": this story keeps the paragraphs that fit its paid length and goes on.
+ * The rest becomes a new story of the same service, its text already approved, waiting for its own payment
+ * (내 이야기 → 결제하기). Returns the new story's id, or null when there is nothing to move.
+ */
+export async function splitStory(projectId: string) {
+  const p = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  if (p.status !== "scenario_length" || !p.accountId) return null;
+  const draft = await db.draft.findFirst({ where: { projectId, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } });
+  if (!draft) return null;
+  const { cut, firstSec, restSec } = splitPoint(draft.paragraphs, p.targetSec + LENGTH_SLACK_SEC);
+  if (cut >= draft.paragraphs.length) return null;
+  const n = await db.project.updateMany({ where: { id: projectId, status: "scenario_length" }, data: { status: afterText(p) } });
+  if (!n.count) return null;
+  // this story: the first part as a new approved version
+  const last = await db.draft.findFirst({ where: { projectId }, orderBy: { version: "desc" } });
+  await db.$transaction([
+    db.draft.update({ where: { id: draft.id }, data: { status: "superseded" } }),
+    db.draft.create({
+      data: {
+        projectId, version: (last?.version ?? 0) + 1, kind: draft.kind, status: "approved", approvedAt: new Date(), createdBy: "ai",
+        title: draft.title, aiNote: "두 편으로 나눈 앞부분이에요.", checks: [], paragraphs: { create: copyParas(draft.paragraphs.slice(0, cut)) },
+      },
+    }),
+  ]);
+  // the next story: the rest, approved, same service; over 9 minutes it asks again after it is paid
+  const sec = lengthFor(restSec) ?? MAX_SEC;
+  const next = await createStory(p.accountId, { videoKind: p.videoKind === "talking" ? "talking" : "pictures", targetSec: sec, ...aiLimits(sec) });
+  await db.project.update({
+    where: { id: next.id },
+    data: {
+      topic: `${p.topic ?? "나의 이야기"} (2편)`, textMode: p.textMode, making: p.making, stage: 6,
+      status: restSec > sec + LENGTH_SLACK_SEC ? "scenario_length" : afterText(p),
+    },
+  });
+  await db.draft.create({
+    data: {
+      projectId: next.id, version: 1, kind: draft.kind, status: "approved", approvedAt: new Date(), createdBy: "ai",
+      title: draft.title, aiNote: `‘${p.topic ?? "나의 이야기"}’에서 나눈 뒷부분이에요.`, checks: [], paragraphs: { create: copyParas(draft.paragraphs.slice(cut)) },
+    },
+  });
+  await logEvent(next.id, "service_chosen", { kind: p.videoKind, sec, from: projectId });
+  await openStoryPayment(p.accountId, next.id);
+  await logEvent(projectId, "length_choice", { choice: "split", firstSec, restSec, next: next.id });
+  return next.id;
+}
 
 /** DEC-022: one story's recordings — a notice after 15 minutes, no more after 30. */
 export const RECORD_NOTICE_SEC = 15 * 60;
@@ -622,13 +767,14 @@ export async function startScenario(projectId: string) {
   await generateScenario(projectId);
 }
 
-/** Design v4: after the text comes the look (style · photo · final confirm); v9 goes straight to the scenario. */
-const afterText = (p: { making: string }) => (p.making === "v4" ? "look_style" : "scenario_generating");
+/** Design v4: after the text comes the look (style · photo · final confirm; ② talking: photo · final confirm); v9 goes straight to the scenario. */
+const afterText = (p: { making: string; videoKind?: string }) =>
+  p.making === "v4" ? (p.videoKind === "talking" ? "look_photo" : "look_style") : "scenario_generating";
 
-/** DEC-021 "3분으로 줄여 주세요" — the scenario keeps to 3 minutes. */
+/** DEC-021/039 "N분으로 줄여 주세요" — the scenario keeps to the length paid for (targetSec). */
 export async function keepShort(projectId: string) {
   const p = await db.project.findUniqueOrThrow({ where: { id: projectId } });
-  const n = await db.project.updateMany({ where: { id: projectId, status: "scenario_length" }, data: { status: afterText(p), targetSec: BASE_SEC } });
+  const n = await db.project.updateMany({ where: { id: projectId, status: "scenario_length" }, data: { status: afterText(p) } });
   if (n.count) await logEvent(projectId, "length_choice", { choice: "short" });
   return n.count > 0;
 }

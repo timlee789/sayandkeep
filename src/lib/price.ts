@@ -1,0 +1,90 @@
+import { db } from "./db";
+
+/**
+ * DEC-038/039 (Tim 2026-12-04): two services, three lengths, paid first.
+ *   ① 그림 영상 (pictures): launch $10 / $15 / $20, list $5 more each
+ *   ② 말하는 영상 (talking): $35 / $45 / $55, launch = list (DEC-040, Tim 2026-12-04: "전에 정한 가격 그대로")
+ * Every price is an environment variable in cents, "3분,6분,9분", so it changes without code.
+ */
+
+export type VideoKind = "pictures" | "talking";
+export const VIDEO_KINDS: VideoKind[] = ["pictures", "talking"];
+export const LENGTHS = [180, 360, 540] as const; // seconds: 3, 6, 9 minutes
+export const MAX_SEC = LENGTHS[LENGTHS.length - 1];
+/** The first screen's choice, kept through the login (api/choose → start/actions). */
+export const CHOICE_COOKIE = "sk_choice";
+
+export const KIND_NAME: Record<VideoKind, string> = { pictures: "그림 영상", talking: "말하는 영상" };
+export const KIND_LINE: Record<VideoKind, string> = {
+  pictures: "이야기를 그림으로 그리고, 성우 목소리가 읽어 드려요.",
+  talking: "고객님 사진이 직접 말하는 모습으로 나오고, 고객님 목소리로 읽어요.",
+};
+export const KIND_POINTS: Record<VideoKind, string[]> = {
+  pictures: ["장면마다 그림 (수채화 · 애니메이션 중 고르기)", "성우 목소리 (샘플 듣고 고르기)", "사진은 있으면 그림에 참고"],
+  talking: ["장면마다 사진 같은 배경 그림", "고객님 사진이 고객님 목소리로 말해요 (화면 오른쪽 아래)", "글은 화면에 큰 자막으로", "사진 한 장과 대본 읽기가 필요해요"],
+};
+
+const DEFAULTS: Record<VideoKind, { launch: number[]; list: number[] }> = {
+  pictures: { launch: [1000, 1500, 2000], list: [1500, 2000, 2500] },
+  talking: { launch: [3500, 4500, 5500], list: [3500, 4500, 5500] },
+};
+
+function envList(name: string, fallback: number[]) {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  const n = raw.split(",").map((x) => Math.round(Number(x.trim())));
+  return n.length === LENGTHS.length && n.every((x) => Number.isFinite(x) && x >= 0) ? n : fallback;
+}
+
+const lists = (kind: VideoKind) => ({
+  launch: envList(`PRICE_${kind.toUpperCase()}_LAUNCH`, DEFAULTS[kind].launch),
+  list: envList(`PRICE_${kind.toUpperCase()}_LIST`, DEFAULTS[kind].list),
+});
+
+export const asKind = (x: unknown): VideoKind => (x === "talking" ? "talking" : "pictures");
+/** The paid length that holds `sec` (3, 6 or 9 minutes); null when it is longer than 9 minutes. */
+export const lengthFor = (sec: number) => LENGTHS.find((l) => sec <= l) ?? null;
+export const asLength = (x: unknown) => {
+  const n = Number(x);
+  return (LENGTHS as readonly number[]).includes(n) ? n : LENGTHS[0];
+};
+export const minutes = (sec: number) => Math.round(sec / 60);
+
+const launchLimit = () => {
+  const n = Number(process.env.LAUNCH_LIMIT);
+  return process.env.LAUNCH_LIMIT && Number.isFinite(n) && n >= 0 ? n : 30;
+};
+
+/** The launch price holds for the first LAUNCH_LIMIT paid stories and, if LAUNCH_UNTIL is set, until that day. */
+export async function launchLeft() {
+  const until = process.env.LAUNCH_UNTIL ? new Date(process.env.LAUNCH_UNTIL) : null;
+  if (until && !Number.isNaN(until.getTime()) && until < new Date()) return 0;
+  const used = await db.payment.count({ where: { status: "paid", stories: 1, kind: "story", couponCode: null, method: { not: "bundle" } } });
+  return Math.max(0, launchLimit() - used);
+}
+
+/** What one story of this kind and length costs now. `list` is the regular price, for the crossed-out one. */
+export function priceNow(kind: VideoKind, sec: number, left: number) {
+  const i = Math.max(0, LENGTHS.indexOf((lengthFor(sec) ?? MAX_SEC) as (typeof LENGTHS)[number]));
+  const { launch, list } = lists(kind);
+  const cents = left > 0 ? Math.min(launch[i], list[i]) : list[i];
+  return { cents, list: list[i], launch: left > 0 && cents < list[i], left };
+}
+
+export async function priceOf(kind: VideoKind, sec: number) {
+  return priceNow(kind, sec, await launchLeft());
+}
+
+/** Every price, for the first screen: table[kind][i] for LENGTHS[i]. */
+export async function priceTable() {
+  const left = await launchLeft();
+  const table = {} as Record<VideoKind, ReturnType<typeof priceNow>[]>;
+  for (const k of VIDEO_KINDS) table[k] = LENGTHS.map((l) => priceNow(k, l, left));
+  return { table, left };
+}
+
+/** DEC-021 scaled by length: 12 AI pictures and 3 moving scenes per 3 minutes. */
+export const aiLimits = (sec: number) => {
+  const n = LENGTHS.indexOf((lengthFor(sec) ?? MAX_SEC) as (typeof LENGTHS)[number]) + 1;
+  return { aiImageMax: 12 * n, aiVideoMax: 3 * n };
+};
