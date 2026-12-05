@@ -3,7 +3,8 @@ import { currentAccount, startPaidStory } from "@/lib/customer";
 import { asKind, asLength, CHOICE_COOKIE } from "@/lib/price";
 
 /**
- * DEC-039: a service and length button on the first screen. Logged in → the story and its payment are made now
+ * DEC-039: a service button on the first screen. DEC-042 D4: the kind only — no sec means the 3-minute length
+ * (asLength falls back to LENGTHS[0]); the length is asked after the story (scenario_length). Logged in → the story and its payment are made now
  * and the payment page opens. Not yet → the choice is kept (a day) and the login page opens; after the login,
  * start/actions.ts reads it and does the same.
  */

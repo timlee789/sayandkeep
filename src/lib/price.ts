@@ -21,7 +21,7 @@ export const KIND_LINE: Record<VideoKind, string> = {
 };
 export const KIND_POINTS: Record<VideoKind, string[]> = {
   pictures: ["장면마다 그림 (수채화 · 애니메이션 중 고르기)", "목소리: 성우(샘플 듣고 고르기) 또는 고객님 목소리", "사진은 있으면 그림에 참고"],
-  talking: ["장면마다 사진 같은 배경 그림", "고객님 사진이 고객님 목소리로 말해요 (화면 오른쪽 아래)", "글은 화면에 큰 자막으로", "사진 한 장과 대본 읽기가 필요해요"],
+  talking: ["장면마다 사진 같은 배경 그림", "고객님 사진이 고객님 목소리로 말해요 (화면 오른쪽 아래)", "글은 화면에 큰 자막으로", "사진 한 장과 목소리가 필요해요 (대본을 30초씩 읽거나, 처음 녹음 그대로)"],
 };
 
 const DEFAULTS: Record<VideoKind, { launch: number[]; list: number[] }> = {
