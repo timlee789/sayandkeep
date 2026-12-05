@@ -7,7 +7,14 @@ import { KIND_LINE, KIND_NAME, KIND_POINTS, LENGTHS, VIDEO_KINDS, minutes, price
  * DEC-042 D4 (설계 2-1): one button per service — the kind only. It starts at the 3-minute price; the length is
  * asked once the story is told (scenario_length: pay the difference, two videos, or shorter).
  * The button goes to /api/choose, which remembers the choice through the login and opens the payment.
+ * DEC-042 D7 (설계 1-5): the sample videos are Tim's own dawn story — ① C20 (first 50 s, ends on a
+ * sentence) and ② C35 (its whole 34-second story; the test video repeats it after that). Files in
+ * public/samples, copies on the Work drive in 10_Projects/5_SayAndKeep/Site_Samples/07_Final.
  */
+const SAMPLES: Record<(typeof VIDEO_KINDS)[number], { src: string; poster: string; says: string }> = {
+  pictures: { src: "/samples/pictures.mp4", poster: "/samples/pictures.jpg", says: "견본 · 팀(Tim)의 새벽 이야기 · 50초" },
+  talking: { src: "/samples/talking.mp4", poster: "/samples/talking.jpg", says: "견본 · 팀(Tim)이 직접 말해요 · 34초" },
+};
 /** 설계 1-8: why ② costs more, in one line */
 const WHY: Partial<Record<(typeof VIDEO_KINDS)[number], string>> = { talking: "고객님 얼굴과 목소리로 만들어요 — 한 장면씩 맞춰 만들어 값이 달라요." };
 export async function ServiceChooser({ id = "choose" }: { id?: string }) {
@@ -19,13 +26,10 @@ export async function ServiceChooser({ id = "choose" }: { id?: string }) {
       <div className="svc-grid">
         {VIDEO_KINDS.map((k) => (
           <article key={k} className="svc-card">
-            {/* Tim: "아직 준비가 안 되었으니 빈 영상으로 둘 것" — the sample goes here later (public/samples/<kind>.mp4) */}
-            <div className="svc-video" role="img" aria-label={`${KIND_NAME[k]} 견본 영상 (준비 중)`}>
-              <span className="svc-play" aria-hidden>
-                ▶
-              </span>
-              <span>견본 영상 준비 중</span>
-            </div>
+            <video className="svc-video svc-sample" controls playsInline preload="none" poster={SAMPLES[k].poster} aria-label={`${KIND_NAME[k]} 견본 영상`}>
+              <source src={SAMPLES[k].src} type="video/mp4" />
+            </video>
+            <p className="svc-says">{SAMPLES[k].says}</p>
             <h3>{KIND_NAME[k]}</h3>
             <p className="svc-line">{KIND_LINE[k]}</p>
             <ul>

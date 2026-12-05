@@ -397,3 +397,7 @@ body {
 .k .k-promise li::before { content: counter(p); position: absolute; left: 12px; top: 12px; width: 28px; height: 28px; border-radius: 999px; background: var(--teal); color: #fff; font-weight: 800; font-size: 16px; display: flex; align-items: center; justify-content: center; }
 .k .k-promise b { display: block; color: var(--teal-d); }
 .k .k-promise span { display: block; font-size: calc(var(--fs) * .8); word-break: keep-all; }
+
+/* DEC-042 D7: the sample videos in the service cards */
+.L video.svc-sample { width: 100%; display: block; border: none; background: #111; object-fit: cover; }
+.L .svc-says { margin: 6px 0 0; font-size: .75em; color: var(--mute); text-align: center; }
