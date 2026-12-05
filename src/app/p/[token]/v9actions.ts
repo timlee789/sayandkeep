@@ -41,7 +41,7 @@ import { isLook, lockAndStart, writeCharacter } from "@/lib/look";
 import { isReader, ownVoicePossible, readerOf } from "@/lib/reader";
 import { youtubeLink } from "@/lib/youtubeLink";
 import { VOICES, voiceOf } from "@/lib/voices";
-import { approvePictures } from "@/lib/pictures";
+import { approvePictures, picturesUnseen } from "@/lib/pictures";
 import { DIFFERENT_DAYS } from "@/lib/texts";
 
 /** Customer UI v9 actions. Every one checks the link and the step it is allowed in. */
@@ -299,7 +299,8 @@ export async function reportDifferent(token: string, words: string) {
   const w = words.trim().slice(0, 2000);
   if (!w) return;
   await db.project.update({ where: { id: project.id }, data: { status: "video_comment", videoComment: w } });
-  await logEvent(project.id, "video_different", { words: w });
+  // DEC-042 D5: pictures never opened → this may be a plain "I don't like it" fix, free for up to 3 scenes
+  await logEvent(project.id, "video_different", { words: w, ...((await picturesUnseen(project.id)) ? { unseenFree: true } : {}) });
   refresh();
 }
 

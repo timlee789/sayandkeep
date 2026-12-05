@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { Opening } from "@/components/v9/Shell";
+import { PICTURE_HOURS_WORD } from "@/lib/hours";
 import { redirect } from "next/navigation";
 import { Shell } from "@/components/v9/Shell";
 import { currentAccount, dollars, linkFor } from "@/lib/customer";
@@ -70,7 +71,7 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
           </>
         )}
         <br />
-        장면 그림을 먼저 문자로 보여 드려요. 24시간 안에 보시고 확인해 주세요(말씀이 없으시면 그대로 만들어요). 완성 뒤에는 확인하신 그림·이야기와 다르게 나온 곳만 고쳐 드려요.
+        장면 그림을 먼저 문자로 보여 드려요. {PICTURE_HOURS_WORD} 안에 보시고 확인해 주세요(말씀이 없으시면 그대로 만들어요). 완성 뒤에는 확인하신 그림·이야기와 다르게 나온 곳만 고쳐 드려요.
       </div>
       {/* Tim 2026-12-03: card only. Apple/Google Pay, church coupon and child pays are hidden (the code stays). */}
       <form action={goCheckout.bind(null, "card", "one", pay.id)} style={{ marginTop: 16 }}>

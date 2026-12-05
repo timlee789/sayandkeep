@@ -3,7 +3,7 @@ import { STATUS, statusLabel } from "./status";
 import { showPhone } from "./customer";
 import { collectProgress } from "./collect";
 import { voiceOf } from "./voices";
-import { DIFFERENT_DAYS } from "./texts";
+import { DIFFERENT_DAYS, PICTURE_HOURS, REMIND_HOURS, UNSEEN_FREE_SCENES } from "./texts";
 
 /**
  * Tim 2026-12-04: "어떤 고객의 어떤 이야기가 어떤 단계에 있는지 모르겠어요 … 내가 뭘 승인해야 하는지도
@@ -16,7 +16,7 @@ export const PHASES = [
   { key: "text", label: "글 다듬기", hint: "고객이 글을 보고 골라요" },
   { key: "look", label: "그림체 · 마지막 확인", hint: "결제 전" },
   { key: "scenes", label: "장면 만들기", hint: "결제함 · Tim 장면 확인 → AI 그림" },
-  { key: "pictures", label: "고객 확인", hint: "② 대본 읽기 · 그림 24시간" },
+  { key: "pictures", label: "고객 확인", hint: `② 대본 읽기 · 그림 ${PICTURE_HOURS}시간` },
   { key: "video", label: "영상 만들기", hint: "움직임 · 내레이션 · Tim 영상 확인" },
   { key: "done", label: "완성", hint: "받아 가기 · 3일 동안 '다르게 나왔어요'" },
 ] as const;
@@ -102,7 +102,7 @@ export async function adminBoard() {
     db.event.groupBy({
       by: ["projectId"],
       _max: { createdAt: true },
-      where: { NOT: [{ type: { startsWith: "tim_alert" } }, { type: { startsWith: "text_" } }] },
+      where: { NOT: [{ type: { startsWith: "tim_alert" } }, { type: { startsWith: "text_" } }, { type: "pictures_viewed" }] },
     }),
   ]);
   const moved = new Map(lastEvents.map((e) => [e.projectId, e._max.createdAt]));
@@ -137,7 +137,21 @@ export async function adminBoard() {
         next = open ? "customer" : "end";
         label = open ? `완성 · 고객이 받아 가는 중 ('다르게 나왔어요' ${DIFFERENT_DAYS}일)` : "완성 · 끝";
       }
-      if (p.status === "video_comment" && p.videoComment) note = `“${p.videoComment}”`;
+      if (p.status === "video_comment" && p.videoComment) {
+        note = `“${p.videoComment}”`;
+        // DEC-042 D5: the pictures were never opened → up to 3 scenes are fixed free, even "I don't like it"
+        if (await db.event.count({ where: { projectId: p.id, type: "pictures_unseen" } }))
+          note = `그림을 못 보고 자동 진행된 이야기 — 장면 ${UNSEEN_FREE_SCENES}개까지 무료로 고쳐 드리기 · ${note}`;
+      }
+      // DEC-042 D5: the pictures page not opened for 24 hours → Tim calls (the reminder text is on the list too)
+      if (p.status === "pictures_review" && p.picturesAt && Date.now() - p.picturesAt.getTime() >= REMIND_HOURS * HOUR) {
+        const seen = await db.event.count({ where: { projectId: p.id, type: "pictures_viewed", createdAt: { gte: p.picturesAt } } });
+        if (!seen) {
+          next = "tim";
+          label = `고객이 장면 그림을 ${REMIND_HOURS}시간 넘게 안 열어 봄`;
+          todo = "📞 전화 드리기 — 그림 문자를 보셨는지";
+        }
+      }
       // DEC-038 ②: the customer reads the script; after 24 hours Tim calls or texts them
       if (p.status === "reading") {
         next = "customer";

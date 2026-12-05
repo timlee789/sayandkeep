@@ -141,9 +141,10 @@ async function main() {
         .catch((e) => log(`자동 승인 오류: ${e instanceof Error ? e.message : e}`));
     if (beat % 30 === 0)
       await picturesTick()
-        .then(({ approved, texted }) => {
-          if (approved.length) log(`그림 24시간 지나 그대로 진행: ${approved.join(", ")}`);
+        .then(({ approved, texted, reminded }) => {
+          if (approved.length) log(`그림 확인 시간 지나 그대로 진행: ${approved.join(", ")}`);
           if (texted.length) log(`고친 그림 문자 차례: ${texted.join(", ")}`);
+          if (reminded.length) log(`그림 아직 안 보심 · 다시 알림 문자 차례: ${reminded.join(", ")}`);
         })
         .catch((e) => log(`그림 확인 오류: ${e instanceof Error ? e.message : e}`));
     if (beat % 5 === 0)

@@ -1,4 +1,4 @@
-import { dueTexts, minutesSince, TEXT_LABEL, type TextKind } from "@/lib/texts";
+import { dueTexts, minutesSince, PICTURE_HOURS, TEXT_LABEL, type TextKind } from "@/lib/texts";
 import { showPhone } from "@/lib/customer";
 import { textSent } from "@/app/admin/actions";
 import { CopyText } from "./TextCopy";
@@ -37,7 +37,7 @@ export default async function TextTodos({ inBoard = false }: { inBoard?: boolean
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-sm text-amber-900">[보냈어요]를 누른 때부터 24시간(그림) · 3일(다르게 나왔어요)을 셉니다. 누르지 않으면 목록에 생긴 때부터 셉니다.</p>
+      <p className="mt-2 text-sm text-amber-900">[보냈어요]를 누른 때부터 {PICTURE_HOURS}시간(그림) · 3일(다르게 나왔어요)을 셉니다. &lsquo;그림 아직 안 보심&rsquo; 문자는 시간을 다시 세지 않아요. 누르지 않으면 목록에 생긴 때부터 셉니다.</p>
     </section>
   );
 }

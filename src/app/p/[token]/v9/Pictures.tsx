@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
-import type { resolveToken } from "@/lib/access";
+import { isAdmin, type resolveToken } from "@/lib/access";
 import { Shell } from "@/components/v9/Shell";
 import { ConfirmButton, CopyButton, ShareButton, YoutubeLinkForm } from "@/components/v9/Client";
 import { AutoRefresh } from "@/components/v9/Recorder";
 import { collectProgress, MAX_AI_REDOS } from "@/lib/collect";
 import { customerVoice } from "@/lib/reader";
+import { picturesUnseen, picturesViewed } from "@/lib/pictures";
 import { fixRunning } from "@/lib/sceneFix";
-import { DIFFERENT_DAYS, KEEP_FILES_DAYS, PICTURE_HOURS, stillBefore } from "@/lib/texts";
+import { DIFFERENT_DAYS, KEEP_FILES_DAYS, koWhen as when, PICTURE_HOURS, stillBefore, UNSEEN_FREE_SCENES } from "@/lib/texts";
 import { clearYoutubeLink, okPictures, redoPicture, reportDifferent, saveYoutubeLink } from "../v9actions";
 import { BackgroundPhoto, WordsSheet } from "./Parts";
 import { SceneFix } from "./SceneFix";
@@ -16,22 +17,17 @@ type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 type SP = Record<string, string | string[] | undefined>;
 
 const DAY = 24 * 3600 * 1000;
-/** "12월 5일 (토) 오후 1시 52분" in the site's time zone (toLocaleString printed "PM" on the server). */
-const when = (d: Date) => {
-  const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", ...o }).format(d);
-  const h = Number(f({ hour: "numeric", hourCycle: "h23" }));
-  const m = Number(f({ minute: "numeric" }));
-  const day = d.toLocaleDateString("ko-KR", { timeZone: "America/New_York", month: "long", day: "numeric", weekday: "short" });
-  return `${day} ${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시${m ? ` ${m}분` : ""}`;
-};
 
 /**
  * Tim 2026-12-04 (설계 그림먼저확인 v2): all scene pictures on one page. Tapping one opens the
  * same fix screen as before (circle + words, twice per scene); [이 그림들로 영상 만들어 주세요]
- * approves them all. No answer for 24 hours: the pictures are used as they are (picturesTick).
+ * approves them all. No answer for PICTURE_HOURS (48): the pictures are used as they are (picturesTick).
+ * DEC-042 D5: opening this page is recorded (not when Tim looks from the admin side), so the
+ * worker can send a reminder after 24 hours and Tim can call.
  */
 export async function PicturesStage({ token, found, who, sp, exit }: { token: string; found: Found; who: string; sp: SP; exit: string }) {
   const { project } = found;
+  if (!(await isAdmin())) await picturesViewed(project.id, project.picturesAt);
   const frame = (children: React.ReactNode, foot?: React.ReactNode, back?: string) => (
     <Shell who={who} step={3} foot={foot} back={back ?? exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
       {children}
@@ -191,6 +187,8 @@ export async function DeliveredStage({ token, found, who, exit }: { token: strin
   const sent = project.deliveredAt ?? new Date();
   const keepUntil = new Date(sent.getTime() + KEEP_FILES_DAYS * DAY);
   const differentUntil = new Date(sent.getTime() + DIFFERENT_DAYS * DAY);
+  // DEC-042 D5: the pictures were used by the clock and never opened → up to 3 scenes are fixed free
+  const unseen = await picturesUnseen(project.id);
   const date = (d: Date) => d.toLocaleDateString("ko-KR", { timeZone: "America/New_York", month: "long", day: "numeric" });
   const posted = project.youtubeUrl;
   const title = pack?.title || titles[0] || project.topic || "제 이야기";
@@ -322,16 +320,27 @@ export async function DeliveredStage({ token, found, who, exit }: { token: strin
 
       {stillBefore(differentUntil) && (
         <div className="k-sum" style={{ marginTop: 24 }}>
-          <p style={{ margin: 0, fontWeight: 700 }}>확인하신 것과 다르게 나왔나요?</p>
-          <p className="k-mute k-small" style={{ margin: "4px 0 10px" }}>
-            확인하신 그림·이야기와 다른 곳(다른 그림이 들어감, 글과 다르게 읽음, 이름을 잘못 읽음, 자막 틀림, 움직이는 장면에서 얼굴이 이상함)은 {date(differentUntil)}까지 말씀해 주시면 고쳐 드려요.
-          </p>
+          {unseen ? (
+            <>
+              <p style={{ margin: 0, fontWeight: 700 }}>고치고 싶은 장면이 있나요?</p>
+              <p className="k-mute k-small" style={{ margin: "4px 0 10px" }}>
+                장면 그림을 미리 못 보시고 영상이 만들어졌어요. 그래서 마음에 안 드는 장면 {UNSEEN_FREE_SCENES}개까지는 {date(differentUntil)}까지 말씀해 주시면 무료로 고쳐 드려요.
+              </p>
+            </>
+          ) : (
+            <>
+              <p style={{ margin: 0, fontWeight: 700 }}>확인하신 것과 다르게 나왔나요?</p>
+              <p className="k-mute k-small" style={{ margin: "4px 0 10px" }}>
+                확인하신 그림·이야기와 다른 곳(다른 그림이 들어감, 글과 다르게 읽음, 이름을 잘못 읽음, 자막 틀림, 움직이는 장면에서 얼굴이 이상함)은 {date(differentUntil)}까지 말씀해 주시면 고쳐 드려요.
+              </p>
+            </>
+          )}
           <WordsSheet
             token={token}
             pid={project.id}
-            label="다르게 나온 곳이 있어요"
-            title="어디가 어떻게 다른가요?"
-            hint="예: 장면 5에서 제 이름을 잘못 읽어요"
+            label={unseen ? "고칠 장면이 있어요" : "다르게 나온 곳이 있어요"}
+            title={unseen ? "어느 장면을 어떻게 고칠까요?" : "어디가 어떻게 다른가요?"}
+            hint={unseen ? "예: 장면 5 그림에서 집을 기와집으로 바꿔 주세요" : "예: 장면 5에서 제 이름을 잘못 읽어요"}
             act={reportDifferent.bind(null, token)}
           />
         </div>

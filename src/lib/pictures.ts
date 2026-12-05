@@ -1,17 +1,22 @@
 import { db } from "./db";
 import { logEvent } from "./flow";
-import { addText, PICTURE_HOURS, skipPictureTexts } from "./texts";
+import { addText, PICTURE_HOURS, REMIND_HOURS, skipPictureTexts, UNSEEN_FREE_SCENES } from "./texts";
 
 /**
  * Tim 2026-12-04 (설계 그림먼저확인 v2): the customer approves the scene pictures before the video.
  *
  *   paid → pictures drawn (moving scenes stop at their picture) → status "pictures_review",
- *   text "그림이 나왔어요, 24시간 안에 확인" → the customer fixes (same circle + words screen,
- *   twice per scene) or approves → no answer for 24 hours counts as approved → the moving scenes
- *   are made from the approved pictures → narration, edit → Tim checks → text with the files.
+ *   text "그림이 나왔어요, 이틀 안에 확인" → the customer fixes (same circle + words screen,
+ *   twice per scene) or approves → no answer for PICTURE_HOURS counts as approved → the moving
+ *   scenes are made from the approved pictures → narration, edit → Tim checks → text with the files.
  *
  * After the video there are no more fixes, except where it differs from the approved story or
  * pictures (3 days).
+ *
+ * DEC-042 D5 (설계 2-5): 48 hours instead of 24; opening the pictures page is recorded
+ * (pictures_viewed); not opened after 24 hours → a reminder text and a call on the admin board;
+ * approved by the clock and never opened → pictures_unseen: after the video, up to 3 scenes are
+ * fixed free (not only the places that came out different).
  */
 
 const HOUR = 60 * 60 * 1000;
@@ -23,6 +28,25 @@ async function busy(projectId: string, kinds?: string[]) {
   return db.aiJob.count({ where: { projectId, step: { in: ACTIVE }, ...(kinds ? { kind: { in: kinds } } : {}) } });
 }
 
+/**
+ * The customer opened the pictures page (not Tim's look from the admin side): recorded once per
+ * round (a round starts when a picture text is sent, picturesAt).
+ */
+export async function picturesViewed(projectId: string, since: Date | null) {
+  const seen = await db.event.count({ where: { projectId, type: "pictures_viewed", ...(since ? { createdAt: { gte: since } } : {}) } });
+  if (!seen) await logEvent(projectId, "pictures_viewed");
+}
+
+/** Not opened in this round yet (since picturesAt). */
+export async function picturesNotSeen(projectId: string, since: Date | null) {
+  return !(await db.event.count({ where: { projectId, type: "pictures_viewed", ...(since ? { createdAt: { gte: since } } : {}) } }));
+}
+
+/** The pictures were used by the clock without the customer ever opening them: free fixes after the video. */
+export async function picturesUnseen(projectId: string) {
+  return (await db.event.count({ where: { projectId, type: "pictures_unseen" } })) > 0;
+}
+
 /** All scene pictures are in (none still being drawn): ask the customer to look. From maybeReady. */
 export async function picturesIn(projectId: string) {
   const moved = await db.project.updateMany({ where: { id: projectId, status: "collecting_assets", picturesOkAt: null }, data: { status: "pictures_review" } });
@@ -32,7 +56,7 @@ export async function picturesIn(projectId: string) {
 }
 
 /**
- * [이 그림들로 영상 만들어 주세요], or 24 hours without an answer. Every picture becomes final,
+ * [이 그림들로 영상 만들어 주세요], or PICTURE_HOURS without an answer. Every picture becomes final,
  * the moving scenes start from their approved picture, and we go on making the video.
  */
 export async function approvePictures(projectId: string, by: "customer" | "auto") {
@@ -44,6 +68,9 @@ export async function approvePictures(projectId: string, by: "customer" | "auto"
   await db.sceneAsset.updateMany({ where: { sceneId: { in: sceneIds }, kind: "visual", status: "review" }, data: { status: "ok" } });
   await skipPictureTexts(projectId);
   await logEvent(projectId, "pictures_approved", by === "auto" ? { auto: true, hours: PICTURE_HOURS } : undefined);
+  // DEC-042 D5: never opened at all → up to 3 scenes are fixed free after the video
+  if (by === "auto" && !(await db.event.count({ where: { projectId, type: "pictures_viewed" } })))
+    await logEvent(projectId, "pictures_unseen", { freeScenes: UNSEEN_FREE_SCENES });
 
   const { queueClip, scheduleAiJobs } = await import("./aiGen");
   let clips = 0;
@@ -68,18 +95,27 @@ export async function approvePictures(projectId: string, by: "customer" | "auto"
 
 /**
  * Mac worker, about once a minute:
- *   - 24 hours after the latest picture text without an answer → approved;
+ *   - PICTURE_HOURS after the latest picture text without an answer → approved;
+ *   - DEC-042 D5: REMIND_HOURS and the pictures page not opened in this round → text "아직 못 보셨어요" (once);
  *   - a fix finished and the customer has not approved it within 10 minutes → text "고친 그림".
  */
 export async function picturesTick(now = new Date()) {
   const waiting = await db.project.findMany({ where: { status: "pictures_review", making: "v4" }, select: { id: true, code: true, picturesAt: true } });
   const approved: string[] = [];
   const texted: string[] = [];
+  const reminded: string[] = [];
   for (const p of waiting) {
     if (await busy(p.id)) continue;
     if (p.picturesAt && now.getTime() - p.picturesAt.getTime() >= PICTURE_HOURS * HOUR) {
       if (await approvePictures(p.id, "auto")) approved.push(p.code);
       continue;
+    }
+    if (p.picturesAt && now.getTime() - p.picturesAt.getTime() >= REMIND_HOURS * HOUR && (await picturesNotSeen(p.id, p.picturesAt))) {
+      const sent = await db.textTodo.count({ where: { projectId: p.id, kind: "pictures_remind", createdAt: { gte: p.picturesAt } } });
+      if (!sent) {
+        await addText(p.id, "pictures_remind");
+        reminded.push(p.code);
+      }
     }
     const lastText = await db.textTodo.findFirst({ where: { projectId: p.id, kind: { in: ["pictures_ready", "pictures_fixed"] } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
     const since = lastText?.createdAt ?? p.picturesAt ?? new Date(0);
@@ -89,5 +125,5 @@ export async function picturesTick(now = new Date()) {
       texted.push(p.code);
     }
   }
-  return { approved, texted };
+  return { approved, texted, reminded };
 }

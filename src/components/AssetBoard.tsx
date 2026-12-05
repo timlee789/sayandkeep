@@ -1,4 +1,5 @@
 import { collectProgress, exportRoot } from "@/lib/collect";
+import { PICTURE_HOURS } from "@/lib/hours";
 import { CHOICE_LABEL, type Choice } from "@/lib/scenePlan";
 import { canTestVoice, exportProjectPackage, fillTestNarration, makeSceneWithComfy, rejectAsset, renderVideo, resumeAiJobs, sendVideoToCustomer, setAiProvider, setEditMode, setSceneDuration, uploadNarrationsAdmin, uploadSceneAssetAdmin } from "@/app/admin/actions";
 import { voiceOf } from "@/lib/voices";
@@ -53,7 +54,7 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
         <div className="space-y-3 rounded-xl bg-amber-50 p-4 ring-2 ring-amber-300">
           <h3 className="text-lg font-bold text-amber-900">🎬 영상은 아래가 다 모이면 저절로 만들어져요</h3>
           <ul className="space-y-1">
-            {waitingPictures && <li>🖼 고객이 장면 그림을 확인하는 중이에요 (문자 · 24시간). 확인되면 움직이는 장면을 만들어요.</li>}
+            {waitingPictures && <li>🖼 고객이 장면 그림을 확인하는 중이에요 (문자 · {PICTURE_HOURS}시간). 확인되면 움직이는 장면을 만들어요.</li>}
             {!waitingPictures && visualMissing > 0 && <li>🖼 그림·움직이는 장면 {visualMissing}개를 아직 만드는 중 (RTX 5090)</li>}
             {narrMissing.length > 0 ? (
               <li className="font-bold">
