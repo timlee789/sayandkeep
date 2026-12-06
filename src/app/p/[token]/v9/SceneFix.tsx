@@ -132,6 +132,7 @@ export function SceneFix({
   fixed,
   limit,
   okHref,
+  extraNote,
 }: {
   token: string;
   pid: string;
@@ -144,6 +145,7 @@ export function SceneFix({
   fixed?: { plan: string | null; mark: Mark | null };
   limit: ReactNode; // shown instead of "고칠 곳이 있어요" when the redos are used up
   okHref?: string; // v4 (all pictures on one page): [좋아요] goes back to the list instead of approving one picture
+  extraNote?: string; // DEC-043 (7-step stories): free fixes left, or the price of one more — instead of "n번 더"
 }) {
   const router = useRouter();
   const [step, setStep] = useState<Step>("a1");
@@ -168,7 +170,7 @@ export function SceneFix({
       }
     });
   const warn = err && <p className="k-warn">{err}</p>;
-  const left = `이 장면에서 ${redosLeft}번 더 고칠 수 있어요.`;
+  const left = extraNote ?? `이 장면에서 ${redosLeft}번 더 고칠 수 있어요.`;
 
   if (step === "a2") {
     return (
@@ -266,7 +268,7 @@ export function SceneFix({
           {pending ? "잠시만요…" : "네, 고쳐 주세요"}
         </button>
         <button type="button" className="k-btn k-white" disabled={pending} onClick={() => setStep("a3")}>다시 말하기</button>
-        <p className="k-mute k-small" style={{ margin: 0 }}>동그라미 밖은 그대로 둬요. 이 장면은 {plan.redosLeft}번 더 고칠 수 있어요.</p>
+        <p className="k-mute k-small" style={{ margin: 0 }}>동그라미 밖은 그대로 둬요. {extraNote ?? `이 장면은 ${plan.redosLeft}번 더 고칠 수 있어요.`}</p>
         {warn}
       </div>
     );

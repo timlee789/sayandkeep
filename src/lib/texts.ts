@@ -15,15 +15,19 @@ import { PICTURE_HOURS_WORD } from "./hours";
  * them from his phone and presses [보냈어요]; the Mac worker shows an alert when one comes due.
  */
 
-export type TextKind = "pictures_ready" | "pictures_fixed" | "video_ready" | "reading_ready" | "pictures_remind";
-export const TEXT_KINDS: TextKind[] = ["pictures_ready", "pictures_fixed", "video_ready", "reading_ready", "pictures_remind"];
+export type TextKind = "pictures_ready" | "pictures_fixed" | "video_ready" | "reading_ready" | "pictures_remind" | "extras_due" | "draft_remind";
+export const TEXT_KINDS: TextKind[] = ["pictures_ready", "pictures_fixed", "video_ready", "reading_ready", "pictures_remind", "extras_due", "draft_remind"];
 export const TEXT_LABEL: Record<TextKind, string> = {
   pictures_ready: "그림 확인 부탁",
   pictures_fixed: "고친 그림 확인 부탁",
   video_ready: "영상 완성 · 받아 가기",
   reading_ready: "대본 읽기 부탁",
   pictures_remind: "그림 아직 안 보심 · 다시 알림",
+  extras_due: "추가 고치기 금액 알림 (보내면 카드 청구)",
+  draft_remind: "쓰던 이야기 · 1주일 뒤 쉬게 함",
 };
+/** DEC-043/045: texts with no picture clock attached. */
+const NO_CLOCK: TextKind[] = ["reading_ready", "pictures_remind", "extras_due", "draft_remind"];
 export { PICTURE_HOURS, PICTURE_HOURS_WORD, REMIND_HOURS, UNSEEN_FREE_SCENES } from "./hours";
 
 /** "12월 7일 (월) 오후 3시" in Tim's time (the customers are in the U.S. East). */
@@ -44,8 +48,11 @@ export const stillBefore = (d: Date) => Date.now() <= d.getTime();
 const isKind = (k: string): k is TextKind => (TEXT_KINDS as string[]).includes(k);
 
 /** The words of a text. `link` is the full address of the story page; `until` the end of the picture check (remind). */
-export function textBody(kind: string, link: string, until?: Date | null) {
+export function textBody(kind: string, link: string, until?: Date | null, cents?: number) {
   const k = isKind(kind) ? kind : "pictures_ready";
+  if (k === "extras_due")
+    return `[SayAndKeep] 영상을 확인해 주셔서 고맙습니다. 무료 범위를 넘은 고치기 ${cents ? `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}` : ""}를 저장해 두신 카드로 받을게요. 궁금하신 점은 [도움]을 눌러 주세요.\n${link}`;
+  if (k === "draft_remind") return `[SayAndKeep] 쓰시던 이야기가 있어요. 1주일 안에 이어서 하지 않으시면 쉬는 이야기로 옮겨 둘게요(글은 그대로 있어요). 이어서 하시려면 눌러 주세요.\n${link}`;
   if (k === "pictures_remind")
     return `[SayAndKeep] 장면 그림을 아직 못 보셨어요. ${until ? `${koWhen(until)}까지` : "오늘 안에"} 보시면 고칠 곳을 고쳐 드려요. 말씀이 없으시면 그대로 영상을 만들어요.\n${link}`;
   if (k === "pictures_ready") return `[SayAndKeep] 영상에 들어갈 장면 그림이 나왔어요. ${PICTURE_HOURS_WORD} 안에 보시고 확인해 주세요. 고칠 곳이 있으면 그 화면에서 말씀해 주세요.\n${link}`;
@@ -56,7 +63,7 @@ export function textBody(kind: string, link: string, until?: Date | null) {
 
 /** A new text to send. Older picture texts still waiting are not needed any more. */
 export async function addText(projectId: string, kind: TextKind) {
-  if (kind === "reading_ready" || kind === "pictures_remind") {
+  if (NO_CLOCK.includes(kind)) {
     // no clock: the pictures' hours start when the pictures are in (a reminder does not move them)
   } else if (kind !== "video_ready") {
     await db.textTodo.updateMany({ where: { projectId, kind: { in: ["pictures_ready", "pictures_fixed", "pictures_remind"] }, status: "due" }, data: { status: "skipped" } });
@@ -81,7 +88,11 @@ export async function markTextSent(id: string) {
   const now = new Date();
   await db.textTodo.update({ where: { id }, data: { status: "sent", sentAt: now } });
   if (t.kind === "video_ready") await db.project.update({ where: { id: t.projectId }, data: { deliveredAt: now } });
-  else if (t.kind !== "reading_ready" && t.kind !== "pictures_remind") await db.project.update({ where: { id: t.projectId }, data: { picturesAt: now } });
+  else if (t.kind === "extras_due") {
+    // DEC-043: the customer has been told → the saved card is charged
+    const { chargeExtras } = await import("./extras");
+    await chargeExtras(t.projectId);
+  } else if (!NO_CLOCK.includes(t.kind as TextKind)) await db.project.update({ where: { id: t.projectId }, data: { picturesAt: now } });
   await logEvent(t.projectId, "text_sent", { kind: t.kind, id });
   return t;
 }

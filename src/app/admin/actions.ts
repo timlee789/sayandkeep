@@ -711,12 +711,12 @@ export async function textSent(id: string) {
 /** The words and a fresh link for one text (the link is made now; only its hash is kept). */
 export async function textToCopy(id: string) {
   await requireAdmin();
-  const t = await db.textTodo.findUniqueOrThrow({ where: { id }, include: { project: { select: { picturesAt: true } } } });
+  const t = await db.textTodo.findUniqueOrThrow({ where: { id }, include: { project: { select: { picturesAt: true, extraCents: true } } } });
   const until = t.project.picturesAt ? new Date(t.project.picturesAt.getTime() + PICTURE_HOURS * 3600 * 1000) : null;
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "www.sayandkeep.com";
   const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") || /^\d/.test(host) ? "http" : "https");
-  return textBody(t.kind, `${proto}://${host}${await textLinkPath(t.projectId)}`, until);
+  return textBody(t.kind, `${proto}://${host}${await textLinkPath(t.projectId)}`, until, t.project.extraCents);
 }
 
 /** Stage 8 / video comments: Tim lengthens or shortens a scene, then re-edits the video. */

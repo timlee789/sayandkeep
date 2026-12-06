@@ -9,6 +9,7 @@ import { writeBeat } from "../src/lib/workerBeat";
 import { deletePhotoCopies, photoCopiesWanted } from "../src/lib/photoGone";
 import { autoApproveTick } from "../src/lib/autoApprove";
 import { picturesTick } from "../src/lib/pictures";
+import { draftsTick } from "../src/lib/drafts";
 import { timAlertTick } from "../src/lib/timAlert";
 import { cutVoice } from "../src/lib/ownVoice";
 
@@ -147,6 +148,13 @@ async function main() {
           if (reminded.length) log(`그림 아직 안 보심 · 다시 알림 문자 차례: ${reminded.join(", ")}`);
         })
         .catch((e) => log(`그림 확인 오류: ${e instanceof Error ? e.message : e}`));
+    if (beat % 300 === 0)
+      await draftsTick()
+        .then(({ reminded, expired }) => {
+          if (reminded.length) log(`쓰던 이야기 23일 · 알림 문자 차례: ${reminded.join(", ")}`);
+          if (expired.length) log(`쓰던 이야기 30일 지나 정리: ${expired.join(", ")}`);
+        })
+        .catch((e) => log(`쓰던 이야기 정리 오류: ${e instanceof Error ? e.message : e}`));
     if (beat % 5 === 0)
       await timAlertTick()
         .then((shown) => shown.length && log(`Tim 알림: ${shown.join(", ")}`))

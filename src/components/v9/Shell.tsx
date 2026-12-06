@@ -16,7 +16,7 @@ import { STEPS } from "./steps";
 export type Back = string | (() => Promise<void>) | "history";
 
 /** A story screen: where the story is, for the map at the top. */
-export type MapInfo = { token: string; status: string; hasTopic: boolean; account: boolean; making?: string };
+export type MapInfo = { token: string; status: string; hasTopic: boolean; account: boolean; making?: string; at7?: number };
 
 export async function Shell({
   who,
@@ -69,9 +69,9 @@ export async function Shell({
         {banner}
       </header>
       <main>
-        {acc && map && <AccTop token={map.token} />}
+        {acc && map && <AccTop token={map.token} at7={map.at7} />}
         <div className={acc ? "k-acc-open" : undefined}>{children}</div>
-        {acc && map && <AccBottom token={map.token} />}
+        {acc && map && <AccBottom token={map.token} at7={map.at7} />}
         {map && <CancelStory token={map.token} />}
         {step >= 0 && (
           <p className="k-mute k-small" style={{ textAlign: "center", marginTop: 28 }}>

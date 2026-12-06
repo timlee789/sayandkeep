@@ -13,6 +13,8 @@ import { CLIP_PACK, clipsCents, dollars } from "@/lib/customer";
 import { LENGTHS, MAX_SEC, asKind, lengthFor, minutes, priceOf } from "@/lib/price";
 import { LENGTH_SLACK_SEC, readSeconds, showMinutes, splitPoint } from "@/lib/story";
 import { collectProgress, MAX_AI_REDOS } from "@/lib/collect";
+import { FREE_VIDEO_FIXES, VIDEO_FIX_CENTS } from "@/lib/extras";
+import { ExtraBar } from "@/components/v9/ExtraBar";
 import { approveAsset, approveScenario, confirmScenePlan, removeSceneComment, sendSceneComments, setAiRefConsent, setNarrationVoice } from "../actions";
 import {
   approveYoutube,
@@ -373,11 +375,16 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
 
   if (project.status === "video_customer_review") {
     const sent = project.making === "v4" ? await videoSentAt(project.id) : null;
+    // DEC-043: the first video fix is free, then $1 each (charged once at the end)
+    const videoFixes = project.steps7 ? await db.event.count({ where: { projectId: project.id, type: "video_comment" } }) : 0;
     return frame(
       <>
         <h1>영상이 나왔어요</h1>
         <p className="k-mute" style={{ margin: 0 }}>끝까지 보시고 괜찮으시면 [좋아요]를 눌러 주세요.</p>
-        {project.making === "v4" && (
+        {project.steps7 && (
+          <ExtraBar rule={videoFixes < FREE_VIDEO_FIXES ? `${FREE_VIDEO_FIXES}번 무료 · 그 뒤 ${dollars(VIDEO_FIX_CENTS)}` : `한 번에 ${dollars(VIDEO_FIX_CENTS)} · 완성 때 받아요`} cents={project.extraCents} />
+        )}
+        {project.making === "v4" && !project.steps7 && (
           <p className="k-note">
             그림 속 주인공은 고객님을 참고해 그린 인물이에요. 마음에 걸리는 장면이 있으면 [고칠 곳 말하기]를 누르고 말씀해 주세요.
             {sent && (
@@ -389,9 +396,14 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
           </p>
         )}
         {video}
+        {project.steps7 && sent && (
+          <p className="k-mute k-small" style={{ textAlign: "center", marginTop: 8 }}>
+            {koDate(autoApproveAt(sent))}까지 말씀이 없으시면 좋다고 보고 마무리해요.
+          </p>
+        )}
       </>,
       <>
-        <WordsSheet token={token} pid={project.id} label="고칠 곳 말하기" title="어디를 어떻게 고칠까요?" hint="예: 세 번째 장면 그림을 더 밝게" act={videoComment.bind(null, token)} />
+        <WordsSheet token={token} pid={project.id} label={project.steps7 ? "🎤 고칠 곳" : "고칠 곳 말하기"} title="어디를 어떻게 고칠까요?" hint="예: 세 번째 장면 그림을 더 밝게" act={videoComment.bind(null, token)} />
         <form action={likeVideo.bind(null, token)}>
           <Submit>좋아요</Submit>
         </form>

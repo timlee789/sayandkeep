@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { Submit, SheetButton } from "@/components/v9/Client";
+import { SheetButton } from "@/components/v9/Client";
 import { Icon } from "@/components/v9/Icons";
 import { dollars } from "@/lib/customer";
 import { scriptPrice, type VideoKind } from "@/lib/price";
 import { showMinutes } from "@/lib/story";
-import { VOICES, voiceFile } from "@/lib/voices";
+import { VOICES, voiceOf } from "@/lib/voices";
 import type { Reader } from "@/lib/reader";
-import { lookWords, lockLook, pickKind, pickVoice } from "../v9actions";
+import { lookWords, lockLook, pickKind } from "../v9actions";
 import { CheckThenGo, PhotoUpload, WordsSheet } from "./Parts";
 
 const READER_NAME: Record<Reader, string> = { typecast: "성우가 읽어요", self_original: "제 목소리 그대로", self_read: "제가 다시 읽을게요" };
@@ -30,6 +30,7 @@ export function Prepare7(props: {
   paid: boolean;
 }) {
   const { token, kind, sec } = props;
+  const voice = voiceOf(props.voicePick) ?? VOICES[0];
   const price = scriptPrice(kind, sec);
   const tile = (k: VideoKind, name: string, line: string) => {
     const on = k === kind;
@@ -95,30 +96,15 @@ export function Prepare7(props: {
           <Icon name="mic" />
         </span>
         <span className="k-opt-t">
-          <b>{READER_NAME[props.reader]}</b>
+          <b>{props.reader === "typecast" && voice ? `성우 ${voice.name}` : READER_NAME[props.reader]}</b>
+          {props.reader === "typecast" && voice && <span>{voice.says}</span>}
         </span>
-        {props.readerOptions > 1 && <Link href={`/p/${encodeURIComponent(token)}?reader=1`}>바꾸기</Link>}
+        {props.readerOptions > 1 ? (
+          <Link href={`/p/${encodeURIComponent(token)}?reader=1`}>바꾸기</Link>
+        ) : (
+          props.reader === "typecast" && VOICES.length > 1 && <Link href={`/p/${encodeURIComponent(token)}?voice=1`}>바꾸기</Link>
+        )}
       </div>
-      {props.reader === "typecast" && VOICES.length > 0 && (
-        <div className="k-stack" style={{ marginTop: 8 }}>
-          {VOICES.map((v) => (
-            <div key={v.key} className={`k-voice${props.voicePick === v.key ? " on" : ""}`}>
-              <div>
-                <b>{v.name}</b> <span className="k-mute k-small">{v.says}</span>
-              </div>
-              <audio controls preload="none" src={voiceFile(v)} aria-label={`${v.name} 목소리 듣기`} />
-              {props.voicePick === v.key ? (
-                <span className="k-ok-tag">✓ 골랐어요</span>
-              ) : (
-                <form action={pickVoice.bind(null, token, v.key)}>
-                  <Submit className="k-btn k-white">이 목소리로 할게요</Submit>
-                </form>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
       <div className="k-pickd">
         <span className="k-opt-ic">
           <Icon name="book" />

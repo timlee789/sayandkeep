@@ -31,6 +31,8 @@ export async function approveVideoFor(projectId: string, by: "customer" | "auto"
   const moved = await db.project.updateMany({ where: { id: projectId, status: "video_customer_review" }, data: { status: "youtube_preparing" } });
   if (moved.count === 0) return false;
   await logEvent(projectId, "video_approved", by === "auto" ? { auto: true, days: AUTO_APPROVE_DAYS } : undefined);
+  const { settleExtras } = await import("./extras");
+  await settleExtras(projectId); // DEC-043: extras once, also when the video is approved by the clock
   const { makeYoutubePack } = await import("./youtube");
   const { deleteCustomerPhotos } = await import("./photoGone");
   await makeYoutubePack(projectId);

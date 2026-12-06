@@ -34,6 +34,7 @@ import {
 import { AI_IMAGE_BASE, AI_VIDEO_BASE, LONG_SEC, applyAddon, cancelStory, openAddon, openStoryPayment, openUpgrade } from "@/lib/customer";
 import { aiLimits, lengthFor } from "@/lib/price";
 import { MAX_AI_REDOS, maybeReady } from "@/lib/collect";
+import { addExtra, FREE_PICTURE_FIXES, FREE_VIDEO_FIXES, MAX_PICTURE_FIXES, PICTURE_FIX_CENTS, settleExtras, VIDEO_FIX_CENTS } from "@/lib/extras";
 import { loadFile } from "@/lib/storage";
 import { cleanMark, planFix, queueFix, warmUpPc, type Mark } from "@/lib/sceneFix";
 import { runAiJobs } from "@/lib/aiGen";
@@ -261,6 +262,8 @@ export async function pickReader(token: string, who: string, then?: string) {
   if (who === "self_original" && !(await ownVoicePossible(project))) throw new Error("처음 녹음 그대로는 ‘말씀 그대로’ 글을 녹음으로 말씀하신 경우에만 쓸 수 있어요.");
   await db.project.update({ where: { id: project.id }, data: { narrationVoice: who } });
   await logEvent(project.id, "reader_picked", { who });
+  // DEC-045: 3 대본 녹음 — a 성우 is picked by voice right here, before 4 영상 준비
+  if (then === "confirm" && who === "typecast" && project.steps7 && VOICES.length > 0) redirect(`/p/${encodeURIComponent(token)}?voice=1`);
   if (then === "confirm") redirect(`/p/${encodeURIComponent(token)}`);
   refresh();
 }
@@ -279,11 +282,12 @@ export async function pickKind(token: string, kind: string) {
 }
 
 /** A7: the narrator, from Tim's Typecast samples (lib/voices.ts). */
-export async function pickVoice(token: string, key: string) {
+export async function pickVoice(token: string, key: string, then?: string) {
   const { project } = await ctx(token, "look_confirm");
   if (!voiceOf(key)) throw new Error("목소리를 다시 골라 주세요.");
   await db.project.update({ where: { id: project.id }, data: { voicePick: key } });
   await logEvent(project.id, "voice_picked", { key });
+  if (then === "confirm") redirect(`/p/${encodeURIComponent(token)}`);
   refresh();
 }
 
@@ -359,6 +363,7 @@ export async function likeVideo(token: string) {
   const { project } = await ctx(token, "video_customer_review");
   await db.project.update({ where: { id: project.id }, data: { status: "youtube_preparing" } });
   await logEvent(project.id, "video_approved");
+  await settleExtras(project.id); // DEC-043: the extras, once — a text first, the card when Tim sends it
   const { makeYoutubePack } = await import("@/lib/youtube");
   after(() => makeYoutubePack(project.id));
   // A5 promise: the photo is deleted once the customer has the video.
@@ -559,8 +564,14 @@ async function pictureToFix(projectId: string, assetId: string) {
   });
   if (!a || !a.mime.startsWith("image/")) throw new Error("이미 답하신 그림이에요. 화면을 새로 열어 주세요.");
   const redos = await db.sceneAsset.count({ where: { sceneId: a.sceneId, kind: "visual", status: "redo" } });
-  if (redos >= MAX_AI_REDOS) throw new Error("이 장면은 고치기를 다 쓰셨어요. 담당자가 연락드릴게요.");
+  if (redos >= (await redoLimit(projectId))) throw new Error("이 장면은 고치기를 다 쓰셨어요. 담당자가 연락드릴게요.");
   return a;
+}
+
+/** DEC-043: a 7-step story can fix past the free ones (they add up, charged at the end); older stories stop at MAX_AI_REDOS. */
+async function redoLimit(projectId: string) {
+  const p = await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { steps7: true } });
+  return p.steps7 ? MAX_PICTURE_FIXES : MAX_AI_REDOS;
 }
 
 export type FixAnswer = { plan: string; question?: string; found?: Mark | null; mark: Mark; redosLeft: number };
@@ -592,7 +603,7 @@ export async function planSceneFix(token: string, assetId: string, mark: Mark, w
   });
   await logEvent(project.id, p.match ? "asset_fix_plan" : "asset_fix_ask", { sceneId: a.sceneId });
   const redos = await db.sceneAsset.count({ where: { sceneId: a.sceneId, kind: "visual", status: "redo" } });
-  return { plan: p.plan, question: p.match ? undefined : p.question, found: p.found ?? null, mark: m, redosLeft: MAX_AI_REDOS - redos };
+  return { plan: p.plan, question: p.match ? undefined : p.question, found: p.found ?? null, mark: m, redosLeft: (await redoLimit(project.id)) - redos };
 }
 
 /** A4-2 "네, 그거예요": use the place Claude found instead of the customer's circle. */
@@ -609,7 +620,10 @@ export async function confirmSceneFix(token: string, assetId: string) {
   const { project } = await ctx(token, "collecting_assets", "pictures_review");
   const a = await pictureToFix(project.id, assetId);
   if (!a.editPrompt || !a.mark) throw new Error("고칠 곳과 말씀을 먼저 알려 주세요.");
+  const before = await db.sceneAsset.count({ where: { sceneId: a.sceneId, kind: "visual", status: "redo" } });
   await db.sceneAsset.update({ where: { id: a.id }, data: { status: "redo" } });
+  // DEC-043: past the free ones → $0.50, added up and charged once at the end
+  if (project.steps7 && before >= FREE_PICTURE_FIXES) await addExtra(project.id, PICTURE_FIX_CENTS, "picture", { sceneId: a.sceneId, fix: before + 1 });
   await logEvent(project.id, "asset_fix", { sceneId: a.sceneId, plan: a.editPlan });
   if (await queueFix(a.id)) after(() => runAiJobs(project.id));
   refresh();
@@ -633,7 +647,12 @@ export async function keepBeforeFix(token: string, assetId: string) {
 }
 
 export async function videoComment(token: string, words: string) {
-  await ctx(token, "video_customer_review");
+  const { project } = await ctx(token, "video_customer_review");
+  // DEC-043: the first video fix is free, then $1 each (added up, charged once at the end)
+  if (project.steps7 && words.trim()) {
+    const done = await db.event.count({ where: { projectId: project.id, type: "video_comment" } });
+    if (done >= FREE_VIDEO_FIXES) await addExtra(project.id, VIDEO_FIX_CENTS, "video", { fix: done + 1 });
+  }
   const f = new FormData();
   f.set("text", words);
   const { commentVideo } = await import("./actions");

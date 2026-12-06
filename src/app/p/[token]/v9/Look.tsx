@@ -145,13 +145,36 @@ export async function LookStage({ token, found, who, exit, sp }: { token: string
     if (options.length > 1 && (!project.narrationVoice || sp?.reader === "1")) {
       const again = Boolean(project.narrationVoice);
       return (
-        <Shell who={who} step={2} back={again ? `/p/${encodeURIComponent(token)}` : project.steps7 ? exit : backToPhoto.bind(null, token)} map={map}>
+        <Shell who={who} step={2} back={again ? `/p/${encodeURIComponent(token)}` : project.steps7 ? exit : backToPhoto.bind(null, token)} map={{ ...map, at7: 2 }}>
           <h1>{talking ? "어떤 목소리로 할까요?" : "누가 읽어 드릴까요?"}</h1>
           <p className="k-lead">{talking ? "영상 속에서 말할 목소리예요." : "영상 속 이야기를 읽는 목소리예요."}</p>
           <ReaderPick token={token} reader={again ? reader : null} options={options} size={size} talking={talking} />
           {!talking && !possible && spoke > 0 && project.textMode === "polished" && (
             <p className="k-mute" style={{ marginTop: 16 }}>다듬은 글이라 ‘제 목소리 그대로’는 쓸 수 없어요.</p>
           )}
+        </Shell>
+      );
+    }
+
+    // 1b) DEC-045 3 대본 녹음 — 성우: which voice (listen, then pick); a pick goes on to 4 영상 준비
+    if (project.steps7 && reader === "typecast" && sp?.voice === "1" && VOICES.length > 0) {
+      return (
+        <Shell who={who} step={2} back={`/p/${encodeURIComponent(token)}?reader=1`} map={{ ...map, at7: 2 }}>
+          <h1>어떤 성우로 할까요?</h1>
+          <p className="k-lead">들어 보고 골라 주세요.</p>
+          <div className="k-stack">
+            {VOICES.map((v) => (
+              <div key={v.key} className={`k-voice${project.voicePick === v.key ? " on" : ""}`}>
+                <div>
+                  <b>{v.name}</b> <span className="k-mute k-small">{v.says}</span>
+                </div>
+                <audio controls preload="none" src={voiceFile(v)} aria-label={`${v.name} 목소리 듣기`} />
+                <form action={pickVoice.bind(null, token, v.key, "confirm")}>
+                  <Submit className={`k-btn${project.voicePick === v.key ? "" : " k-white"}`}>{project.voicePick === v.key ? "✓ 이 목소리로 할게요" : "이 목소리로 할게요"}</Submit>
+                </form>
+              </div>
+            ))}
+          </div>
         </Shell>
       );
     }
@@ -265,7 +288,7 @@ export async function LookStage({ token, found, who, exit, sp }: { token: string
                   {project.voicePick === v.key ? (
                     <span className="k-ok-tag">✓ 골랐어요</span>
                   ) : (
-                    <form action={pickVoice.bind(null, token, v.key)}>
+                    <form action={pickVoice.bind(null, token, v.key, "")}>
                       <Submit className="k-btn k-white">이 목소리로 할게요</Submit>
                     </form>
                   )}

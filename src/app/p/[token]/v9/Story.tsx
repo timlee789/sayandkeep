@@ -80,6 +80,38 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
     );
   }
 
+  // DEC-045 Q3: an unpaid story put aside — by the customer, or 30 days without anything done. Kept, not deleted.
+  if (project.stoppedAt && !project.paidAt) {
+    const other = project.accountId
+      ? await db.project.findFirst({
+          where: { accountId: project.accountId, id: { not: project.id }, paidAt: null, canceledAt: null, stoppedAt: null, status: { notIn: ["canceled", "delivered", "done"] } },
+          select: { topic: true },
+        })
+      : null;
+    const { resumeStory } = await import("@/app/start/actions");
+    return (
+      <Shell who={who} back="/my">
+        <h1>쉬고 있는 이야기예요</h1>
+        <p>쓰시던 글은 그대로 있어요.</p>
+        {other ? (
+          <>
+            <p className="k-mute">지금 쓰는 이야기({other.topic ?? "새 이야기"})가 있어요. 한 번에 한 이야기만 써요.</p>
+            <form action={resumeStory.bind(null, project.id)} style={{ marginTop: 16 }}>
+              <Submit className="k-btn k-primary">쓰는 이야기로 가기</Submit>
+            </form>
+          </>
+        ) : (
+          <form action={resumeStory.bind(null, project.id)} style={{ marginTop: 16 }}>
+            <Submit className="k-btn k-primary">다시 이어서 하기</Submit>
+          </form>
+        )}
+        <a className="k-btn k-white" href="/my" style={{ marginTop: 10 }}>
+          영상 리스트
+        </a>
+      </Shell>
+    );
+  }
+
   // DEC-039: a story chosen on the first screen (or split off a long one) is paid before it goes on → back to the payment
   if (!project.paidAt && project.accountId) {
     const chosen = await db.event.findFirst({ where: { projectId: project.id, type: "service_chosen" }, select: { id: true } });

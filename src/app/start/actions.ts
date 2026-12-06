@@ -184,6 +184,14 @@ export async function newStory() {
 }
 
 /** /new [그만두고 새로 시작]: the story being written is put aside (kept), and a new one starts. */
+/** DEC-045 Q3: [다시 이어서 하기] on a story put aside (by the customer, or after 30 days). */
+export async function resumeStory(projectId: string) {
+  const a = await needAccount();
+  const { resumeDraft } = await import("@/lib/drafts");
+  const r = await resumeDraft(a.id, projectId);
+  redirect(await linkFor(a.id, ("other" in r && r.other) || projectId));
+}
+
 export async function stopAndStart(projectId: string) {
   const a = await needAccount();
   await stopDraft(a.id, projectId);

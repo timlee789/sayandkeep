@@ -6,6 +6,9 @@ import { Shell } from "@/components/v9/Shell";
 import { ConfirmButton, CopyButton, ShareButton, YoutubeLinkForm } from "@/components/v9/Client";
 import { AutoRefresh } from "@/components/v9/Recorder";
 import { collectProgress, MAX_AI_REDOS } from "@/lib/collect";
+import { FREE_PICTURE_FIXES, MAX_PICTURE_FIXES, PICTURE_FIX_CENTS } from "@/lib/extras";
+import { ExtraBar } from "@/components/v9/ExtraBar";
+import { dollars } from "@/lib/customer";
 import { customerVoice } from "@/lib/reader";
 import { picturesUnseen, picturesViewed } from "@/lib/pictures";
 import { fixRunning } from "@/lib/sceneFix";
@@ -56,7 +59,14 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
         sceneNo={n}
         src={url(v.id)}
         caption={saying(open.scene)}
-        redosLeft={Math.max(0, MAX_AI_REDOS - open.redos)}
+        redosLeft={Math.max(0, (project.steps7 ? MAX_PICTURE_FIXES : MAX_AI_REDOS) - open.redos)}
+        extraNote={
+          project.steps7
+            ? open.redos < FREE_PICTURE_FIXES
+              ? `이 장면은 ${FREE_PICTURE_FIXES - open.redos}번 더 무료로 고쳐요.`
+              : `더 고치면 한 번에 $0.50 · 완성 때 한 번에 받아요.`
+            : undefined
+        }
         before={v.parentAssetId ? url(v.parentAssetId) : undefined}
         fixed={v.parentAssetId ? { plan: v.editPlan, mark: v.mark as { cx: number; cy: number; rx: number; ry: number } | null } : undefined}
         okHref={list}
@@ -90,6 +100,11 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
           </span>
         </div>
       )}
+      {project.steps7 ? (
+        // 견본 v09: few words — the rule is in the bar, the buttons are under each picture
+        <ExtraBar rule={`장면마다 ${FREE_PICTURE_FIXES}번 무료 · 그 뒤 ${dollars(PICTURE_FIX_CENTS)}`} cents={project.extraCents} />
+      ) : (
+        <>
       <p className="k-mute" style={{ margin: 0 }}>
         하나씩 보시고, 고칠 곳이 있으면 그 그림을 눌러 주세요. 다 괜찮으면 맨 아래 버튼을 눌러 주세요.
       </p>
@@ -98,6 +113,8 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
           ? "배경에 고객님 사진을 쓰고 싶은 장면은 그 그림 아래 [📷 내 사진으로 바꾸기]를 눌러 사진을 골라 주세요. 그 장면은 AI 그림 대신 고객님 사진으로 나와요."
           : "넣고 싶은 옛 사진이 있으면, 그 장면 그림 아래 [📷 내 사진으로 바꾸기]를 눌러 주세요. 그 장면은 그림 대신 고객님 사진으로 나와요."}
       </p>
+        </>
+      )}
       {until && (
         <p className="k-note">
           <b style={{ display: "inline", fontSize: "inherit" }}>{when(until)}</b>까지 말씀이 없으시면 이 그림들로 영상을 만들어요.
@@ -138,9 +155,29 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
               </div>
             </>
           );
+          const canFix = r.visual === "review" && !busy && !mine;
+          if (project.steps7) {
+            const free = Math.max(0, FREE_PICTURE_FIXES - r.redos);
+            const full = r.redos >= MAX_PICTURE_FIXES;
+            return (
+              <div key={s.id} className="k-pic">
+                <div className="k-pic-img">{pic}</div>
+                <div className="k-pic-row">
+                  <b>{i + 1}</b>
+                  {busy ? <span className="k-chip">고치는 중…</span> : mine ? <span className="k-chip">내 사진</span> : canFix && !full && <span className={`k-chip${free ? "" : " paid"}`}>{free ? `무료 ${free}` : dollars(PICTURE_FIX_CENTS)}</span>}
+                  {canFix && !full && (
+                    <Link href={`${list}?scene=${i + 1}`} className="k-btn k-white">
+                      고치기
+                    </Link>
+                  )}
+                  {canPhoto && <BackgroundPhoto token={token} sceneId={s.id} mine={mine} canUndo={hasAi} short />}
+                </div>
+              </div>
+            );
+          }
           return (
             <div key={s.id} className="k-pic">
-              {r.visual === "review" && !busy && !mine ? (
+              {canFix ? (
                 <Link href={`${list}?scene=${i + 1}`} className="k-pic-link" aria-label={`장면 ${i + 1} 그림 보고 고치기`}>
                   {body}
                 </Link>
@@ -152,9 +189,9 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
           );
         })}
       </div>
-      <p className="k-mute k-small" style={{ marginTop: 12 }}>
-        그림 {p.rows.filter((r) => r.scene.choice !== "title_card").length}장{moving ? ` · 그중 ${moving}장은 영상에서 조금 움직여요` : ""}. 그림마다 {MAX_AI_REDOS}번까지 고칠 수 있어요.
-      </p>
+      {!project.steps7 && <p className="k-mute k-small" style={{ marginTop: 12 }}>
+        그림 {p.rows.filter((r) => r.scene.choice !== "title_card").length}장{moving ? ` · 그중 ${moving}장은 영상에서 조금 움직여요` : ""}. {project.steps7 ? `그림마다 ${FREE_PICTURE_FIXES}번 무료로 고쳐요.` : `그림마다 ${MAX_AI_REDOS}번까지 고칠 수 있어요.`}
+      </p>}
     </>,
     fixing.length > 0 ? (
       <button type="button" className="k-btn k-primary" disabled>
@@ -162,7 +199,7 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
       </button>
     ) : (
       <ConfirmButton
-        label="이 그림들로 영상 만들어 주세요"
+        label={project.steps7 ? "모두 좋아요" : "이 그림들로 영상 만들어 주세요"}
         title="이 그림들로 만들까요?"
         body={`${talking ? "이제 말하는 모습에 고객님 목소리를 맞추고 자막을 넣어 영상을 만들어요." : `이제 움직임과 ${customerVoice(project.narrationVoice) ? "고객님" : "성우"} 목소리를 넣어 영상을 만들어요.`} 완성 뒤에는 확인하신 그림·이야기와 다르게 나온 곳만 고쳐 드려요.`}
         yes="네, 만들어 주세요"

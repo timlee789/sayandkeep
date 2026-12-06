@@ -163,7 +163,7 @@ function Row7({ p }: { p: P }) {
   let action: React.ReactNode = null;
   let dim = false;
   if (p.canceledAt) [line, dim] = ["취소 · 전액 돌려 드렸어요", true];
-  else if (p.stoppedAt) [line, dim] = ["그만둔 이야기", true];
+  else if (p.stoppedAt && !p.paidAt) [line, action, dim] = ["쉬는 이야기 · 글은 그대로 있어요", btn("보기", true), true];
   else if (complete) {
     const until = new Date((p.deliveredAt ?? p.updatedAt).getTime() + KEEP_FILES_DAYS * 24 * 3600 * 1000);
     line = `완성 · ${day(until)}까지 보관`;

@@ -293,7 +293,7 @@ export function PhotoUpload({ token, look }: { token: string; look?: boolean }) 
  * ② one scene's background: [📷 내 사진으로 바꾸기] (or [다른 사진으로]) and, under the customer's photo,
  * [AI 그림으로 되돌리기] (Tim 2026-12-05).
  */
-export function BackgroundPhoto({ token, sceneId, mine, canUndo }: { token: string; sceneId: string; mine: boolean; canUndo: boolean }) {
+export function BackgroundPhoto({ token, sceneId, mine, canUndo, short = false }: { token: string; sceneId: string; mine: boolean; canUndo: boolean; short?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState<"send" | "undo" | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -324,12 +324,12 @@ export function BackgroundPhoto({ token, sceneId, mine, canUndo }: { token: stri
   return (
     <div className="k-pic-bg">
       <label className={`k-btn k-white k-small${busy ? " k-busy" : ""}`}>
-        {busy === "send" ? "사진을 넣는 중…" : mine ? "📷 다른 사진으로" : "📷 내 사진으로 바꾸기"}
+        {busy === "send" ? "사진을 넣는 중…" : mine ? "📷 다른 사진으로" : short ? "사진으로 교체" : "📷 내 사진으로 바꾸기"}
         <input type="file" accept="image/*" hidden disabled={Boolean(busy)} onChange={(e) => send(e.target.files?.[0])} />
       </label>
       {mine && canUndo && (
         <button type="button" className="k-btn k-white k-small" disabled={Boolean(busy)} onClick={undo}>
-          {busy === "undo" ? "되돌리는 중…" : "AI 그림으로 되돌리기"}
+          {busy === "undo" ? "되돌리는 중…" : short ? "그림으로" : "AI 그림으로 되돌리기"}
         </button>
       )}
       {msg && <p className="k-note" style={{ margin: 0 }}>{msg}</p>}

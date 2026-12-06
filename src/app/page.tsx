@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { Opening } from "@/components/v9/Shell";
-import { currentAccount } from "@/lib/customer";
+import { currentAccount, homeFor } from "@/lib/customer";
 import { Landing } from "@/components/v9/Landing";
 
 /** H1 — the first page. Open to everyone: no login, no AI, no database (DEC-017). */
@@ -13,11 +13,11 @@ export default function Home() {
   );
 }
 
-/** Someone already logged in on this phone goes to 내 이야기: every story with where it is (Tim 2026-12-04). */
+/** Someone already logged in on this phone goes where they are needed (DEC-045 homeFor): the story waiting, or 영상 리스트. */
 async function WithResume() {
   const a = await currentAccount();
   if (!a) return <Plain />;
-  redirect("/my");
+  redirect(await homeFor(a.id));
 }
 
 function Plain() {
