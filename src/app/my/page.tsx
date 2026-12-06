@@ -7,11 +7,19 @@ import { db } from "@/lib/db";
 import { currentAccount } from "@/lib/customer";
 import { KIND_NAME, asKind, minutes } from "@/lib/price";
 import { MAKING_STATUSES } from "@/lib/look";
-import { isWaiting } from "@/components/v9/steps";
+import { isWaiting, STEPS7, step7Of } from "@/components/v9/steps";
+import { Icon } from "@/components/v9/Icons";
+import { KEEP_FILES_DAYS } from "@/lib/texts";
 import { stepOf } from "@/lib/status";
 import { continueStory, logout, newStory } from "../start/actions";
 
+/** "2027년 12월 6일" */
+const day = (d: Date) => `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일`;
+
 /**
+ * DEC-045 (Tim 2026-12-06): 7 영상 리스트 — the account's one list. Every story is one row: where it is and one button;
+ * a story opens to its own steps 1~6. A finished video is kept here for a year (DEC-044) to download any time.
+ *
  * G5 — 내 이야기 (Tim 2026-12-04): every story with where it is. A story we are making shows that and no button
  * ([이어서 하기] there was confusing); a story waiting for the customer has its button. [+ 새 이야기 시작하기] always.
  */
@@ -27,18 +35,21 @@ async function MyInner() {
     (await db.event.findMany({ where: { type: "service_chosen", projectId: { in: projects.filter((p) => !p.paidAt).map((p) => p.id) } }, select: { projectId: true } })).map((e) => e.projectId),
   );
   const making = (p: (typeof projects)[number]) => (p.making === "v4" ? MAKING_STATUSES.includes(p.status) : isWaiting(p.status) && p.status !== "telling");
-  const order = (p: (typeof projects)[number]) => (p.canceledAt ? 3 : p.status === "done" || p.status === "delivered" ? 2 : making(p) ? 1 : 0);
+  const NEEDS = ["reading", "pictures_review", "video_customer_review"];
+  const order = (p: (typeof projects)[number]) =>
+    p.canceledAt || p.stoppedAt ? 4 : NEEDS.includes(p.status) ? 0 : !p.paidAt ? 1 : p.status === "done" || p.status === "delivered" ? 3 : 2;
   const list = [...projects].sort((x, y) => order(x) - order(y));
   return (
     <Shell
-      who="내 이야기"
+      who="영상 리스트"
       foot={
         <form action={newStory}>
-          <Submit>+ 새 이야기 시작하기</Submit>
+          <Submit>+ 새 이야기</Submit>
         </form>
       }
     >
-      <h1>{projects.length ? "내 이야기" : "아직 시작한 이야기가 없어요"}</h1>
+      <h1>{projects.length ? "영상 리스트" : "아직 시작한 이야기가 없어요"}</h1>
+      {projects.some((p) => p.steps7) && <p className="k-mute" style={{ margin: 0 }}>완성 뒤 1년 동안 보관해요</p>}
       {waiting && <p className="k-note">자녀분께 결제를 부탁하셨어요. 자녀분이 내시면 여기에 이야기가 생겨요.</p>}
       {list.map((p) => {
         const step = stepOf(p.status, Boolean(p.topic), p.making);
@@ -51,6 +62,7 @@ async function MyInner() {
             </span>
           </>
         );
+        if (p.steps7) return <Row7 key={p.id} p={p} />;
         if (p.canceledAt) {
           return (
             <div key={p.id} className="k-card">
@@ -133,5 +145,44 @@ export default function My() {
     <Suspense fallback={<Opening />}>
       <MyInner />
     </Suspense>
+  );
+}
+
+type P = { id: string; topic: string | null; status: string; paidAt: Date | null; canceledAt: Date | null; stoppedAt: Date | null; narrationVoice: string | null; deliveredAt: Date | null; updatedAt: Date };
+
+/** One 7-step story in 영상 리스트: a mark, the name, where it is, one button. */
+function Row7({ p }: { p: P }) {
+  const { at, complete } = step7Of(p.status, Boolean(p.narrationVoice));
+  const open = continueStory.bind(null, p.id);
+  const btn = (label: React.ReactNode, white = false) => (
+    <form action={open}>
+      <Submit className={`k-btn ${white ? "k-white" : "k-primary"} k-vbtn`}>{label}</Submit>
+    </form>
+  );
+  let line: string;
+  let action: React.ReactNode = null;
+  let dim = false;
+  if (p.canceledAt) [line, dim] = ["취소 · 전액 돌려 드렸어요", true];
+  else if (p.stoppedAt) [line, dim] = ["그만둔 이야기", true];
+  else if (complete) {
+    const until = new Date((p.deliveredAt ?? p.updatedAt).getTime() + KEEP_FILES_DAYS * 24 * 3600 * 1000);
+    line = `완성 · ${day(until)}까지 보관`;
+    action = btn(<><Icon name="download" /> 받기</>);
+  } else if (p.status === "pictures_review") [line, action] = ["장면 그림이 나왔어요 · 확인해 주세요", btn("열기")];
+  else if (p.status === "video_customer_review") [line, action] = ["영상이 나왔어요 · 확인해 주세요", btn("열기")];
+  else if (p.status === "reading") [line, action] = ["대본을 읽어 녹음해 주세요", btn("열기")];
+  else if (!p.paidAt) [line, action] = [`쓰는 중 · ${at + 1} ${STEPS7[at]}`, btn("이어서")];
+  else [line, action] = [`만드는 중 · ${at + 1} ${STEPS7[at]}`, btn("열기", true)];
+  return (
+    <div className={`k-vrow${dim ? " dim" : ""}`}>
+      <span className="k-vmark" aria-hidden>
+        <Icon name={complete ? "film" : "book"} />
+      </span>
+      <span className="k-vt">
+        <b>{p.topic ?? "새 이야기"}</b>
+        <span>{line}</span>
+      </span>
+      {action}
+    </div>
   );
 }

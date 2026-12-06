@@ -190,7 +190,7 @@ export async function DeliveredStage({ token, found, who, exit }: { token: strin
   const differentUntil = new Date(sent.getTime() + DIFFERENT_DAYS * DAY);
   // DEC-042 D5: the pictures were used by the clock and never opened → up to 3 scenes are fixed free
   const unseen = await picturesUnseen(project.id);
-  const date = (d: Date) => d.toLocaleDateString("ko-KR", { timeZone: "America/New_York", month: "long", day: "numeric" });
+  const date = (d: Date) => d.toLocaleDateString("ko-KR", { timeZone: "America/New_York", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}), month: "long", day: "numeric" });
   const posted = project.youtubeUrl;
   const title = pack?.title || titles[0] || project.topic || "제 이야기";
   const save = `/api/file/video/${project.id}?t=${t}&dl=1`;

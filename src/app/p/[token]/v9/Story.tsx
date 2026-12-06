@@ -16,6 +16,8 @@ import { ReadingStage } from "./Reading";
 import { DeliveredStage, PicturesStage } from "./Pictures";
 import { EditText } from "./EditText";
 import { LOOK_STATUSES, MAKING_STATUSES } from "@/lib/look";
+import { asKind, scriptPrice, type VideoKind } from "@/lib/price";
+import { dollars } from "@/lib/customer";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 
@@ -40,6 +42,7 @@ const WAIT: Record<string, [string, string]> = {
   scenario_failed: ["담당자가 확인하고 있어요", "조금 늦어지고 있어요. 다 되면 알려 드릴게요."],
   video_failed: ["담당자가 확인하고 있어요", "조금 늦어지고 있어요. 다 되면 알려 드릴게요."],
 };
+const DECIDE7 = "정하시면 다음은 읽을 목소리와 영상 준비예요. 그 뒤에는 글을 바꿀 수 없어요.";
 const AUTO = new Set(["hearing", "own_making", "polishing", "fixing", "scenario_generating", "scenario_revising", "scene_preparing", "scenario_approved", "video_rendering"]);
 
 export async function V9Story({ token, found, sp }: { token: string; found: Found; sp: Record<string, string | string[] | undefined> }) {
@@ -289,7 +292,7 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
           foot={
             <>
               <p className="k-time">
-                <LengthLine sec={sec} target={project.targetSec} />
+                <LengthLine sec={sec} target={project.targetSec} kind={project.steps7 ? asKind(project.videoKind) : null} />
               </p>
               <p style={{ marginTop: 18, fontWeight: 700 }}>
                 이 글을 AI가 다듬어 드릴까요,
@@ -303,7 +306,7 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
             {
               label: "🗣 이대로 쓸게요",
               action: useOwnWords.bind(null, token),
-              confirm: { title: "이 글로 정할까요?", body: "정하시면 이 글로 영상을 만들기 시작해요. 그 뒤에는 글을 바꿀 수 없어요.", yes: "네, 정할게요" },
+              confirm: { title: "이 글로 정할까요?", body: project.steps7 ? DECIDE7 : "정하시면 이 글로 영상을 만들기 시작해요. 그 뒤에는 글을 바꿀 수 없어요.", yes: "네, 정할게요" },
             },
           ]}
         />
@@ -337,13 +340,13 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
         <EditText
           title={draft.title || project.topic || ""}
           initial={draft.paragraphs.map((p) => p.text).join("\n\n")}
-          foot={<p className="k-time"><LengthLine sec={sec} target={project.targetSec} /></p>}
+          foot={<p className="k-time"><LengthLine sec={sec} target={project.targetSec} kind={project.steps7 ? asKind(project.videoKind) : null} /></p>}
           choices={[
             {
               label: "좋아요, 이 글로 할게요",
               action: usePolished.bind(null, token),
               primary: true,
-              confirm: { title: "이 글로 정할까요?", body: "정하시면 이 글로 영상을 만들기 시작해요. 그 뒤에는 글을 바꿀 수 없어요.", yes: "네, 정할게요" },
+              confirm: { title: "이 글로 정할까요?", body: project.steps7 ? DECIDE7 : "정하시면 이 글로 영상을 만들기 시작해요. 그 뒤에는 글을 바꿀 수 없어요.", yes: "네, 정할게요" },
             },
             {
               label: "다듬지 않고 말씀 그대로 쓸게요",
@@ -499,7 +502,17 @@ function PhotoButton({ token }: { token: string }) {
 }
 
 /** DEC-039: the text as a video is about N minutes; longer than the length paid for → we ask once it is decided. */
-function LengthLine({ sec, target }: { sec: number; target: number }) {
+function LengthLine({ sec, target, kind }: { sec: number; target: number; kind: VideoKind | null }) {
+  // DEC-043: a 7-step story pays by the script length — show the price, and the 10-minute limit
+  if (kind) {
+    const price = scriptPrice(kind, sec);
+    return (
+      <>
+        영상으로 대략 {showMinutes(sec)} · <b style={{ display: "inline" }}>{dollars(price.cents)}</b>
+        {price.over && <b style={{ display: "block", marginTop: 4 }}>영상은 10분까지예요. 글을 조금 줄여 주세요.</b>}
+      </>
+    );
+  }
   return (
     <>
       영상으로 대략 {showMinutes(sec)} · 고르신 길이는 {showMinutes(target)}까지

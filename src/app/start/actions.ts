@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { afterLongPaid, startScenario } from "@/lib/story";
 import { db } from "@/lib/db";
-import { asKind, asLength, CHOICE_COOKIE } from "@/lib/price";
+import { asKind, CHOICE_COOKIE } from "@/lib/price";
 import {
   applyAddon,
   couponCents,
@@ -18,7 +18,9 @@ import {
   normalizePhone,
   openPayment,
   paymentByChildToken,
-  startPaidStory,
+  homeFor,
+  startDraft,
+  stopDraft,
   sendLoginCode,
   verifyLoginCode,
 } from "@/lib/customer";
@@ -64,11 +66,13 @@ async function afterLogin(phone: string, back: boolean) {
   const choice = c.get(CHOICE_COOKIE)?.value;
   if (choice && !back) {
     c.delete(CHOICE_COOKIE);
-    const [kind, sec] = choice.split(":");
-    return startPaidStory(account.id, asKind(kind), asLength(sec));
+    const [kind] = choice.split(":");
+    return (await startDraft(account.id, asKind(kind))) ?? "/new";
   }
+  // DEC-045: the first [시작하기] (or 🎤) → straight into a new story; coming back → where they have something to do
   const stories = await db.project.count({ where: { accountId: account.id } });
-  return back || stories ? "/my" : "/new";
+  if (!stories && !back) return (await startDraft(account.id)) ?? "/new";
+  return homeFor(account.id);
 }
 
 /** G2: the 6 digits. First time → payment, coming back → 내 이야기. */
@@ -170,8 +174,18 @@ export async function logout() {
   redirect("/");
 }
 
-/** "내 이야기" [+ 새 이야기 시작하기] → DEC-039: pick the service and length first (then pay). */
+/**
+ * 영상 리스트 [+ 새 이야기] (DEC-045): a new story opens at 1 대본 작성 at once — nothing to pick or pay first (DEC-043).
+ * A story still being written → /new asks [이어서 하기] / [그만두고 새로 시작] first (one unpaid story at a time).
+ */
 export async function newStory() {
-  await needAccount();
-  redirect("/new");
+  const a = await needAccount();
+  redirect((await startDraft(a.id)) ?? "/new");
+}
+
+/** /new [그만두고 새로 시작]: the story being written is put aside (kept), and a new one starts. */
+export async function stopAndStart(projectId: string) {
+  const a = await needAccount();
+  await stopDraft(a.id, projectId);
+  redirect((await startDraft(a.id)) ?? "/my");
 }

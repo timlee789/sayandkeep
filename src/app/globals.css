@@ -519,3 +519,34 @@ body {
 /* preview pictures: top of the picture only (2026-12-05) */
 .k .k-h2 { font-family: var(--serif); color: var(--teal); font-size: calc(var(--fs) * 1.05); font-weight: 700; margin: 26px 0 4px; }
 .k .k-yt-steps > li > span { font-size: calc(var(--fs) * .82); }
+
+/* DEC-045 (Tim 2026-12-06): the 7-step screen — the story's steps as rows, this step open between them */
+.k .k-acc-name { font-family: var(--serif); color: var(--teal); font-size: calc(var(--fs) * 1.1); font-weight: 700; margin: 4px 0 8px; line-height: 1.3; }
+.k .k-acc-row { display: flex; align-items: center; gap: 12px; padding: 10px 4px; border-bottom: 1px solid #e7e1d6; color: #1c1917; text-decoration: none; min-height: 56px; }
+.k .k-acc-n { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 2px solid #d6d3d1; color: #a8a29e; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: calc(var(--fs) * .75); }
+.k .k-acc-n svg { width: 20px; height: 20px; fill: none; stroke: currentColor; }
+.k .k-acc-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.k .k-acc-t b { font-size: calc(var(--fs) * .9); font-weight: 800; }
+.k .k-acc-t small { font-size: calc(var(--fs) * .73); color: var(--mute); }
+.k .k-acc-go svg { width: 22px; height: 22px; fill: none; stroke: var(--mute); }
+.k .k-acc-row.next b { color: #a8a29e; }
+.k .k-acc-row.done .k-acc-n { background: var(--teal); border-color: var(--teal); color: #fff; }
+.k .k-acc-row.done b { color: var(--mute); }
+.k .k-acc-row.now { border-bottom: 0; }
+.k .k-acc-row.now .k-acc-n { border-color: var(--teal); background: #fff; color: var(--teal); box-shadow: 0 0 0 3px var(--teal-l); }
+.k .k-acc-row.now b { color: var(--teal); font-size: calc(var(--fs) * 1); }
+.k .k-acc-open { border-left: 3px solid var(--teal); padding: 0 0 18px 14px; margin: 0 0 6px 21px; border-bottom: 1px solid #e7e1d6; }
+.k .k-acc-open > h1:first-child { margin-top: 4px; }
+.k .k-acc-bottom .k-acc-row:last-child { border-bottom: 0; }
+.k .k-acc-bottom .k-acc-row:last-child b { color: #1c1917; }
+/* DEC-045: 영상 리스트 rows */
+.k .k-vrow { display: flex; align-items: center; gap: 12px; background: #fff; border: 2px solid var(--line); border-radius: 16px; padding: 12px; margin-top: 12px; }
+.k .k-vrow.dim { opacity: .6; }
+.k .k-vmark { flex: none; width: 48px; height: 48px; border-radius: 12px; background: #f3ede2; color: var(--teal); display: flex; align-items: center; justify-content: center; }
+.k .k-vmark svg { width: 26px; height: 26px; fill: none; stroke: currentColor; }
+.k .k-vt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.k .k-vt b { font-size: calc(var(--fs) * .9); overflow-wrap: anywhere; }
+.k .k-vt span { font-size: calc(var(--fs) * .73); color: var(--mute); }
+.k .k-vbtn { width: auto; padding: 8px 14px; font-size: calc(var(--fs) * .8); display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.k .k-vbtn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; }
+.k.k7 .k-row .k-btn { white-space: nowrap; }

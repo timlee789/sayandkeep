@@ -58,3 +58,22 @@ export function partOf(status: string, hasTopic: boolean, making?: string) {
 
 /** Statuses where we (the site or Tim) are working and the customer only waits. */
 export const isWaiting = (status: string) => /(_making|polishing|fixing|hearing$|_generating|_revising|_preparing|_rendering|_tim_review|_revision_tim|_tim$|_failed|scenario_approved|collecting_assets|assets_ready|voice_cutting)/.test(status);
+
+/** DEC-045 (Tim 2026-12-06): the 7-step screen. Steps 1~6 belong to one story; 7 영상 리스트 is the account's one list. */
+export const STEPS7 = ["대본 작성", "대본 수정", "대본 녹음", "영상 준비", "장면 확인", "영상 확인", "영상 리스트"];
+
+/**
+ * Which of the 7 steps a story is in (0-based) and whether it is finished.
+ * 3 대본 녹음 and 4 영상 준비 are both "look_confirm": until the reader is picked it is 3, then 4.
+ * The customer's own reading ("reading") comes after the payment (scenes first), so it shows as 3 with 4 done.
+ */
+export function step7Of(status: string, readerPicked: boolean): { at: number; complete: boolean } {
+  if (status === "telling") return { at: 0, complete: false };
+  if (status.startsWith("look_")) return { at: readerPicked ? 3 : 2, complete: false };
+  if (status === "reading") return { at: 2, complete: false };
+  if (status === "delivered" || status === "done") return { at: 5, complete: true };
+  if (/^(video_|youtube_)/.test(status)) return { at: 5, complete: false };
+  if (/^(scenario_(generating|tim_review|failed|approved|customer_review|revising|revision_tim)|scene_|collecting_assets|voice_cutting|pictures_review|assets_ready)/.test(status))
+    return { at: 4, complete: false };
+  return { at: 1, complete: false };
+}

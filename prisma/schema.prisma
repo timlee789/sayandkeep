@@ -66,6 +66,11 @@ model Project {
   canceledAt      DateTime? // the customer canceled before the pictures (full refund)
   readingOkAt     DateTime? // ② the customer read every scene and approved the recordings
   talkCardPath    String? // ② the customer on a white background (upper body, color): the lip-sync start picture
+  // DEC-045 (Tim 2026-12-06): the 7-step screen — each story has its own steps 1~6, 영상 리스트 is one for the account
+  steps7          Boolean   @default(false) // made with the 7-step screen (new stories); older ones keep their screens
+  paidSec         Int? // DEC-043: the script length the first payment was for (seconds)
+  extraCents      Int       @default(0) // DEC-043: fixes past the free ones and a longer script, charged once at the end
+  stoppedAt       DateTime? // DEC-045: the customer put this unpaid story aside to start a new one (not deleted)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 

@@ -6,6 +6,7 @@ import { StepMap } from "./StepMap";
 import { CancelStory } from "./Cancel";
 import { isWaiting, partOf } from "./steps";
 import { Icon, iconFor } from "./Icons";
+import { AccBottom, AccTop, isSteps7 } from "./Acc";
 
 export { STEPS } from "./steps";
 import { STEPS } from "./steps";
@@ -17,7 +18,7 @@ export type Back = string | (() => Promise<void>) | "history";
 /** A story screen: where the story is, for the map at the top. */
 export type MapInfo = { token: string; status: string; hasTopic: boolean; account: boolean; making?: string };
 
-export function Shell({
+export async function Shell({
   who,
   step = -1,
   back,
@@ -34,8 +35,10 @@ export function Shell({
   foot?: ReactNode;
   children: ReactNode;
 }) {
+  // DEC-045: a 7-step story shows its steps as rows around the screen instead of the 4-step map
+  const acc = map ? await isSteps7(map.token) : false;
   return (
-    <div className="k" data-k>
+    <div className={`k${acc ? " k7" : ""}`} data-k>
       <header>
         <div className="k-top">
           <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
@@ -52,7 +55,7 @@ export function Shell({
           </span>
           <HelpButton phone={helpPhone()} later={step >= 0} />
         </div>
-        {map ? (
+        {acc ? null : map ? (
           <StepMap token={map.token} at={partOf(map.status, map.hasTopic, map.making)} waiting={isWaiting(map.status)} account={map.account} making={map.making} />
         ) : step >= 0 && (
           <div className="k-steps" aria-label={`지금 ${STEPS[step]}`}>
@@ -66,7 +69,9 @@ export function Shell({
         {banner}
       </header>
       <main>
-        {children}
+        {acc && map && <AccTop token={map.token} />}
+        <div className={acc ? "k-acc-open" : undefined}>{children}</div>
+        {acc && map && <AccBottom token={map.token} />}
         {map && <CancelStory token={map.token} />}
         {step >= 0 && (
           <p className="k-mute k-small" style={{ textAlign: "center", marginTop: 28 }}>

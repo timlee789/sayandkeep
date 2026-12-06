@@ -4,7 +4,7 @@ import { randomInt } from "node:crypto";
 import { db } from "./db";
 import { hashToken, newToken, safeEqual, sign } from "./tokens";
 import { logEvent } from "./flow";
-import { aiLimits, asKind, launchLeft as launchLeftNow, lengthFor, priceNow, priceOf, type VideoKind } from "./price";
+import { aiLimits, asKind, launchLeft as launchLeftNow, lengthFor, MIN_SCRIPT_SEC, priceNow, priceOf, scriptPrice, type VideoKind } from "./price";
 
 /**
  * Customer login and payment (DEC-017/018).
@@ -169,7 +169,13 @@ export async function openPayment(accountId: string, kind: "one" | "bundle" = "o
 /** Tim 2026-12-04: the payment for a story that already exists, right before it is made. The price follows its length. */
 export async function openStoryPayment(accountId: string, projectId: string) {
   const p = await db.project.findFirstOrThrow({ where: { id: projectId, accountId } });
-  const amount = (await priceOf(asKind(p.videoKind), p.targetSec)).cents;
+  let amount: number;
+  if (p.steps7) {
+    // DEC-043: the 7-step stories pay by the script length (3 to 10 minutes)
+    const price = scriptPrice(asKind(p.videoKind), await scriptSecOf(p.id));
+    amount = price.cents;
+    await db.project.update({ where: { id: p.id }, data: { paidSec: price.sec } });
+  } else amount = (await priceOf(asKind(p.videoKind), p.targetSec)).cents;
   const open = await db.payment.findFirst({ where: { projectId, status: "pending", kind: "story" } });
   if (open) return open.amountCents === amount || open.couponCode ? open : db.payment.update({ where: { id: open.id }, data: { amountCents: amount } });
   return db.payment.create({ data: { accountId, projectId, amountCents: amount, stories: 1, status: "pending" } });
@@ -403,4 +409,52 @@ export async function childPayLink(paymentId: string, payerPhone: string) {
 
 export async function paymentByChildToken(token: string) {
   return db.payment.findUnique({ where: { payTokenHash: hashToken(token) } });
+}
+
+// --- DEC-045 (Tim 2026-12-06): one unpaid story at a time; each story has its own 7-step screen ------------
+
+/** Paid stories waiting for the customer (pictures to check, a video to see, the script to read). */
+export const NEEDS_YOU = ["reading", "pictures_review", "video_customer_review"];
+
+/** The one story still being written (not paid, not canceled, not put aside). */
+export async function openDraft(accountId: string) {
+  return db.project.findFirst({
+    where: { accountId, paidAt: null, canceledAt: null, stoppedAt: null, status: { notIn: ["canceled", "delivered", "done"] } },
+    orderBy: { updatedAt: "desc" },
+  });
+}
+
+/** [+ 새 이야기]: a new 7-step story, or null when one is still being written (the customer chooses first). */
+export async function startDraft(accountId: string, kind?: VideoKind) {
+  if (await openDraft(accountId)) return null;
+  const project = await createStory(accountId, { videoKind: kind ?? "pictures", targetSec: MIN_SCRIPT_SEC });
+  // DEC-044: every picture video is animation — no look to choose
+  await db.project.update({ where: { id: project.id }, data: { steps7: true, look: "anime" } });
+  await logEvent(project.id, "story_started", { steps7: true });
+  return linkFor(accountId, project.id);
+}
+
+/** [그만두고 새로 시작]: the story being written is put aside (kept, not deleted), and a new one starts. */
+export async function stopDraft(accountId: string, projectId: string) {
+  const n = await db.project.updateMany({ where: { id: projectId, accountId, paidAt: null, stoppedAt: null }, data: { stoppedAt: new Date() } });
+  if (n.count) await logEvent(projectId, "story_stopped");
+}
+
+/**
+ * Where a logged-in customer lands (DEC-045): one paid story waiting for them → that story;
+ * two or more → 영상 리스트; otherwise the story being written; otherwise 영상 리스트.
+ */
+export async function homeFor(accountId: string) {
+  const waiting = await db.project.findMany({ where: { accountId, status: { in: NEEDS_YOU }, canceledAt: null }, select: { id: true }, take: 2 });
+  if (waiting.length === 1) return linkFor(accountId, waiting[0].id);
+  if (waiting.length > 1) return "/my";
+  const draft = await openDraft(accountId);
+  return draft ? linkFor(accountId, draft.id) : "/my";
+}
+
+/** The confirmed script read aloud, in seconds (about 5 syllables a second, as lib/story readSeconds). */
+export async function scriptSecOf(projectId: string) {
+  const d = await db.draft.findFirst({ where: { projectId, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: true } });
+  const chars = (d?.paragraphs ?? []).map((x) => x.text).join("").replace(/\s/g, "").length;
+  return Math.round(chars / 5);
 }

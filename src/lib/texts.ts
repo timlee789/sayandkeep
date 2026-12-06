@@ -35,7 +35,7 @@ export function koWhen(d: Date) {
   return `${day} ${h < 12 ? "오전" : "오후"} ${h % 12 || 12}시${m ? ` ${m}분` : ""}`;
 }
 export const DIFFERENT_DAYS = 3; // "다르게 나왔어요" after the video text
-export const KEEP_FILES_DAYS = 30;
+export const KEEP_FILES_DAYS = 365; // DEC-044 (Tim 2026-12-06): the finished video stays in 영상 리스트 for a year
 
 /** For pages (server components): time checks live here, not in the render. */
 export const minutesSince = (d: Date) => Math.round((Date.now() - d.getTime()) / 60000);

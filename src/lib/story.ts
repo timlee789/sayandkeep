@@ -3,7 +3,7 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { db } from "./db";
 import { createStory, openStoryPayment } from "./customer";
-import { MAX_SEC, aiLimits, lengthFor } from "./price";
+import { MAX_SCRIPT_SEC, MAX_SEC, MIN_SCRIPT_SEC, aiLimits, lengthFor } from "./price";
 import { claudeModel, describeError, hasClaudeCredentials } from "./ai";
 import { logEvent } from "./flow";
 import { transcribeTelling, type Unsure } from "./transcribe";
@@ -670,11 +670,14 @@ export async function approveText(projectId: string, kind: "own" | "polished") {
   const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
   const paras = await db.draftParagraph.findMany({ where: { draftId: draft.id } });
   const sec = readSeconds(paras.map((p) => p.text).join(" "));
-  const long = sec > project.targetSec + LENGTH_SLACK_SEC;
+  const long = !project.steps7 && sec > project.targetSec + LENGTH_SLACK_SEC;
+  // DEC-043: a 7-step story pays by the script length (3 to 10 minutes) — no length question; past 10 minutes it is shortened first
+  if (project.steps7 && sec > MAX_SCRIPT_SEC + LENGTH_SLACK_SEC) throw new Error("영상은 10분까지 만들어요. 글을 조금 줄여 주세요.");
+  const fit = project.steps7 ? { targetSec: Math.min(MAX_SCRIPT_SEC, Math.max(MIN_SCRIPT_SEC, sec)), ...aiLimits(Math.min(MAX_SEC, sec)) } : {};
   await db.$transaction([
     db.draft.updateMany({ where: { projectId, id: { not: draft.id }, status: { in: ["customer_review", "tim_review", "parked"] } }, data: { status: "superseded" } }),
     db.draft.update({ where: { id: draft.id }, data: { status: "approved", approvedAt: new Date() } }),
-    db.project.update({ where: { id: projectId }, data: { textMode: kind, stage: 6, status: long ? "scenario_length" : afterText(project) } }),
+    db.project.update({ where: { id: projectId }, data: { textMode: kind, stage: 6, ...fit, status: long ? "scenario_length" : afterText(project) } }),
   ]);
   await logEvent(projectId, "draft_approved", { version: draft.version, kind, estSec: sec, targetSec: project.targetSec });
 }
@@ -768,8 +771,9 @@ export async function startScenario(projectId: string) {
 }
 
 /** Design v4: after the text comes the look (style · photo · final confirm; ② talking: photo · final confirm); v9 goes straight to the scenario. */
-const afterText = (p: { making: string; videoKind?: string }) =>
-  p.making === "v4" ? (p.videoKind === "talking" ? "look_photo" : "look_style") : "scenario_generating";
+const afterText = (p: { making: string; videoKind?: string; steps7?: boolean }) =>
+  // DEC-044/045: 7-step stories have no look to pick — straight to 3 대본 녹음 · 4 영상 준비 (both on look_confirm)
+  p.steps7 ? "look_confirm" : p.making === "v4" ? (p.videoKind === "talking" ? "look_photo" : "look_style") : "scenario_generating";
 
 /** DEC-021/039 "N분으로 줄여 주세요" — the scenario keeps to the length paid for (targetSec). */
 export async function keepShort(projectId: string) {

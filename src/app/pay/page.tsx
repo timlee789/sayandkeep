@@ -6,6 +6,7 @@ import { Shell } from "@/components/v9/Shell";
 import { currentAccount, dollars, linkFor } from "@/lib/customer";
 import { db } from "@/lib/db";
 import { KIND_NAME, KIND_POINTS, asKind, minutes, priceOf } from "@/lib/price";
+import { showMinutes } from "@/lib/story";
 import { goCheckout } from "../start/actions";
 
 /**
@@ -34,23 +35,30 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
       <div className="k-price">
         <div className="amt">
           <span>
-            {KIND_NAME[kind]} 한 편 · {minutes(project.targetSec)}분까지
+            {KIND_NAME[kind]} 한 편 · {project.steps7 ? `대본 ${showMinutes(project.paidSec ?? project.targetSec)}` : `${minutes(project.targetSec)}분까지`}
           </span>
           <span>
-            {pay.amountCents < price.list && <s className="k-mute" style={{ fontSize: "calc(var(--fs) * .7)", marginRight: 6 }}>{dollars(price.list)}</s>}
+            {!project.steps7 && pay.amountCents < price.list && <s className="k-mute" style={{ fontSize: "calc(var(--fs) * .7)", marginRight: 6 }}>{dollars(price.list)}</s>}
             {dollars(pay.amountCents)}
           </span>
         </div>
         {project.topic && <p className="k-mute" style={{ margin: "6px 0 0" }}>‘{project.topic}’</p>}
-        {price.launch && !pay.couponCode && <p className="k-note" style={{ marginBottom: 0 }}>시작 기념가예요. 앞으로 {price.left}명까지 이 값이에요.</p>}
+        {!project.steps7 && price.launch && !pay.couponCode && <p className="k-note" style={{ marginBottom: 0 }}>시작 기념가예요. 앞으로 {price.left}명까지 이 값이에요.</p>}
         <p className="k-mute" style={{ margin: "6px 0 0" }}>{KIND_POINTS[kind].join(" · ")} · YouTube 올릴 준비</p>
       </div>
       <div className="k-note">
         <b>취소하면 전액 돌려 드려요</b>
         그림이나 영상을 만들기 시작하기 전에는 언제든 이야기 화면 맨 아래 [취소하고 전액 돌려받기]로 취소하실 수 있어요.
         <br />
-        이야기를 다 쓰시면 영상이 대략 몇 분이 될지 알려 드려요. 고르신 길이보다 길면 길이를 늘리거나(차액만), 두 편으로 나누거나, 줄일 수
-        있어요.
+        {project.steps7 ? (
+          // DEC-043: the card is kept; fixes past the free ones are charged once, when the video is done (a text first)
+          <>카드는 저장해 두어요. 무료 고치기를 넘으면 완성 때 한 번에 받아요(먼저 문자로 알려 드려요).</>
+        ) : (
+          <>
+            이야기를 다 쓰시면 영상이 대략 몇 분이 될지 알려 드려요. 고르신 길이보다 길면 길이를 늘리거나(차액만), 두 편으로 나누거나, 줄일 수
+            있어요.
+          </>
+        )}
       </div>
       {/* Design v4 A1 (COPY-주인공닮음 v2): there is no separate consent screen yet — these lines sit above the pay button. */}
       <div className="k-note">

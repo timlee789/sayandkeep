@@ -236,7 +236,7 @@ export async function lockLook(token: string, formData: FormData) {
     // DEC-038 ② 말하는 영상: one photo, the customer's own voice (read later, scene by scene)
     if (!project.lookPhotoId) throw new Error("사진 한 장을 올려 주세요.");
   } else {
-    if (!project.look || (!project.lookPhotoId && !project.lookWords)) throw new Error("그림체와 사진(또는 모습 설명)이 필요해요.");
+    if (!project.look || (!project.lookPhotoId && !project.lookWords)) throw new Error(project.steps7 ? "사진 한 장을 올리시거나, 모습을 말로 해 주세요." : "그림체와 사진(또는 모습 설명)이 필요해요.");
     const reader = readerOf(project, await ownVoicePossible(project));
     if (reader === "typecast" && VOICES.length && !voiceOf(project.voicePick)) throw new Error("읽어 드릴 성우 목소리를 골라 주세요.");
   }
@@ -262,6 +262,19 @@ export async function pickReader(token: string, who: string, then?: string) {
   await db.project.update({ where: { id: project.id }, data: { narrationVoice: who } });
   await logEvent(project.id, "reader_picked", { who });
   if (then === "confirm") redirect(`/p/${encodeURIComponent(token)}`);
+  refresh();
+}
+
+/**
+ * 4 영상 준비 (DEC-045): 그림 영상 / 말하는 영상. The price follows (DEC-043). ② has no narrator — the customer's own
+ * voice — so a picked 성우 is cleared and 3 대본 녹음 asks again when there is more than one way to read.
+ */
+export async function pickKind(token: string, kind: string) {
+  const { project } = await ctx(token, "look_confirm");
+  if (!project.steps7 || (kind !== "pictures" && kind !== "talking") || project.paidAt) return;
+  const clear = kind === "talking" && (project.narrationVoice === "typecast" || !project.narrationVoice);
+  await db.project.update({ where: { id: project.id }, data: { videoKind: kind, ...(clear ? { narrationVoice: null } : {}) } });
+  await logEvent(project.id, "kind_picked", { kind });
   refresh();
 }
 

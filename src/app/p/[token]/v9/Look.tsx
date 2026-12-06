@@ -15,6 +15,7 @@ import { MAX_AI_REDOS } from "@/lib/collect";
 import { DIFFERENT_DAYS, PICTURE_HOURS } from "@/lib/texts";
 import { PICTURE_HOURS_WORD } from "@/lib/hours";
 import { CheckThenGo, PhotoUpload, WordsSheet } from "./Parts";
+import { Prepare7 } from "./Prepare7";
 import { Icon, type IconName } from "@/components/v9/Icons";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
@@ -144,13 +145,35 @@ export async function LookStage({ token, found, who, exit, sp }: { token: string
     if (options.length > 1 && (!project.narrationVoice || sp?.reader === "1")) {
       const again = Boolean(project.narrationVoice);
       return (
-        <Shell who={who} step={2} back={again ? `/p/${encodeURIComponent(token)}` : backToPhoto.bind(null, token)} map={map}>
+        <Shell who={who} step={2} back={again ? `/p/${encodeURIComponent(token)}` : project.steps7 ? exit : backToPhoto.bind(null, token)} map={map}>
           <h1>{talking ? "어떤 목소리로 할까요?" : "누가 읽어 드릴까요?"}</h1>
           <p className="k-lead">{talking ? "영상 속에서 말할 목소리예요." : "영상 속 이야기를 읽는 목소리예요."}</p>
           <ReaderPick token={token} reader={again ? reader : null} options={options} size={size} talking={talking} />
           {!talking && !possible && spoke > 0 && project.textMode === "polished" && (
             <p className="k-mute" style={{ marginTop: 16 }}>다듬은 글이라 ‘제 목소리 그대로’는 쓸 수 없어요.</p>
           )}
+        </Shell>
+      );
+    }
+
+    // 2) DEC-045 4 영상 준비 — the 7-step stories: kind · photo · reader · script · price · pay
+    if (project.steps7) {
+      return (
+        <Shell who={who} step={2} back={exit} map={map}>
+          <Prepare7
+            token={token}
+            pid={project.id}
+            kind={talking ? "talking" : "pictures"}
+            sec={sec}
+            title={draft?.title || project.topic || "이야기"}
+            text={text}
+            photoSrc={photo ? `/api/file/showing/${photo.id}?t=${encodeURIComponent(token)}` : null}
+            lookWords={project.lookWords}
+            reader={reader}
+            readerOptions={options.length}
+            voicePick={project.voicePick}
+            paid={Boolean(project.paidAt)}
+          />
         </Shell>
       );
     }

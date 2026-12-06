@@ -20,7 +20,7 @@ export const KIND_LINE: Record<VideoKind, string> = {
   talking: "고객님 사진이 직접 말하는 모습으로 나오고, 고객님 목소리로 읽어요.",
 };
 export const KIND_POINTS: Record<VideoKind, string[]> = {
-  pictures: ["장면마다 그림 (수채화 · 애니메이션 중 고르기)", "목소리: 성우(샘플 듣고 고르기) 또는 고객님 목소리", "사진은 있으면 그림에 참고"],
+  pictures: ["장면마다 애니메이션 그림", "목소리: 성우(샘플 듣고 고르기) 또는 고객님 목소리", "사진은 있으면 그림에 참고"],
   talking: ["장면마다 사진 같은 배경 그림", "고객님 사진이 고객님 목소리로 말해요 (화면 오른쪽 아래)", "글은 화면에 큰 자막으로", "사진 한 장과 목소리가 필요해요 (대본을 30초씩 읽거나, 처음 녹음 그대로)"],
 };
 
@@ -88,3 +88,24 @@ export const aiLimits = (sec: number) => {
   const n = LENGTHS.indexOf((lengthFor(sec) ?? MAX_SEC) as (typeof LENGTHS)[number]) + 1;
   return { aiImageMax: 12 * n, aiVideoMax: 3 * n };
 };
+
+/**
+ * DEC-043 (Tim 2026-12-06): the price follows the script length, from 3 minutes (the least) to 10 minutes (the most).
+ *   ① 그림 영상: $15 at 3 min, +$5 per 3 more minutes · ② 말하는 영상: $35 at 3 min, +$10 per 3 more minutes.
+ * Rounded to 50 cents. Base and step are environment variables in cents (PRICE_PICTURES_BASE/STEP, PRICE_TALKING_BASE/STEP).
+ */
+export const MIN_SCRIPT_SEC = 180;
+export const MAX_SCRIPT_SEC = 600;
+const SCRIPT_RATE: Record<VideoKind, { base: number; step: number }> = { pictures: { base: 1500, step: 500 }, talking: { base: 3500, step: 1000 } };
+const envCents = (name: string, fallback: number) => {
+  const n = Number(process.env[name]);
+  return process.env[name] && Number.isFinite(n) && n >= 0 ? Math.round(n) : fallback;
+};
+export function scriptPrice(kind: VideoKind, sec: number) {
+  const k = kind.toUpperCase();
+  const base = envCents(`PRICE_${k}_BASE`, SCRIPT_RATE[kind].base);
+  const step = envCents(`PRICE_${k}_STEP`, SCRIPT_RATE[kind].step);
+  const s = Math.min(MAX_SCRIPT_SEC, Math.max(MIN_SCRIPT_SEC, Math.round(sec)));
+  const cents = Math.round((base + (step * (s - MIN_SCRIPT_SEC)) / MIN_SCRIPT_SEC) / 50) * 50;
+  return { cents, sec: s, over: sec > MAX_SCRIPT_SEC + 20 };
+}
