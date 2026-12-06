@@ -3,11 +3,13 @@ import { helpPhone } from "@/lib/customer";
 import { HelpButton } from "./Client";
 import { LandingFoot, MakerCard, PromiseStrip } from "./Promise";
 import { ServiceChooser } from "./Services";
+import { Listen } from "./Listen";
 
 /**
  * The first page for everyone. Tim 2026-12-04: "첫 화면은 아주 간단하게, 긴 설명과 비용은 [도움]을 눌렀을 때".
- * So the page itself is one sentence and [시작하기]; how it works, the looks, the price and the questions
- * open from [도움]. No login, no AI, no database except the launch-price count.
+ * UI 새 옷 (Tim 2026-12-05 "A 옷 + B 뼈대"): the first screen shows instead of telling — a scene from Tim's own
+ * sample (public/samples/hero.jpg, cut above the subtitles), 10 seconds of Tim's voice, one title, one button.
+ * How it works, the looks and the questions stay behind [도움]. No login, no AI, no database except the launch-price count.
  * DEC-042 D6: under the service cards, three promises, who makes the videos, and a small footer.
  */
 
@@ -34,17 +36,6 @@ const I = {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <rect x="2.5" y="5" width="19" height="14" rx="4" />
       <path d="M10 9.5v5l4.5-2.5z" fill="currentColor" />
-    </svg>
-  ),
-  pause: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M10 9v6M14 9v6" />
-    </svg>
-  ),
-  phone: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M5 4h3l2 5-2.5 1.5a11 11 0 0 0 6 6L15 14l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z" />
     </svg>
   ),
 };
@@ -85,7 +76,7 @@ const STEPS = [
 ];
 
 const FAQ = [
-  ["녹음하는 게 어려우면요?", "큰 🎤 버튼 하나만 누르시면 돼요. 어려우시면 글로 쓰셔도 되고, 언제든 [도움]을 눌러 담당자에게 전화하실 수 있어요."],
+  ["녹음하는 게 어려우면요?", "큰 마이크 버튼 하나만 누르시면 돼요. 어려우시면 글로 쓰셔도 되고, 언제든 [도움]을 눌러 담당자에게 전화하실 수 있어요."],
   ["한 번에 다 해야 하나요?", "아니요. 몇 번에 나눠 하셔도 돼요. 하신 것은 모두 저장되고, 다음에 오시면 멈춘 곳부터 이어져요."],
   ["영상은 몇 분인가요?", "3분으로 시작해요. 이야기를 다 하시면 대략 몇 분 영상이 되는지 알려 드려요. 3분보다 길면 그때 차액을 내고 6분이나 9분으로 늘리시거나, 두 편으로 나누시거나, 3분에 맞게 줄이실 수 있어요."],
   ["돈은 언제 내나요?", "영상 종류를 고르시고 처음에 3분 값을 내세요. 이야기가 길어 늘리실 때만 차액을 더 내세요. 그림이나 영상을 만들기 시작하기 전에는 언제든 취소하실 수 있고, 전액 돌려 드려요."],
@@ -115,33 +106,25 @@ export async function Landing() {
       </header>
 
       <main>
-        <div className="wrap hero simple">
-          <span className="eyebrow">말로 남기는 나의 이야기</span>
+        <div className="wrap hero2">
+          <figure className="hero2-pic">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/samples/hero.jpg" alt="견본 영상의 한 장면: 창가에 앉은 팀(Tim)" />
+            <figcaption>견본 장면</figcaption>
+          </figure>
           <h1>
             말씀하시면,
             <br />
             영상으로 남겨 드려요
           </h1>
-          <p className="lead">휴대폰에 대고 이야기만 하세요. 글로 다듬고, 그림을 그려 영상으로 만들어 드려요.</p>
-          <ol className="mini4" aria-label="네 단계">
-            {STEPS.map((s, i) => (
-              <li key={s.k}>
-                <span className="ic">{s.icon}</span>
-                {["말하기", "글", "그림", "영상"][i]}
-              </li>
-            ))}
-          </ol>
+          <p className="lead">휴대폰에 대고 이야기만 하세요.</p>
+          <Listen src="/samples/listen.m4a" label="팀(Tim)의 목소리" sec={10} />
           <a className="btn main" href="#choose">
-            영상 고르고 시작하기
+            시작하기
           </a>
           <Link className="k-link2" href="/start?back=1">
-            이미 시작하셨나요? 이어서 하기
+            이어서 하기
           </Link>
-          <p className="hint">
-            어떻게 만드는지, 자주 묻는 질문은
-            <br />
-            위의 <b>[도움]</b>을 눌러 보세요.
-          </p>
         </div>
         <div className="wrap">
           <ServiceChooser />

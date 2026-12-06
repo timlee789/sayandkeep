@@ -34,57 +34,45 @@ export async function ReadingStage({ token, found, who, exit }: { token: string;
           <form action={doneReading.bind(null, token)}>
             <Submit>다 읽었어요 · 넘어가기</Submit>
           </form>
+        ) : cur ? (
+          // UI 새 옷: the recorder stays at the bottom while the text scrolls above it
+          <SceneRecorder key={cur.no} token={token} sceneId={cur.sceneIds[0]} blockNo={cur.no} kit="k" />
         ) : undefined
       }
     >
-      <h1>대본을 읽어 녹음해 주세요</h1>
-      <p className="k-mute" style={{ margin: 0 }}>
-        한 번에 30초쯤씩 소리 내어 읽어 주세요. 이 목소리가 영상에 그대로 들어가요.
-      </p>
-      {fromOwn && (
-        <div className="k-note">
-          <b>이 부분만 읽어 주세요</b>
-          처음 녹음에서 대부분은 찾아 썼어요. 아래 부분은 녹음에서 또렷하게 찾지 못해서, 읽어 주시면 그 목소리로 넣어요.
+      {/* UI 새 옷 (Tim 2026-12-05): a short title, where you are as "2 / 3", the block, the tips folded */}
+      <h1>{all ? "다 읽으셨어요" : "소리 내어 읽어 주세요"}</h1>
+      <p className="k-lead">{all ? "아래 버튼을 눌러 주세요." : fromOwn ? "처음 녹음에서 찾지 못한 부분만이에요." : "이 목소리가 영상에 그대로 들어가요."}</p>
+      <div className="k-read-pos">
+        <div className="k-meter" role="progressbar" aria-valuenow={done.length} aria-valuemin={0} aria-valuemax={blocks.length} aria-label="읽은 묶음">
+          <i style={{ width: `${pct}%` }} />
         </div>
-      )}
-      <div className="k-meter" role="progressbar" aria-valuenow={done.length} aria-valuemin={0} aria-valuemax={blocks.length} aria-label="읽은 묶음">
-        <i style={{ width: `${pct}%` }} />
+        <span>
+          <b>{cur ? cur.no : blocks.length}</b> / {blocks.length}
+        </span>
       </div>
-      <p style={{ fontWeight: 800, margin: "6px 0 0" }}>
-        {cur ? `${blocks.length}개 중 ${cur.no}번째` : "다 읽었어요"} · ✓ {done.length}개 끝
-      </p>
       {cur && (
         <div className="k-read k-read-now">
-          <span className="k-read-no">
-            {cur.no}번째 묶음 · {cur.sec < 45 ? `${Math.max(5, Math.round(cur.sec / 5) * 5)}초쯤` : "1분쯤"}
-          </span>
+          <span className="k-read-no">{cur.sec < 45 ? `${Math.max(5, Math.round(cur.sec / 5) * 5)}초쯤` : "1분쯤"}</span>
           <div className="k-read-text">
             {cur.lines.map((l) => (
               <p key={l.sceneId}>{l.text}</p>
             ))}
           </div>
-          <SceneRecorder key={cur.no} token={token} sceneId={cur.sceneIds[0]} blockNo={cur.no} kit="k" />
-          <p className="k-mute k-small" style={{ margin: 0 }}>
-            틀려도 괜찮아요. [다시 읽기]를 누르고 처음부터 다시 읽으시면 돼요.
-          </p>
         </div>
       )}
-      {all && (
-        <div className="k-note">
-          <b>다 읽으셨어요</b>
-          아래 [다 읽었어요 · 넘어가기]를 눌러 주세요. 마음에 걸리는 묶음은 아래에서 다시 들어 보고 다시 읽으실 수 있어요.
-        </div>
+      {!all && (
+        <details className="k-fold">
+          <summary>잘 녹음하는 법</summary>
+          조용한 방에서, 휴대폰을 입에서 한 뼘쯤 떨어뜨리고, 평소 말하듯 천천히 읽어 주세요. 틀리면 [다시 읽기]를 누르고 처음부터 읽으시면 돼요. 읽는 동안 화면은 꺼지지 않아요.
+        </details>
       )}
-      <div className="k-note">
-        <b>잘 녹음하는 법</b>
-        조용한 방에서, 휴대폰을 입에서 한 뼘쯤 떨어뜨리고, 평소 말하듯 천천히 읽어 주세요. 읽는 동안 화면은 꺼지지 않아요.
-      </div>
       {done.length > 0 && (
         <details className="k-fold" open={all}>
           <summary>읽은 것 다시 듣기 ({done.length})</summary>
           {done.map((b) => (
             <div key={b.no} className="k-read ok">
-              <span className="k-read-no">{b.no}번째 묶음 · ✓ 좋아요</span>
+              <span className="k-read-no">{b.no}번째 · 다 읽음</span>
               <p className="k-read-text k-small">{b.text}</p>
               <audio controls preload="none" src={file(b.rec!.id)} />
               {b.rec!.match !== null && b.rec!.match < 0.7 && (

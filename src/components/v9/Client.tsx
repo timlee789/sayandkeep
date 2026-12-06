@@ -1,5 +1,7 @@
 "use client";
 
+import { Icon } from "./Icons";
+
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useFormStatus } from "react-dom";
@@ -205,7 +207,7 @@ export function CopyButton({ text, label = "복사", className = "k-btn k-white 
  * DEC-042 D1: send the video's YouTube link to the family — the phone's own share sheet (카카오톡,
  * 문자, 메일…). Phones or browsers without one: the words and link are copied to paste anywhere.
  */
-export function ShareButton({ url, words, label = "📤 가족에게 보내기", className = "k-btn k-primary" }: { url: string; words: string; label?: string; className?: string }) {
+export function ShareButton({ url, words, label = "가족에게 보내기", className = "k-btn k-primary" }: { url: string; words: string; label?: string; className?: string }) {
   const [note, setNote] = useState<string | null>(null);
   return (
     <>
@@ -230,7 +232,7 @@ export function ShareButton({ url, words, label = "📤 가족에게 보내기",
           }
         }}
       >
-        {label}
+        <Icon name="share" /> {label}
       </button>
       {note && <p className="k-note" style={{ marginTop: 6 }}>{note}</p>}
     </>

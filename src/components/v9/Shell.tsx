@@ -5,6 +5,7 @@ import { BackHistory, HelpButton } from "./Client";
 import { StepMap } from "./StepMap";
 import { CancelStory } from "./Cancel";
 import { isWaiting, partOf } from "./steps";
+import { Icon, iconFor } from "./Icons";
 
 export { STEPS } from "./steps";
 import { STEPS } from "./steps";
@@ -81,15 +82,18 @@ export function Shell({
   );
 }
 
-/** "지금은 하실 일이 없어요" — every waiting screen. */
-export function Waiting({ icon = "⏳", title, body }: { icon?: string; title: string; body?: ReactNode }) {
+/** "지금은 하실 일이 없어요" — every waiting screen. UI 새 옷: one line icon instead of the emoji, shorter close line. */
+export function Waiting({ icon, title, body, children }: { icon?: string; title: string; body?: ReactNode; children?: ReactNode }) {
   return (
     <div className="k-wait">
-      <div className="big">{icon}</div>
+      <div className="k-wait-ic">
+        <Icon name={iconFor(icon)} />
+      </div>
       <h1>{title}</h1>
-      {body && <p className="k-mute">{body}</p>}
-      <p className="k-mute" style={{ marginTop: 18 }}>
-        이 화면은 닫으셔도 돼요. 다시 여시면 이어서 하실 수 있어요.
+      {body && <p className="k-lead">{body}</p>}
+      {children}
+      <p className="k-mute" style={{ marginTop: 22 }}>
+        화면을 닫으셔도 돼요.
       </p>
     </div>
   );

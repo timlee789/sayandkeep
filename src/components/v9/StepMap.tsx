@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Sheet } from "./Client";
 import { partsFor, STEPS } from "./steps";
+import { Icon } from "./Icons";
 
 /**
  * The map at the top of every story screen (Tim 2026-12-01): the 4 steps, where you are now,
@@ -20,22 +21,21 @@ export function StepMap({ token, at, waiting, account, making }: { token: string
     <>
       <button type="button" className="k-steps k-steps-btn" onClick={() => setOpen(true)} aria-label={`지금 ${STEPS[now.step]} · 전체 순서 보기`}>
         {STEPS.map((t, i) => (
-          <div key={t} className={i < now.step || done ? "done" : i === now.step ? "now" : ""}>
-            {t}
-          </div>
+          <div key={t} className={i < now.step || done ? "done" : i === now.step ? "now" : ""} />
         ))}
       </button>
+      {/* UI 새 옷 (2026-12-05): one short line — the step and where in it; "하실 일 n가지" moved into the map */}
       <button type="button" className="k-where" onClick={() => setOpen(true)}>
         <span>
-          지금: <b>{now.title}</b>
+          <b>{STEPS[now.step]}</b> · {now.title}
           {waiting && !done ? " · 저희가 하는 중" : ""}
         </span>
-        <span className="k-where-r">{done ? "다 됐어요" : leftForYou ? `하실 일 ${leftForYou}가지 남음 ›` : "거의 다 왔어요 ›"}</span>
+        <span className="k-where-r">{done ? "다 됐어요" : <Icon name="chev" />}</span>
       </button>
       <Sheet open={open} onClose={() => setOpen(false)}>
         <h3>영상 만드는 순서</h3>
         <p className="k-mute" style={{ margin: 0 }}>
-          {PARTS.length}가지 중 {at + 1}번째예요. 하신 것은 모두 저장돼요.
+          {PARTS.length}가지 중 {at + 1}번째예요.{!done && leftForYou ? ` 하실 일이 ${leftForYou}가지 남았어요.` : ""} 하신 것은 모두 저장돼요.
         </p>
         <ol className="k-map">
           {PARTS.map((p, i) => {
@@ -69,8 +69,8 @@ export function StepMap({ token, at, waiting, account, making }: { token: string
           })}
         </ol>
         <div className="k-row" style={{ marginTop: 12 }}>
-          <Link className="k-btn k-white" href="/">🏠 처음 화면</Link>
-          {account ? <Link className="k-btn k-white" href="/my">📚 내 이야기</Link> : null}
+          <Link className="k-btn k-white" href="/"><Icon name="home" /> 처음 화면</Link>
+          {account ? <Link className="k-btn k-white" href="/my"><Icon name="book" /> 내 이야기</Link> : null}
         </div>
         <button type="button" className="k-btn k-primary" style={{ marginTop: 10 }} onClick={() => setOpen(false)}>
           지금 하던 곳으로

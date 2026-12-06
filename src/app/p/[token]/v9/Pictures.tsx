@@ -1,3 +1,4 @@
+import { Icon } from "@/components/v9/Icons";
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { isAdmin, type resolveToken } from "@/lib/access";
@@ -220,7 +221,7 @@ export async function DeliveredStage({ token, found, who, exit }: { token: strin
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={`/api/file/thumb/${project.id}-${n}?t=${t}`} alt={`썸네일 ${n + 1}`} style={{ width: "100%", borderRadius: 12, display: "block" }} />
             <a className="k-btn k-white" href={`/api/file/thumb/${project.id}-${n}?t=${t}&dl=1`} download style={{ marginTop: 6 }}>
-              ⬇ 썸네일 {n + 1} 저장하기
+              <Icon name="download" /> 썸네일 {n + 1} 저장하기
             </a>
           </div>
         ))}
@@ -228,30 +229,34 @@ export async function DeliveredStage({ token, found, who, exit }: { token: strin
     </details>
   );
 
+  // UI 새 옷 (Tim 2026-12-05 "A 옷 + B 뼈대"): one celebration line, the video big, one main button
+  // (save the video, or — once on YouTube — send it to the family), each YouTube step a title and one line.
+  const poster = thumbs.length > 0 ? `/api/file/thumb/${project.id}-0?t=${t}` : undefined;
   return (
     <Shell who={who} step={3} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
-      <h1>영상이 완성됐어요 🎉</h1>
-      <p className="k-mute" style={{ margin: 0 }}>
-        {posted ? "YouTube에 올리셨어요. 이제 가족에게 링크를 보내세요." : "이제 고객님 YouTube에 올리시고, 그 링크를 가족에게 보내세요. 아래 차례대로 하시면 돼요."}
-      </p>
-      <video className="k-video" src={`/api/file/video/${project.id}?t=${t}`} controls playsInline style={{ marginTop: 12 }} />
+      <div className="k-done-top">
+        <div className="k-big" aria-hidden>
+          🎉
+        </div>
+        <h1>영상이 완성됐어요</h1>
+        <p className="k-lead">{posted ? "이제 가족에게 보내세요." : "YouTube에 올리고 가족에게 보내세요."}</p>
+      </div>
+      <video className="k-video-big" src={`/api/file/video/${project.id}?t=${t}`} poster={poster} controls playsInline preload="metadata" />
 
       {posted ? (
         <>
-          <p className="k-note" style={{ marginTop: 14 }}>
-            <b>✓ YouTube에 올렸어요</b>
-            {posted}
+          <div className="k-stack" style={{ marginTop: 16 }}>
+            <ShareButton url={posted} words={`[SayAndKeep] ‘${title}’ — 제 이야기를 영상으로 남겼어요. 눌러서 보세요.`} />
+            <a className="k-btn k-white" href={posted} target="_blank" rel="noopener noreferrer">
+              <Icon name="play" /> YouTube에서 보기
+            </a>
+          </div>
+          <p className="k-mute" style={{ textAlign: "center", margin: "8px 0 0" }}>
+            카카오톡이나 문자로 보내져요.
           </p>
-          <ShareButton url={posted} words={`[SayAndKeep] ‘${title}’ — 제 이야기를 영상으로 남겼어요. 눌러서 보세요.`} />
-          <p className="k-mute k-small" style={{ margin: "0 0 4px" }}>
-            카카오톡이나 문자로 보내면, 가족이 눌러서 바로 볼 수 있어요.
-          </p>
-          <a className="k-btn k-white" href={posted} target="_blank" rel="noopener noreferrer">
-            ▶ YouTube에서 보기
-          </a>
           <ConfirmButton
             label="YouTube 주소 바꾸기"
-            className="k-link"
+            className="k-tlink"
             title="YouTube 주소를 바꿀까요?"
             body="올리는 법 화면으로 돌아가 새 주소를 넣어요."
             yes="네, 바꿀게요"
@@ -268,73 +273,74 @@ export async function DeliveredStage({ token, found, who, exit }: { token: strin
         </>
       ) : (
         <>
-          <p className="k-label" style={{ marginTop: 20 }}>YouTube에 올리기</p>
+          <h2 className="k-h2">YouTube에 올리기</h2>
           <ol className="k-yt-steps">
             <li>
               <b>영상을 휴대폰에 저장해요</b>
               <a className="k-btn k-primary" href={save} download>
-                ⬇ 영상 저장하기
+                <Icon name="download" /> 영상 저장하기
               </a>
             </li>
             <li>
               <b>YouTube 앱을 열어요</b>
               <span>
-                아래 가운데 <b>[＋]</b> → <b>[동영상]</b>을 누르고, 방금 저장한 영상을 고르세요.
+                <b>[＋]</b> → <b>[동영상]</b> → 저장한 영상
               </span>
             </li>
             {titles.length > 0 && (
               <li>
                 <b>제목을 붙여 넣어요</b>
-                <span>마음에 드는 제목 하나를 [복사]하고, YouTube의 제목 칸을 길게 눌러 [붙여넣기].</span>
+                <span>[복사] → 제목 칸을 길게 눌러 [붙여넣기]</span>
                 <div className="k-stack">{titleRows}</div>
               </li>
             )}
             {pack && (
               <li>
                 <b>설명을 붙여 넣어요</b>
-                <span>[설명 복사]를 누르고, YouTube의 설명 칸에 붙여 넣으세요.</span>
+                <span>[설명 복사] → 설명 칸에 [붙여넣기]</span>
                 {description}
               </li>
             )}
             <li>
-              <b>공개 범위를 골라요</b>
-              <span>
-                <b>일부 공개</b>를 권해요 — 링크를 받은 사람만 볼 수 있어요. 누구나 보게 하시려면 <b>공개</b>를 고르세요. 그다음 [업로드].
-              </span>
+              <b>‘일부 공개’로 올려요</b>
+              <span>링크를 받은 사람만 볼 수 있어요.</span>
             </li>
             <li>
-              <b>올린 영상의 링크를 여기에 붙여 넣어요</b>
+              <b>링크를 여기에 붙여 넣어요</b>
               <span>
-                YouTube에서 올린 영상 아래 <b>[공유]</b> → <b>[링크 복사]</b>를 누르고, 아래 칸을 길게 눌러 [붙여넣기]. 그러면 가족에게 보내기 버튼이 나와요.
+                <b>[공유]</b> → <b>[링크 복사]</b> → 아래 칸에 [붙여넣기]
               </span>
               <YoutubeLinkForm action={saveYoutubeLink.bind(null, token)} />
             </li>
           </ol>
           {thumbList}
           <p className="k-note">
-            <b>어려우시면</b>
-            위의 [도움]을 눌러 주세요. 함께 올려 드려요.
+            어려우시면 위의 <b style={{ display: "inline" }}>[도움]</b>을 눌러 주세요. 함께 올려 드려요.
           </p>
         </>
       )}
 
       {stillBefore(differentUntil) && (
-        <div className="k-sum" style={{ marginTop: 24 }}>
-          {unseen ? (
-            <>
-              <p style={{ margin: 0, fontWeight: 700 }}>고치고 싶은 장면이 있나요?</p>
-              <p className="k-mute k-small" style={{ margin: "4px 0 10px" }}>
-                장면 그림을 미리 못 보시고 영상이 만들어졌어요. 그래서 마음에 안 드는 장면 {UNSEEN_FREE_SCENES}개까지는 {date(differentUntil)}까지 말씀해 주시면 무료로 고쳐 드려요.
-              </p>
-            </>
-          ) : (
-            <>
-              <p style={{ margin: 0, fontWeight: 700 }}>확인하신 것과 다르게 나왔나요?</p>
-              <p className="k-mute k-small" style={{ margin: "4px 0 10px" }}>
-                확인하신 그림·이야기와 다른 곳(다른 그림이 들어감, 글과 다르게 읽음, 이름을 잘못 읽음, 자막 틀림, 움직이는 장면에서 얼굴이 이상함)은 {date(differentUntil)}까지 말씀해 주시면 고쳐 드려요.
-              </p>
-            </>
-          )}
+        <div className="k-pickd" style={{ marginTop: 22, borderTop: "1px solid #ebe3d4" }}>
+          <span className="k-opt-ic">
+            <Icon name="redo" />
+          </span>
+          <span className="k-opt-t">
+            <b>{unseen ? "고치고 싶은 장면이 있나요?" : "다르게 나온 곳이 있나요?"}</b>
+            <span>
+              {unseen ? `${date(differentUntil)}까지 ${UNSEEN_FREE_SCENES}장면 무료로 고쳐 드려요` : `${date(differentUntil)}까지 말씀하시면 고쳐 드려요`}
+            </span>
+          </span>
+        </div>
+      )}
+      {stillBefore(differentUntil) && (
+        <>
+          <details className="k-fold">
+            <summary>무엇을 고쳐 드리나요?</summary>
+            {unseen
+              ? `장면 그림을 미리 못 보시고 영상이 만들어졌어요. 그래서 마음에 안 드는 장면 ${UNSEEN_FREE_SCENES}개까지는 ${date(differentUntil)}까지 말씀해 주시면 무료로 고쳐 드려요.`
+              : `확인하신 그림·이야기와 다른 곳(다른 그림이 들어감, 글과 다르게 읽음, 이름을 잘못 읽음, 자막 틀림, 움직이는 장면에서 얼굴이 이상함)은 ${date(differentUntil)}까지 말씀해 주시면 고쳐 드려요.`}
+          </details>
           <WordsSheet
             token={token}
             pid={project.id}
@@ -343,15 +349,15 @@ export async function DeliveredStage({ token, found, who, exit }: { token: strin
             hint={unseen ? "예: 장면 5 그림에서 집을 기와집으로 바꿔 주세요" : "예: 장면 5에서 제 이름을 잘못 읽어요"}
             act={reportDifferent.bind(null, token)}
           />
-        </div>
+        </>
       )}
       {posted && (
         <a className="k-btn k-white" href={save} download style={{ marginTop: 18 }}>
-          ⬇ 영상 파일 저장하기
+          <Icon name="download" /> 영상 파일 저장하기
         </a>
       )}
-      <p className="k-mute k-small" style={{ textAlign: "center", margin: "10px 0 0" }}>
-        영상 파일은 {date(keepUntil)}까지 여기서 저장하실 수 있어요.
+      <p className="k-mute" style={{ textAlign: "center", margin: "10px 0 0" }}>
+        영상 파일은 {date(keepUntil)}까지 저장하실 수 있어요.
       </p>
       <Link className="k-btn k-white" href="/my" style={{ marginTop: 12 }}>
         내 이야기로

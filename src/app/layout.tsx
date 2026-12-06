@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Noto_Serif_KR } from "next/font/google";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -7,11 +8,14 @@ export const metadata: Metadata = {
   robots: { index: false },
 };
 
+/** UI 새 옷 (2026-12-05): serif titles on every phone (iPhones have no Korean serif of their own). */
+const serif = Noto_Serif_KR({ weight: ["700"], display: "swap", variable: "--font-serif", preload: false });
+
 export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="ko" className="h-full antialiased">
+    <html lang="ko" className={`h-full antialiased ${serif.variable}`}>
       <body className="flex min-h-full flex-col">{children}</body>
     </html>
   );

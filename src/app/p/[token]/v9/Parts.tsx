@@ -1,5 +1,7 @@
 "use client";
 
+import { Icon } from "@/components/v9/Icons";
+
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/v9/Client";
@@ -29,7 +31,7 @@ export function SayOrWrite({ token, k, onWords, busy }: { token: string; k: stri
     <div className="k-stack">
       {lost && <p className="k-warn">잘 못 받아 적었어요. 한 번 더 말씀하시거나 글로 써 주세요.</p>}
       <Recorder token={token} part="fix" maxSec={60} small label="말로 하기" onText={(t) => (t ? setWords(t) : setLost(true))} />
-      <button type="button" className="k-btn k-white" onClick={() => { setWriting(true); setWords(""); }}>✍ 글로 쓰기</button>
+      <button type="button" className="k-btn k-white" onClick={() => { setWriting(true); setWords(""); }}><Icon name="pen" /> 글로 쓰기</button>
     </div>
   );
 }

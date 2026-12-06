@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { postWithFile } from "@/lib/sendUpload";
+import { Icon } from "./Icons";
+import { Wave } from "./Wave";
 
 const fmt = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 
@@ -11,6 +13,7 @@ const fmt = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStar
  * part: topic (30 s) | story (10 min) | fix (1 min, the words come back through onText).
  * autoSend (the story, Tim 2026-12-04): [다 말했어요] saves at once, the page stays the same and the
  * button says "이어서 말하기" — no separate "잘 받았어요" step. The last recording can be heard or redone on the page.
+ * UI 새 옷 (2026-12-05): while recording, the whole screen is the big time, the voice moving (Wave) and one red stop.
  */
 export function Recorder({
   token,
@@ -43,6 +46,7 @@ export function Recorder({
     setClipState(c);
   };
   const [error, setError] = useState<string | null>(null);
+  const [stream, setStream] = useState<MediaStream | null>(null);
 
   useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
 
@@ -64,6 +68,7 @@ export function Recorder({
       r.ondataavailable = (e) => e.data.size && chunks.current.push(e.data);
       r.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
+        setStream(null);
         const blob = new Blob(chunks.current, { type: r.mimeType || "audio/webm" });
         const c = { blob, url: URL.createObjectURL(blob), seconds: secs.current };
         setClip(c);
@@ -72,6 +77,7 @@ export function Recorder({
       };
       rec.current = r;
       r.start();
+      setStream(stream);
       secs.current = 0;
       setSeconds(0);
       setMode("rec");
@@ -81,7 +87,7 @@ export function Recorder({
         if (secs.current >= maxSec) stop();
       }, 1000);
     } catch {
-      setError("마이크를 쓸 수 없어요. ‘✍ 글로 쓰기’를 누르시거나 [도움]을 눌러 주세요.");
+      setError("마이크를 쓸 수 없어요. [글로 쓰기]나 [도움]을 눌러 주세요.");
     }
   }
 
@@ -115,20 +121,18 @@ export function Recorder({
 
   if (mode === "rec") {
     return (
-      <div className="k-shade center" style={{ background: "#faf7f2" }}>
-        <div style={{ textAlign: "center", width: "100%", maxWidth: 420 }}>
-          <p>
-            편하게 말씀하세요.
-            <br />
-            다 하시면 아래를 눌러 주세요.
-          </p>
-          <button type="button" className="k-mic rec" onClick={stop}>
-            <span>●</span>
-            {fmt(seconds)}
-          </button>
-          <p className="k-mute">{fmt(maxSec)}까지 녹음돼요</p>
-          <button type="button" className="k-btn k-red" onClick={stop}>■ 다 말했어요</button>
+      <div className="k-rec" role="dialog" aria-label="녹음 중">
+        <p className="k-rec-say">편하게 말씀하세요</p>
+        <div className="k-rec-time" aria-live="off">
+          <span className="k-rec-dot" aria-hidden />
+          {fmt(seconds)}
         </div>
+        <Wave stream={stream} />
+        <p className="k-rec-max">{fmt(maxSec)}까지 녹음돼요</p>
+        <button type="button" className="k-rec-stop" onClick={stop} aria-label="다 말했어요">
+          <Icon name="stop" />
+        </button>
+        <p className="k-rec-stopl">다 말했어요</p>
       </div>
     );
   }
@@ -144,8 +148,8 @@ export function Recorder({
   if ((mode === "done" || mode === "sending") && clip) {
     return (
       <div className="k-card k-stack">
-        <b>녹음했어요 ({fmt(clip.seconds)})</b>
-        <span className="k-mute k-small">아직 보내지 않았어요. [보내기]를 누르셔야 저장돼요.</span>
+        <b>녹음했어요 · {fmt(clip.seconds)}</b>
+        <span className="k-mute">[보내기]를 누르셔야 저장돼요.</span>
         <audio controls src={clip.url} style={{ width: "100%" }} />
         {error && <p className="k-warn">{error}</p>}
         <div className="k-row">
@@ -164,10 +168,12 @@ export function Recorder({
     <>
       {error && <p className="k-warn">{error}</p>}
       {small ? (
-        <button type="button" className="k-btn k-primary" onClick={start}>🎤 {label}</button>
+        <button type="button" className="k-btn k-primary" onClick={start}>
+          <Icon name="mic" /> {label}
+        </button>
       ) : (
         <button type="button" className="k-mic" onClick={start}>
-          <span>🎤</span>
+          <Icon name="mic" />
           {label}
         </button>
       )}

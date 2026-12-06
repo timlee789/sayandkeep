@@ -251,13 +251,17 @@ export async function lockLook(token: string, formData: FormData) {
   refresh();
 }
 
-/** DEC-042 D2 A7 "누가 읽어 드릴까요?": 성우 / 제 목소리 그대로 / 제가 다시 읽을게요 (② has no narrator). */
-export async function pickReader(token: string, who: string) {
+/**
+ * DEC-042 D2 A7 "누가 읽어 드릴까요?": 성우 / 제 목소리 그대로 / 제가 다시 읽을게요 (② has no narrator).
+ * UI 새 옷 (2026-12-05): the choice is its own screen; then = "confirm" goes on to 이대로 만들까요? (drops ?reader=1).
+ */
+export async function pickReader(token: string, who: string, then?: string) {
   const { project } = await ctx(token, "look_confirm");
   if (!isReader(who) || (who === "typecast" && project.videoKind === "talking")) throw new Error("다시 골라 주세요.");
   if (who === "self_original" && !(await ownVoicePossible(project))) throw new Error("처음 녹음 그대로는 ‘말씀 그대로’ 글을 녹음으로 말씀하신 경우에만 쓸 수 있어요.");
   await db.project.update({ where: { id: project.id }, data: { narrationVoice: who } });
   await logEvent(project.id, "reader_picked", { who });
+  if (then === "confirm") redirect(`/p/${encodeURIComponent(token)}`);
   refresh();
 }
 

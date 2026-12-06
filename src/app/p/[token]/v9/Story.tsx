@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { Icon } from "@/components/v9/Icons";
 import { redirect } from "next/navigation";
 import type { resolveToken } from "@/lib/access";
 import { Shell, Waiting, type Back } from "@/components/v9/Shell";
@@ -135,19 +136,16 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
     const perTake = Math.min(600, left);
     return frame(
       <>
+        {/* UI 새 옷 (Tim 2026-12-05): the title is the topic, one plain line; the length guide sits under the button */}
         {project.topic ? (
-          <h1 style={{ fontSize: "calc(var(--fs) * 1.1)" }}>그럼 ‘{project.topic}’에 대해 말씀해 주세요.</h1>
+          <h1>‘{project.topic}’,<br />말씀해 주세요</h1>
         ) : (
           <>
-            <h1 style={{ fontSize: "calc(var(--fs) * 1.1)" }}>남기고 싶은 이야기를 말씀해 주세요</h1>
-            <p className="k-mute" style={{ margin: "0 0 6px" }}>예: 처음 미국에 온 날 · 자식들에게 하고 싶은 말 · 어머니 이야기</p>
+            <h1>남기고 싶은 이야기를 들려주세요</h1>
+            <p className="k-lead">예: 처음 미국에 온 날 · 어머니 이야기</p>
           </>
         )}
-        <p className="k-mute" style={{ margin: 0 }}>
-          편하게, 생각나는 대로요. 몇 번에 나눠 하셔도 돼요.
-          <br />
-          {showMinutes(project.targetSec)} 영상에는 {project.targetSec > 360 ? "15–30분" : project.targetSec > 180 ? "10–20분" : "5–10분"} 말씀이면 충분해요.
-        </p>
+        <p className="k-lead">편하게, 생각나는 대로요.</p>
         {left <= 0 ? (
           <p className="k-warn">
             이 이야기는 녹음을 30분까지 받아요. 다 채우셨어요. 아래 [다 했어요]를 눌러 주세요. 남은 이야기는 다음 편에서 하시면 돼요.
@@ -160,22 +158,24 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
           )
         )}
         {last && (
-          <div className="k-card k-stack">
-            <b>
-              ✓ 저장했어요 · 지금까지 {n}번{used >= 60 ? ` · ${usedMin}분` : ""}
-              {photos ? ` · 사진 ${photos}장` : ""}
-            </b>
-            {last.kind === "voice" ? (
-              <>
-                <span className="k-mute k-small">방금 하신 말씀{last.durationSec ? ` (${Math.floor(last.durationSec / 60)}:${String(last.durationSec % 60).padStart(2, "0")})` : ""}</span>
-                <audio controls preload="none" src={`/api/file/voice/${last.id}?t=${encodeURIComponent(token)}`} style={{ width: "100%" }} />
-              </>
-            ) : (
-              <span className="k-mute k-small">방금 쓰신 글: {(last.text ?? "").slice(0, 60)}{(last.text ?? "").length > 60 ? "…" : ""}</span>
-            )}
+          <div className="k-saved">
+            <span className="k-saved-ic" aria-hidden>
+              <Icon name="check" />
+            </span>
+            <div className="k-saved-t">
+              <b>
+                저장했어요 · {n}번{used >= 60 ? ` · ${usedMin}분` : ""}
+                {photos ? ` · 사진 ${photos}장` : ""}
+              </b>
+              {last.kind === "voice" ? (
+                <audio controls preload="none" src={`/api/file/voice/${last.id}?t=${encodeURIComponent(token)}`} aria-label="방금 하신 말씀 듣기" />
+              ) : (
+                <span className="k-mute">{(last.text ?? "").slice(0, 40)}{(last.text ?? "").length > 40 ? "…" : ""}</span>
+              )}
+            </div>
             <ConfirmButton
-              className="k-link"
-              label={last.kind === "voice" ? "방금 녹음 지우고 다시 하기" : "방금 쓴 글 지우기"}
+              className="k-tlink"
+              label="지우기"
               title={last.kind === "voice" ? "방금 녹음을 지울까요?" : "방금 쓴 글을 지울까요?"}
               body="지운 것은 글로 만들 때 쓰지 않아요. 그 앞의 말씀은 그대로 있어요."
               yes="네, 지울게요"
@@ -184,7 +184,11 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
           </div>
         )}
         {left > 0 && <Recorder token={token} part="story" maxSec={perTake} autoSend label={n > 0 ? "이어서 말하기" : "눌러서 말하기"} />}
-        {left > 0 && <p className="k-mute k-small" style={{ textAlign: "center", margin: "6px 0 0" }}>한 번에 {Math.floor(perTake / 60)}분까지 녹음돼요</p>}
+        {left > 0 && (
+          <p className="k-mute" style={{ textAlign: "center", margin: "6px 0 0" }}>
+            {project.targetSec > 360 ? "15–30분" : project.targetSec > 180 ? "10–20분" : "5–10분"}이면 충분해요 · 나눠 하셔도 돼요
+          </p>
+        )}
         <div className="k-row">
           <WriteSheet k={`${project.id}:story`} title="글로 써 주세요" action={writeStory.bind(null, token)} placeholder="생각나는 대로 적으시면 돼요." />
           {!v4 && <PhotoButton token={token} />}
@@ -210,7 +214,7 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
   }
 
   // ③ 그림 (design v4): 그림체 · 사진 한 장 · 마지막 확인 → then one waiting screen until the video
-  if (project.making === "v4" && LOOK_STATUSES.includes(status)) return <LookStage token={token} found={found} who={who} exit={exit} />;
+  if (project.making === "v4" && LOOK_STATUSES.includes(status)) return <LookStage token={token} found={found} who={who} sp={sp} exit={exit} />;
   if (project.making === "v4" && status === "reading") return <ReadingStage token={token} found={found} who={who} exit={exit} />;
   if (project.making === "v4" && status === "pictures_review") return <PicturesStage token={token} found={found} who={who} sp={sp} exit={exit} />;
   if (project.making === "v4" && status === "delivered") return <DeliveredStage token={token} found={found} who={who} exit={exit} />;
@@ -474,7 +478,7 @@ function TextView({ title, paragraphs }: { title: string; paragraphs: string[] }
 
 function WriteSheet({ k, title, action, placeholder }: { k: string; title: string; action: (f: FormData) => Promise<void>; placeholder?: string }) {
   return (
-    <SheetButton label="✍ 글로 쓰기" closeOnSubmit>
+    <SheetButton label={<><Icon name="pen" /> 글로 쓰기</>} closeOnSubmit>
       <h3>{title}</h3>
       <form action={action} className="k-stack">
         <KeepText k={k} placeholder={placeholder} />

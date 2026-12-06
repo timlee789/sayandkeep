@@ -1,5 +1,5 @@
 import { dollars } from "@/lib/customer";
-import { KIND_LINE, KIND_NAME, KIND_POINTS, LENGTHS, VIDEO_KINDS, minutes, priceTable } from "@/lib/price";
+import { KIND_NAME, LENGTHS, VIDEO_KINDS, minutes, priceTable } from "@/lib/price";
 
 /**
  * DEC-038/039 (Tim 2026-12-04): the two services side by side on the first screen, each with its sample video
@@ -15,14 +15,21 @@ const SAMPLES: Record<(typeof VIDEO_KINDS)[number], { src: string; poster: strin
   pictures: { src: "/samples/pictures.mp4", poster: "/samples/pictures.jpg", says: "견본 · 팀(Tim)의 새벽 이야기 · 50초" },
   talking: { src: "/samples/talking.mp4", poster: "/samples/talking.jpg", says: "견본 · 팀(Tim)이 직접 말해요 · 34초" },
 };
-/** 설계 1-8: why ② costs more, in one line */
-const WHY: Partial<Record<(typeof VIDEO_KINDS)[number], string>> = { talking: "고객님 얼굴과 목소리로 만들어요 — 한 장면씩 맞춰 만들어 값이 달라요." };
+/**
+ * UI 새 옷 (Tim 2026-12-05 "A 옷 + B 뼈대"): each card is the sample, a name, one short line and one button.
+ * The points list and the per-card notes moved to [도움] / the pay screen; the refund promise is the first line of
+ * PromiseStrip right under the cards (설계 1-6), so it is not said twice.
+ */
+const SHORT: Record<(typeof VIDEO_KINDS)[number], string> = {
+  pictures: "이야기를 그림으로 그려요",
+  talking: "내 사진이 내 목소리로 말해요",
+};
 export async function ServiceChooser({ id = "choose" }: { id?: string }) {
   const { table, left } = await priceTable();
   return (
-    <section id={id} className="svc" aria-label="영상 고르기">
+    <section id={id} className="svc svc2" aria-label="영상 고르기">
       <h2>어떤 영상으로 만들까요?</h2>
-      <p className="svc-sub">견본을 보시고 종류만 고르세요. 길이는 이야기를 다 하신 뒤 알려 드려요.</p>
+      <p className="svc-sub">견본을 눌러 보세요.</p>
       <div className="svc-grid">
         {VIDEO_KINDS.map((k) => (
           <article key={k} className="svc-card">
@@ -31,37 +38,31 @@ export async function ServiceChooser({ id = "choose" }: { id?: string }) {
             </video>
             <p className="svc-says">{SAMPLES[k].says}</p>
             <h3>{KIND_NAME[k]}</h3>
-            <p className="svc-line">{KIND_LINE[k]}</p>
-            <ul>
-              {KIND_POINTS[k].map((x) => (
-                <li key={x}>{x}</li>
-              ))}
-            </ul>
-            {WHY[k] && <p className="svc-why">{WHY[k]}</p>}
-            <p className="svc-prices">
-              {LENGTHS.map((sec, i) => {
-                const p = table[k][i];
-                return (
-                  <span key={sec}>
-                    {i > 0 && " · "}
-                    {minutes(sec)}분 {i === 0 ? <b>{dollars(p.cents)}</b> : dollars(p.cents)}
-                    {i === 0 && p.cents < p.list && <s> {dollars(p.list)}</s>}
-                  </span>
-                );
-              })}
-            </p>
+            <p className="svc-line">{SHORT[k]}</p>
+            <details className="svc-more">
+              <summary>값 보기</summary>
+              <p className="svc-prices">
+                {LENGTHS.map((sec, i) => {
+                  const p = table[k][i];
+                  return (
+                    <span key={sec}>
+                      {i > 0 && " · "}
+                      {minutes(sec)}분 {i === 0 ? <b>{dollars(p.cents)}</b> : dollars(p.cents)}
+                      {i === 0 && p.cents < p.list && <s> {dollars(p.list)}</s>}
+                    </span>
+                  );
+                })}
+              </p>
+              <p className="svc-note">길이는 이야기를 다 하신 뒤 알려 드려요.</p>
+            </details>
             <a className="svc-btn svc-go" href={`/api/choose?kind=${k}`}>
-              <b>{KIND_NAME[k]}으로 시작하기</b>
-              <span>3분 값 {dollars(table[k][0].cents)}부터</span>
+              <b>{KIND_NAME[k]}으로 시작</b>
+              <span>{dollars(table[k][0].cents)}부터</span>
             </a>
-            <p className="svc-note">길이는 이야기를 다 하신 뒤 알려 드려요. 길면 그때 늘리거나 두 편으로 나눌 수 있어요.</p>
           </article>
         ))}
       </div>
-      {left > 0 && <p className="svc-gold">시작 기념가 · 앞으로 {left}명까지 이 값이에요</p>}
-      <p className="svc-refund">
-        3분 값을 결제하고 시작해요. <b>그림이나 영상을 만들기 시작하기 전에는 언제든 취소하실 수 있고, 전액 돌려 드려요.</b>
-      </p>
+      {left > 0 && <p className="svc-gold">시작 기념가 · 앞으로 {left}명까지</p>}
     </section>
   );
 }
