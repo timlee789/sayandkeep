@@ -11,7 +11,7 @@ import { asKind, minutes, priceOf } from "@/lib/price";
 import { backToPhoto, backToStyle, lockLook, lookWords, pickLook, pickReader, pickVoice } from "../v9actions";
 import { VoicePickRow } from "./VoicePick";
 import { SelfReadRow } from "./SelfRead";
-import { scriptParts, scriptReadDone } from "@/lib/scriptRead";
+import { scriptParts } from "@/lib/scriptRead";
 import { customerVoice, ownVoicePossible, readerOf, readingSize, type Reader } from "@/lib/reader";
 import { VOICES, voiceFile, voiceOf } from "@/lib/voices";
 import { MAX_AI_REDOS } from "@/lib/collect";
@@ -141,11 +141,23 @@ export async function LookStage({ token, found, who, exit, sp }: { token: string
     const [possible, spoke] = await Promise.all([ownVoicePossible(project), db.telling.count({ where: { projectId: project.id, audioPath: { not: null } } })]);
     const reader = readerOf(project, possible);
     const size = readingSize(sec || project.targetSec); // the text as it will be read, not the paid length
-    const options: Reader[] = talking ? (possible ? ["self_original", "self_read"] : []) : possible ? ["typecast", "self_original", "self_read"] : ["typecast", "self_read"];
+    // Tim 2026-12-06 (7-step): 내가 들어가는 영상 also reads in the [내 목소리] popup, so 3 대본 녹음 always has a choice to show
+    const options: Reader[] = talking
+      ? project.steps7
+        ? possible
+          ? ["typecast", "self_original", "self_read"]
+          : ["typecast", "self_read"]
+        : possible
+          ? ["self_original", "self_read"]
+          : []
+      : possible
+        ? ["typecast", "self_original", "self_read"]
+        : ["typecast", "self_read"];
+    const choose = project.steps7 ? options.length > 0 : options.length > 1;
     const map = { token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making };
 
     // 1) 누가 읽어 드릴까요?
-    if (options.length > 1 && (!project.narrationVoice || sp?.reader === "1")) {
+    if (choose && (!project.narrationVoice || sp?.reader === "1")) {
       const again = Boolean(project.narrationVoice);
       // Tim 2026-12-06: [내 목소리] opens the decided script in a popup to read it now (7-step stories)
       const parts = project.steps7 ? (await scriptParts(project.id)).map((p) => ({ no: p.no, text: p.text, sec: p.sec, readId: p.read?.id ?? null })) : [];
@@ -164,20 +176,14 @@ export async function LookStage({ token, found, who, exit, sp }: { token: string
     if (project.steps7) {
       return (
         // Tim 2026-12-06: ‹ 이전 goes back to 3 대본 녹음 (it went to 영상 리스트)
-        <Shell who={who} step={2} back={options.length > 1 ? `/p/${encodeURIComponent(token)}?reader=1` : exit} map={map}>
+        <Shell who={who} step={2} back={choose ? `/p/${encodeURIComponent(token)}?reader=1` : exit} map={map}>
           <Prepare7
             token={token}
-            pid={project.id}
             kind={talking ? "talking" : "pictures"}
             sec={sec}
-            title={draft?.title || project.topic || "이야기"}
-            text={text}
             photoSrc={photo ? `/api/file/showing/${photo.id}?t=${encodeURIComponent(token)}` : null}
-            lookWords={project.lookWords}
             reader={reader}
-            readDone={reader === "self_read" && (await scriptReadDone(project.id))}
-            readerOptions={options.length}
-            voicePick={project.voicePick}
+            narrator={reader === "typecast" ? (voiceOf(project.voicePick)?.name ?? null) : null}
             paid={Boolean(project.paidAt)}
           />
         </Shell>

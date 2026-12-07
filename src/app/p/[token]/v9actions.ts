@@ -235,16 +235,23 @@ export async function lookWords(token: string, words: string) {
 /** A7 [이대로 만들어 주세요] — the lock. From here on the customer is not asked (DEC-035). */
 export async function lockLook(token: string, formData: FormData) {
   const { project } = await ctx(token, "look_confirm");
-  if (formData.get("likeness") !== "on") throw new Error("맨 아래 네모를 눌러 주세요.");
-  if (project.videoKind === "talking") {
-    // DEC-038 ② 말하는 영상: one photo, the customer's own voice (read later, scene by scene)
+  const talking = project.videoKind === "talking";
+  // Tim 2026-12-06: 애니메이션 영상 (7-step picture video) has no photo, so no likeness box
+  const anime = project.steps7 && !talking;
+  if (!anime && formData.get("likeness") !== "on") throw new Error("네모를 눌러 주세요.");
+  if (talking) {
+    // DEC-038 ② 말하는 영상: one photo, the customer's own voice (read later, scene by scene) — or, Tim 2026-12-06, the 성우
     if (!project.lookPhotoId) throw new Error("사진 한 장을 올려 주세요.");
+    if (project.narrationVoice === "typecast" && VOICES.length && !voiceOf(project.voicePick)) throw new Error("읽어 드릴 성우 목소리를 골라 주세요.");
   } else {
-    if (!project.look || (!project.lookPhotoId && !project.lookWords)) throw new Error(project.steps7 ? "사진 한 장을 올리시거나, 모습을 말로 해 주세요." : "그림체와 사진(또는 모습 설명)이 필요해요.");
+    if (!project.look || (!anime && !project.lookPhotoId && !project.lookWords)) throw new Error("그림체와 사진(또는 모습 설명)이 필요해요.");
     const reader = readerOf(project, await ownVoicePossible(project));
     if (reader === "typecast" && VOICES.length && !voiceOf(project.voicePick)) throw new Error("읽어 드릴 성우 목소리를 골라 주세요.");
   }
-  await db.project.update({ where: { id: project.id }, data: { likenessOkAt: new Date() } });
+  // 애니메이션 영상: a photo uploaded earlier is not used for the pictures (no face reference; the main
+  // character is written again from the story, lib/look.ts writeCharacter)
+  const noPhoto = anime && project.lookPhotoId ? { aiRefConsent: false, character: null, characterMeta: Prisma.DbNull } : anime ? { aiRefConsent: false } : {};
+  await db.project.update({ where: { id: project.id }, data: { likenessOkAt: new Date(), ...noPhoto } });
   // Tim 2026-12-04: payment comes here, right before making. Paid already (older stories) → start at once.
   if (!project.paidAt) {
     if (!project.accountId) throw new Error("담당자에게 말씀해 주세요.");
@@ -261,7 +268,7 @@ export async function lockLook(token: string, formData: FormData) {
  */
 export async function pickReader(token: string, who: string, then?: string) {
   const { project } = await ctx(token, "look_confirm");
-  if (!isReader(who) || (who === "typecast" && project.videoKind === "talking")) throw new Error("다시 골라 주세요.");
+  if (!isReader(who) || (who === "typecast" && project.videoKind === "talking" && !project.steps7)) throw new Error("다시 골라 주세요.");
   if (who === "self_original" && !(await ownVoicePossible(project))) throw new Error("처음 녹음 그대로는 ‘말씀 그대로’ 글을 녹음으로 말씀하신 경우에만 쓸 수 있어요.");
   await db.project.update({ where: { id: project.id }, data: { narrationVoice: who } });
   await logEvent(project.id, "reader_picked", { who });
@@ -282,6 +289,30 @@ export async function pickKind(token: string, kind: string) {
   refresh();
 }
 
+/**
+ * Tim 2026-12-06: 4 영상 준비 — the popup of 애니메이션 영상 or 내가 들어가는 영상 ends with one button: it sets
+ * the kind and goes on to the payment (lockLook). 내가 들어가는 영상 keeps the voice picked at 3 대본 녹음
+ * (성우 too), or the customer goes back to read it in their own voice (talkOwnVoice).
+ */
+export async function startVideo(token: string, kind: string, formData: FormData) {
+  const { project } = await ctx(token, "look_confirm");
+  if (!project.steps7 || (kind !== "pictures" && kind !== "talking")) throw new Error("다시 골라 주세요.");
+  if (project.videoKind !== kind && !project.paidAt) {
+    await db.project.update({ where: { id: project.id }, data: { videoKind: kind } });
+    await logEvent(project.id, "kind_picked", { kind });
+  }
+  await lockLook(token, formData);
+}
+
+/** Tim 2026-12-06: 내가 들어가는 영상 → [내 목소리로 녹음하기]: the kind is set and 3 대본 녹음 opens for 내 목소리. */
+export async function talkOwnVoice(token: string) {
+  const { project } = await ctx(token, "look_confirm");
+  if (!project.steps7 || project.paidAt) throw new Error("다시 골라 주세요.");
+  await db.project.update({ where: { id: project.id }, data: { videoKind: "talking" } });
+  await logEvent(project.id, "kind_picked", { kind: "talking", voice: "self" });
+  redirect(`/p/${encodeURIComponent(token)}?reader=1`);
+}
+
 /** A7: the narrator, from Tim's Typecast samples (lib/voices.ts). */
 export async function pickVoice(token: string, key: string, then?: string) {
   const { project } = await ctx(token, "look_confirm");
@@ -295,7 +326,7 @@ export async function pickVoice(token: string, key: string, then?: string) {
 /** Tim 2026-12-06: 3 대본 녹음 — [성우 목소리] opens a popup of voices; a pick sets 성우 and the voice, then 4 영상 준비. */
 export async function pickTypecastVoice(token: string, key: string) {
   const { project } = await ctx(token, "look_confirm");
-  if (project.videoKind === "talking" || !voiceOf(key)) throw new Error("목소리를 다시 골라 주세요.");
+  if ((project.videoKind === "talking" && !project.steps7) || !voiceOf(key)) throw new Error("목소리를 다시 골라 주세요.");
   await db.project.update({ where: { id: project.id }, data: { narrationVoice: "typecast", voicePick: key } });
   await logEvent(project.id, "reader_picked", { who: "typecast" });
   await logEvent(project.id, "voice_picked", { key });

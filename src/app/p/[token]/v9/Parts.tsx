@@ -386,7 +386,8 @@ export function WordsSheet({
 }
 
 /** A7: the button works only after the box is checked (the server checks it again). */
-export function CheckThenGo({ action, box, label }: { action: (f: FormData) => Promise<void>; box: string; label: string }) {
+export function CheckThenGo({ action, box, label }: { action: (f: FormData) => Promise<void>; box?: string; label: string }) {
+  // Tim 2026-12-06: without `box` (애니메이션 영상) there is nothing to tick — just the button
   const [on, setOn] = useState(false);
   const [pending, start] = useTransition();
   const [err, setErr] = useState<string | null>(null);
@@ -404,12 +405,14 @@ export function CheckThenGo({ action, box, label }: { action: (f: FormData) => P
         })
       }
     >
-      <label className="k-checkrow">
-        <input type="checkbox" name="likeness" checked={on} onChange={(e) => setOn(e.target.checked)} />
-        <span>{box}</span>
-      </label>
+      {box && (
+        <label className="k-checkrow">
+          <input type="checkbox" name="likeness" checked={on} onChange={(e) => setOn(e.target.checked)} />
+          <span>{box}</span>
+        </label>
+      )}
       {err && <p className="k-warn">{err}</p>}
-      <button className="k-btn k-primary" disabled={!on || pending}>
+      <button className="k-btn k-primary" disabled={(box ? !on : false) || pending}>
         {pending ? "잠시만요…" : label}
       </button>
     </form>

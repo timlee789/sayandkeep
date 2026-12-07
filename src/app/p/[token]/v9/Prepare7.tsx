@@ -1,147 +1,104 @@
-import Link from "next/link";
 import { SheetButton } from "@/components/v9/Client";
 import { Icon } from "@/components/v9/Icons";
 import { dollars } from "@/lib/customer";
 import { scriptPrice, type VideoKind } from "@/lib/price";
 import { showMinutes } from "@/lib/story";
-import { VOICES, voiceOf } from "@/lib/voices";
 import type { Reader } from "@/lib/reader";
-import { lookWords, lockLook, pickKind } from "../v9actions";
-import { CheckThenGo, PhotoUpload, WordsSheet } from "./Parts";
-
-const READER_NAME: Record<Reader, string> = { typecast: "성우 목소리", self_original: "제 목소리 그대로", self_read: "내 목소리" };
+import { startVideo } from "../v9actions";
+import { CheckThenGo, PhotoUpload } from "./Parts";
+import { TalkVoice } from "./TalkVoice";
 
 /**
- * 4 영상 준비 (DEC-043/044/045, 견본 v09): 그림 영상 or 말하는 영상 · 내 사진 · 동의 · 값 · [💳 $N 내고 시작].
- * Every picture video is animation (no look to pick). The price is the script length (3 to 10 minutes).
+ * 4 영상 준비 (DEC-043/044/045). Tim 2026-12-06: two cards with a sample picture — 애니메이션 영상 (그림 영상) and
+ * 내가 들어가는 영상 (말하는 영상). A card opens a popup with the sample, what it needs and its price, and one
+ * button that sets the kind and goes on to the payment:
+ *   애니메이션 영상 — no photo, no box to tick (the main character is drawn from the story);
+ *   내가 들어가는 영상 — one photo ([지금 찍기] [휴대폰에 있는 사진 고르기]), the voice (성우 picked at 3 or
+ *   내 목소리) and a short consent box. The button reads the price: "$15 · 대본 3분 기준".
+ * The voice and the script are no longer here: they stay in sight on the finished 3 대본 녹음 and 2 대본 수정 rows.
  */
-export function Prepare7(props: {
-  token: string;
-  pid: string;
-  kind: VideoKind;
-  sec: number;
-  title: string;
-  text: string[];
-  photoSrc: string | null;
-  lookWords: string | null;
-  reader: Reader;
-  readDone?: boolean; // Tim 2026-12-06: 내 목소리 — every part of the script was read in the popup
-  readerOptions: number;
-  voicePick: string | null;
-  paid: boolean;
-}) {
-  const { token, kind, sec } = props;
-  const voice = voiceOf(props.voicePick) ?? VOICES[0];
-  const price = scriptPrice(kind, sec);
-  const tile = (k: VideoKind, name: string, line: string) => {
-    const on = k === kind;
+export function Prepare7(props: { token: string; kind: VideoKind; sec: number; photoSrc: string | null; reader: Reader; narrator: string | null; paid: boolean }) {
+  const { token, kind, sec, paid } = props;
+  const KINDS: { k: VideoKind; name: string; line: string; img: string; video: string }[] = [
+    { k: "pictures", name: "애니메이션 영상", line: "장면마다 그림으로 이야기를 보여 드려요", img: "/samples/pictures.jpg", video: "/samples/pictures.mp4" },
+    { k: "talking", name: "내가 들어가는 영상", line: "내 사진이 내 목소리로 이야기해요", img: "/samples/talking.jpg", video: "/samples/talking.mp4" },
+  ];
+  const shown = paid ? KINDS.filter((x) => x.k === kind) : KINDS; // paid already (older stories): the kind is fixed
+
+  const body = (x: (typeof KINDS)[number]) => {
+    const price = scriptPrice(x.k, sec);
+    // Tim 2026-12-06: the button itself says the price ("$15 · 대본 3분 기준"); no line above it, no refund line
+    const pay = paid ? "이대로 만들어 주세요" : `${dollars(price.cents)} · 대본 ${showMinutes(price.sec)} 기준`;
+    if (x.k === "pictures") {
+      return (
+        <>
+          <h3>{x.name}</h3>
+          <video className="k-kind-video" src={x.video} poster={x.img} controls playsInline preload="none" />
+          <p style={{ margin: "10px 0 0" }}>장면마다 그림으로 이야기를 보여 드려요. 사진은 필요 없어요.</p>
+          <div style={{ marginTop: 14 }}>
+            <CheckThenGo action={startVideo.bind(null, token, "pictures")} label={pay} />
+          </div>
+        </>
+      );
+    }
+    const go = <CheckThenGo action={startVideo.bind(null, token, "talking")} box="제 사진으로 AI가 말하는 영상을 만드는 데 동의해요. 실제와 조금 다를 수 있어요." label={pay} />;
     return (
-      <form action={pickKind.bind(null, token, k)}>
-        <button className={`k-opt${on ? " on" : ""}`} aria-pressed={on} style={{ marginTop: 10 }}>
-          <span className="k-opt-ic">
-            <Icon name={k === "talking" ? "person" : "brush"} />
-          </span>
-          <span className="k-opt-t">
-            <b>{name}</b>
-            <span>
-              {line} · {dollars(scriptPrice(k, sec).cents)}
-            </span>
-          </span>
-          <span className="k-opt-end">{on ? <Icon name="check" /> : null}</span>
-        </button>
-      </form>
+      <>
+        <h3>{x.name}</h3>
+        <video className="k-kind-video" src={x.video} poster={x.img} controls playsInline preload="none" />
+        <p style={{ margin: "10px 0 0" }}>내 사진 한 장으로, 영상 속 내가 이야기해요.</p>
+        <p className="k-label" style={{ marginTop: 16 }}>내 사진</p>
+        {props.photoSrc ? (
+          <>
+            <div className="k-pickd">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className="k-opt-img" src={props.photoSrc} alt="올리신 사진" />
+              <span className="k-opt-t">
+                <b>이 사진이 이야기해요</b>
+              </span>
+            </div>
+            <details className="k-fold">
+              <summary>다른 사진으로 바꾸기</summary>
+              <PhotoUpload token={token} look />
+            </details>
+          </>
+        ) : (
+          <PhotoUpload token={token} look />
+        )}
+        {/* Tim 2026-12-06: 성우 picked at 3 대본 녹음 → go on with that 성우, or 내 목소리 → [내 목소리로 녹음하기] */}
+        {props.reader === "typecast" && props.narrator && !paid ? (
+          <TalkVoice token={token} narrator={props.narrator} pay={go} />
+        ) : (
+          <div style={{ marginTop: 14 }}>{go}</div>
+        )}
+      </>
     );
   };
+
   return (
     <>
       <h1>어떤 영상으로 할까요?</h1>
-      {tile("pictures", "그림 영상", "애니메이션")}
-      {tile("talking", "말하는 영상", "내 사진이 말해요")}
-
-      <p className="k-label" style={{ marginTop: 20 }}>내 사진</p>
-      {props.photoSrc ? (
-        <div className="k-pickd">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className="k-opt-img" src={props.photoSrc} alt="올리신 사진" />
-          <span className="k-opt-t">
-            <b>{kind === "talking" ? "이 사진이 말해요" : "이 사진을 보고 그려요"}</b>
-          </span>
-          <SheetButton label="바꾸기" className="k-tlink">
-            <h3>다른 사진 올리기</h3>
-            <PhotoUpload token={token} look />
-          </SheetButton>
-        </div>
-      ) : (
-        <>
-          <PhotoUpload token={token} look />
-          {kind === "pictures" &&
-            (props.lookWords ? (
-              <p className="k-mute" style={{ marginTop: 8 }}>사진 대신 말씀하신 모습으로 그려요.</p>
-            ) : (
-              <div style={{ marginTop: 10 }}>
-                <WordsSheet
-                  token={token}
-                  pid={props.pid}
-                  label="사진이 없어요 · 말로 할게요"
-                  title="어떤 모습이신지 말씀해 주세요"
-                  hint="예: 일흔 살, 짧은 흰머리, 금테 안경"
-                  act={lookWords.bind(null, token)}
-                />
-              </div>
-            ))}
-        </>
-      )}
-
-      <div className="k-pickd" style={{ marginTop: 16 }}>
-        <span className="k-opt-ic">
-          <Icon name="mic" />
-        </span>
-        <span className="k-opt-t">
-          <b>{props.reader === "typecast" && voice ? `성우 ${voice.name}` : READER_NAME[props.reader]}</b>
-          {props.reader === "typecast" && voice && <span>{voice.says}</span>}
-          {props.reader === "self_read" && props.readDone && <span>대본을 다 읽었어요</span>}
-        </span>
-        {props.readerOptions > 1 ? (
-          <Link href={`/p/${encodeURIComponent(token)}?reader=1`}>바꾸기</Link>
-        ) : (
-          props.reader === "typecast" && VOICES.length > 1 && <Link href={`/p/${encodeURIComponent(token)}?reader=1`}>바꾸기</Link>
-        )}
-      </div>
-      <div className="k-pickd">
-        <span className="k-opt-ic">
-          <Icon name="book" />
-        </span>
-        <span className="k-opt-t">
-          <b>{props.title}</b>
-          <span>대본 {showMinutes(sec)}쯤</span>
-        </span>
-        <SheetButton label="보기" className="k-tlink">
-          <h3>{props.title}</h3>
-          <div className="k-text">
-            {props.text.map((p, i) => (
-              <p key={i}>{p}</p>
-            ))}
-          </div>
-        </SheetButton>
-      </div>
-
-      {!props.paid && (
-        <p className="k-time" style={{ fontSize: "calc(var(--fs) * .9)" }}>
-          <b>{dollars(price.cents)}</b> · 대본 {showMinutes(price.sec)} 기준
-        </p>
-      )}
-      <div style={{ marginTop: 14 }}>
-        <CheckThenGo
-          action={lockLook.bind(null, token)}
-          box={
-            kind === "talking"
-              ? "제 사진으로 AI가 제 얼굴이 제 목소리에 맞춰 말하는 모습을 만든다는 것을 알고 동의해요."
-              : "그림 속 주인공은 저를 참고해 그린 그림이라 실제와 똑같지 않을 수 있어요."
+      {shown.map((x) => (
+        <SheetButton
+          key={x.k}
+          className={`k-kind${x.k === kind ? " on" : ""}`}
+          label={
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={x.img} alt="" />
+              <span className="k-kind-t">
+                <b>{x.name}</b>
+                <span>{x.line}</span>
+              </span>
+              <span className="k-opt-end">
+                <Icon name={x.k === kind ? "check" : "chev"} />
+              </span>
+            </>
           }
-          label={props.paid ? "이대로 만들어 주세요" : `💳 ${dollars(price.cents)} 내고 시작`}
-        />
-      </div>
-      {!props.paid && <p className="k-mute" style={{ textAlign: "center", marginTop: 8 }}>그림이 나오기 전엔 언제든 전액 돌려 드려요</p>}
+        >
+          {body(x)}
+        </SheetButton>
+      ))}
     </>
   );
 }

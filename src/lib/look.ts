@@ -141,7 +141,17 @@ export async function writeCharacter(projectId: string) {
     await db.job.create({ data: { projectId, type: "character", key, status: "fallback", error: "no Claude key" } });
     return null;
   }
-  const photo = project.lookPhotoId ? await db.showing.findFirst({ where: { id: project.lookPhotoId, projectId } }) : null;
+  // Tim 2026-12-06: 애니메이션 영상 (7-step picture video) is drawn without the customer's photo
+  const noPhoto = project.steps7 && project.videoKind !== "talking";
+  const photo = project.lookPhotoId && !noPhoto ? await db.showing.findFirst({ where: { id: project.lookPhotoId, projectId } }) : null;
+  // no photo and no words: the story itself says who the person is (man or woman, about how old)
+  const story =
+    !photo && !project.lookWords?.trim()
+      ? ((await db.draft.findFirst({ where: { projectId, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } }))?.paragraphs
+          .map((p) => p.text)
+          .join("\n")
+          .slice(0, 3000) ?? "")
+      : "";
   const rules = `${CARD_RULES}${project.look === "anime" ? `\n\n${ANIME_RULES}` : ""}`;
   type Block = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: "image/jpeg"; data: string } };
   const content: Block[] = [];
@@ -149,6 +159,11 @@ export async function writeCharacter(projectId: string) {
     const jpg = await sharp(await loadFile(photo.filePath)).rotate().resize({ width: 1200, height: 1200, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
     content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: jpg.toString("base64") } });
     content.push({ type: "text", text: `Look at this photo of our customer.\n\n${rules}` });
+  } else if (story) {
+    content.push({
+      type: "text",
+      text: `Our customer gave no photo and no description. Here is their life story (Korean, their own words):\n<story>\n${story}\n</story>\nUse it only to tell whether they are a man or a woman and about how old they are now; choose plain, ordinary details for an older Korean person for everything else and keep them simple.\n\n${rules}`,
+    });
   } else {
     content.push({
       type: "text",
@@ -172,7 +187,7 @@ export async function writeCharacter(projectId: string) {
     if (!out?.card.trim()) return null;
     const meta: CharacterMeta = { age: out.age ? Math.round(out.age) : null, gender: out.gender, hair: out.hair.trim() };
     await db.project.update({ where: { id: projectId }, data: { character: out.card.trim().replace(/\s+/g, " ").slice(0, 1200), characterMeta: meta } });
-    await logEvent(projectId, "character_written", { from: photo ? "photo" : "words" });
+    await logEvent(projectId, "character_written", { from: photo ? "photo" : story ? "story" : "words" });
     return out.card;
   } catch (error) {
     await db.job.create({ data: { projectId, type: "character", key, status: "failed", model: claudeModel(), error: describeError(error) } });
@@ -187,7 +202,9 @@ export async function writeCharacter(projectId: string) {
 export async function lockAndStart(projectId: string) {
   const p = await db.project.findUniqueOrThrow({ where: { id: projectId } });
   const talking = p.videoKind === "talking"; // DEC-038 ②: no style; the photo is required; the customer's voice
-  if (p.status !== "look_confirm" || !p.likenessOkAt || !p.paidAt || (!talking && !p.look) || (talking ? !p.lookPhotoId : !p.lookPhotoId && !p.lookWords)) return false;
+  // Tim 2026-12-06: 애니메이션 영상 (7-step picture video) needs no photo or words
+  const needsLook = talking ? !p.lookPhotoId : !p.steps7 && !p.lookPhotoId && !p.lookWords;
+  if (p.status !== "look_confirm" || !p.likenessOkAt || !p.paidAt || (!talking && !p.look) || needsLook) return false;
   const moved = await db.project.updateMany({
     where: { id: projectId, status: "look_confirm" },
     data: { lockedAt: new Date(), stage: 6, status: "scenario_generating", narrationVoice: readerOf(p, await ownVoicePossible(p)) },

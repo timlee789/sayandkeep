@@ -594,3 +594,21 @@ body {
 .k .k-vpick { flex: none; min-height: 44px; padding: 0 14px; border-radius: 999px; background: var(--teal); color: #fff; font-weight: 800; border: 0; cursor: pointer; font-size: calc(var(--fs) * .8); }
 .k .k-vrow.on .k-vpick { background: #fff; color: var(--teal); border: 2px solid var(--teal); }
 .k .k-vpick:disabled { opacity: .5; }
+
+/* Tim 2026-12-06: 4 영상 준비 — two cards with a sample picture; each opens a popup with the sample video, the photo, the price */
+.k .k-kind { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 10px; width: 100%; margin-top: 12px; padding: 14px 14px 12px; background: #fff; border: 2px solid var(--line); border-radius: 18px; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.k .k-kind.on { border-color: var(--teal); }
+.k .k-kind img { grid-column: 1 / -1; justify-self: center; width: min(100%, 66vw, 360px); aspect-ratio: 16 / 10; object-fit: cover; border-radius: 12px; display: block; }
+.k .k-kind-t { display: flex; flex-direction: column; min-width: 0; }
+.k .k-kind-t b { font-size: calc(var(--fs) * 1); font-weight: 800; word-break: keep-all; }
+.k .k-kind-t span { font-size: calc(var(--fs) * .78); line-height: 1.35; color: var(--mute); word-break: keep-all; }
+.k .k-kind-video { width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; background: #000; margin-top: 10px; display: block; }
+/* the finished steps' [대본 보기] / [바꾸기] at the right of the row */
+.k .k-acc-end { flex: none; }
+.k .k-acc-end .k-tlink { padding: 6px 0; }
+.k .k-radio { margin-top: 0; align-items: center; }
+.k .k-radio.on { border-color: var(--teal); }
+.k .k-radio input { margin-top: 0; }
+.k .k-points { list-style: decimal outside; margin: 16px 0 0; padding: 0 0 0 1.5em; font-size: calc(var(--fs) * .86); line-height: 1.5; color: #44403c; }
+.k .k-points li { display: list-item; margin-top: 8px; padding-left: 2px; word-break: keep-all; }
+.k .k-points li::marker { color: var(--teal); font-weight: 800; }

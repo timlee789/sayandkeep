@@ -27,6 +27,8 @@ export function readerOf(project: { videoKind: string | null; narrationVoice: st
   const talking = project.videoKind === "talking";
   if (v === "self_original" && possible) return "self_original";
   if (v === "self_read") return "self_read";
+  // Tim 2026-12-06: 내가 들어가는 영상 may keep the 성우 picked at 3 대본 녹음 (7-step stories)
+  if (v === "typecast") return "typecast";
   if (talking) return possible ? "self_original" : "self_read";
   return "typecast";
 }

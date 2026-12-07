@@ -1,11 +1,15 @@
 import { Suspense } from "react";
 import { Opening } from "@/components/v9/Shell";
 import { PICTURE_HOURS_WORD } from "@/lib/hours";
+import { FREE_PICTURE_FIXES, FREE_VIDEO_FIXES, PICTURE_FIX_CENTS, VIDEO_FIX_CENTS } from "@/lib/extras";
 import { redirect } from "next/navigation";
 import { Shell } from "@/components/v9/Shell";
 import { currentAccount, dollars, linkFor } from "@/lib/customer";
 import { db } from "@/lib/db";
 import { KIND_NAME, KIND_POINTS, asKind, minutes, priceOf } from "@/lib/price";
+
+// the names on 4 영상 준비 (7-step stories)
+const STEP4_NAME = { pictures: "애니메이션 영상", talking: "내가 들어가는 영상" } as const;
 import { showMinutes } from "@/lib/story";
 import { goCheckout } from "../start/actions";
 
@@ -35,7 +39,7 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
       <div className="k-price">
         <div className="amt">
           <span>
-            {KIND_NAME[kind]} 한 편 · {project.steps7 ? `대본 ${showMinutes(project.paidSec ?? project.targetSec)}` : `${minutes(project.targetSec)}분까지`}
+            {project.steps7 ? STEP4_NAME[kind] : KIND_NAME[kind]} 한 편 · {project.steps7 ? `대본 ${showMinutes(project.paidSec ?? project.targetSec)}` : `${minutes(project.targetSec)}분까지`}
           </span>
           <span>
             {!project.steps7 && pay.amountCents < price.list && <s className="k-mute" style={{ fontSize: "calc(var(--fs) * .7)", marginRight: 6 }}>{dollars(price.list)}</s>}
@@ -44,43 +48,61 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
         </div>
         {project.topic && <p className="k-mute" style={{ margin: "6px 0 0" }}>‘{project.topic}’</p>}
         {!project.steps7 && price.launch && !pay.couponCode && <p className="k-note" style={{ marginBottom: 0 }}>시작 기념가예요. 앞으로 {price.left}명까지 이 값이에요.</p>}
-        <p className="k-mute" style={{ margin: "6px 0 0" }}>{KIND_POINTS[kind].join(" · ")} · YouTube 올릴 준비</p>
+        {!project.steps7 && <p className="k-mute" style={{ margin: "6px 0 0" }}>{KIND_POINTS[kind].join(" · ")} · YouTube 올릴 준비</p>}
       </div>
-      <div className="k-note">
-        <b>취소하면 전액 돌려 드려요</b>
-        그림이나 영상을 만들기 시작하기 전에는 언제든 이야기 화면 맨 아래 [취소하고 전액 돌려받기]로 취소하실 수 있어요.
-        <br />
-        {project.steps7 ? (
-          // DEC-043: the card is kept; fixes past the free ones are charged once, when the video is done (a text first)
-          <>카드는 저장해 두어요. 무료 고치기를 넘으면 완성 때 한 번에 받아요(먼저 문자로 알려 드려요).</>
-        ) : (
-          <>
+      {project.steps7 ? (
+        // Tim 2026-12-06: "말이 너무 많아요 … 1. , 2. , 3. 이런식으로 Point by Point 로 간략하게"
+        <ol className="k-points">
+          <li>말씀과 글에 있는 내용으로만 만들어요.</li>
+          <li>
+            {kind === "talking"
+              ? `내 사진이 ${project.narrationVoice === "typecast" ? "성우 목소리" : "내 목소리"}로 말하는 모습을 AI로 만들어요.`
+              : "장면마다 그림으로 보여 드려요. 그림 속 인물은 실제와 다를 수 있어요."}
+          </li>
+          <li>장면 그림을 먼저 문자로 보내 드려요. {PICTURE_HOURS_WORD} 안에 봐 주세요.</li>
+          <li>그림을 만들기 시작하기 전에는 취소하고 전액 돌려받을 수 있어요.</li>
+          {/* DEC-043: the card is kept; fixes past the free ones are charged once, when the video is done (a text first) */}
+          <li>
+            그림은 장면마다 {FREE_PICTURE_FIXES}번, 영상은 {FREE_VIDEO_FIXES}번 무료로 고쳐요.
+          </li>
+          {/* Tim 2026-12-06: say plainly that fixes past the free ones add a small charge, so the total can grow */}
+          <li>
+            그보다 더 고치시면 한 번에 그림 {dollars(PICTURE_FIX_CENTS)} · 영상 {dollars(VIDEO_FIX_CENTS)}씩 더해져, 금액이 늘어날 수 있어요. 완성 때 한 번에 받고, 먼저
+            문자로 알려 드려요.
+          </li>
+        </ol>
+      ) : (
+        <>
+          <div className="k-note">
+            <b>취소하면 전액 돌려 드려요</b>
+            그림이나 영상을 만들기 시작하기 전에는 언제든 이야기 화면 맨 아래 [취소하고 전액 돌려받기]로 취소하실 수 있어요.
+            <br />
             이야기를 다 쓰시면 영상이 대략 몇 분이 될지 알려 드려요. 고르신 길이보다 길면 길이를 늘리거나(차액만), 두 편으로 나누거나, 줄일 수
             있어요.
-          </>
-        )}
-      </div>
-      {/* Design v4 A1 (COPY-주인공닮음 v2): there is no separate consent screen yet — these lines sit above the pay button. */}
-      <div className="k-note">
-        <b>이렇게 만들어요</b>
-        말씀과 글로만 만들어요. 말씀에 없는 내용은 지어내지 않아요.
-        <br />
-        {kind === "talking" ? (
-          <>
-            보내 주신 사진 한 장으로, 고객님 얼굴이 고객님 목소리에 맞춰 말하는 모습을 AI로 만들어요. 배경은 사진 같은 그림이에요.
+          </div>
+          {/* Design v4 A1 (COPY-주인공닮음 v2): there is no separate consent screen yet — these lines sit above the pay button. */}
+          <div className="k-note">
+            <b>이렇게 만들어요</b>
+            말씀과 글로만 만들어요. 말씀에 없는 내용은 지어내지 않아요.
             <br />
-            목소리는 대본을 30초씩 읽어 녹음해 주시거나, ‘말씀 그대로’ 글이면 처음 녹음을 그대로 써요. 마지막 확인 때 고르세요.
-          </>
-        ) : (
-          <>
-            영상은 사진이 아니라 그림으로 만들어요. 영상 속 인물은 그림이며, 실제 얼굴과 다를 수 있어요.
+            {kind === "talking" ? (
+              <>
+                보내 주신 사진 한 장으로, 고객님 얼굴이 고객님 목소리에 맞춰 말하는 모습을 AI로 만들어요. 배경은 사진 같은 그림이에요.
+                <br />
+                목소리는 대본을 30초씩 읽어 녹음해 주시거나, ‘말씀 그대로’ 글이면 처음 녹음을 그대로 써요. 마지막 확인 때 고르세요.
+              </>
+            ) : (
+              <>
+                영상은 사진이 아니라 그림으로 만들어요. 영상 속 인물은 그림이며, 실제 얼굴과 다를 수 있어요.
+                <br />
+                사진 한 장은 그림 속 주인공 모습을 정하는 데만 쓰고, 영상을 받으신 뒤 지워요.
+              </>
+            )}
             <br />
-            사진 한 장은 그림 속 주인공 모습을 정하는 데만 쓰고, 영상을 받으신 뒤 지워요.
-          </>
-        )}
-        <br />
-        장면 그림을 먼저 문자로 보여 드려요. {PICTURE_HOURS_WORD} 안에 보시고 확인해 주세요(말씀이 없으시면 그대로 만들어요). 완성 뒤에는 확인하신 그림·이야기와 다르게 나온 곳만 고쳐 드려요.
-      </div>
+            장면 그림을 먼저 문자로 보여 드려요. {PICTURE_HOURS_WORD} 안에 보시고 확인해 주세요(말씀이 없으시면 그대로 만들어요). 완성 뒤에는 확인하신 그림·이야기와 다르게 나온 곳만 고쳐 드려요.
+          </div>
+        </>
+      )}
       {/* Tim 2026-12-03: card only. Apple/Google Pay, church coupon and child pays are hidden (the code stays). */}
       <form action={goCheckout.bind(null, "card", "one", pay.id)} style={{ marginTop: 16 }}>
         <button className="k-btn k-primary">💳 카드로 {dollars(pay.amountCents)} 내기</button>

@@ -1,8 +1,12 @@
 import { cache, type ReactNode } from "react";
 import Link from "next/link";
 import { resolveToken } from "@/lib/access";
-import { ownVoicePossible } from "@/lib/reader";
 import { Icon } from "./Icons";
+import { SheetButton } from "./Client";
+import { db } from "@/lib/db";
+import { readSeconds, showMinutes } from "@/lib/story";
+import { voiceOf } from "@/lib/voices";
+import { scriptReadDone } from "@/lib/scriptRead";
 import { dollars } from "@/lib/customer";
 import { isWaiting, STEPS7, step7Of } from "./steps";
 
@@ -17,9 +21,9 @@ export async function isSteps7(token: string) {
 }
 
 async function where(p: Story, at7?: number) {
-  // ② without a recording to use has only one way to read → no 3 대본 녹음 choice to make
-  const oneWay = p.videoKind === "talking" && !(await ownVoicePossible(p));
-  const found = step7Of(p.status, Boolean(p.narrationVoice) || oneWay);
+  // Tim 2026-12-06: every 7-step story picks at 3 대본 녹음 (내가 들어가는 영상 too: [내 목소리] reads in a popup);
+  // a story already paid with no pick (older) counts as picked
+  const found = step7Of(p.status, Boolean(p.narrationVoice) || Boolean(p.paidAt));
   // a screen that belongs to an earlier step than the status says (3 대본 녹음 again from [바꾸기])
   const at = at7 ?? found.at;
   const complete = found.complete;
@@ -28,7 +32,7 @@ async function where(p: Story, at7?: number) {
   return { at, complete, done };
 }
 
-function Row({ i, state, sub, href }: { i: number; state: "done" | "now" | "next"; sub?: ReactNode; href?: string }) {
+function Row({ i, state, sub, href, end }: { i: number; state: "done" | "now" | "next"; sub?: ReactNode; href?: string; end?: ReactNode }) {
   const body = (
     <>
       <span className="k-acc-n" aria-hidden>{state === "done" ? <Icon name="check" /> : i + 1}</span>
@@ -37,6 +41,7 @@ function Row({ i, state, sub, href }: { i: number; state: "done" | "now" | "next
         {sub && <small>{sub}</small>}
       </span>
       {href && <span className="k-acc-go" aria-hidden><Icon name="chev" /></span>}
+      {end && !href && <span className="k-acc-end">{end}</span>}
     </>
   );
   return href ? (
@@ -46,16 +51,60 @@ function Row({ i, state, sub, href }: { i: number; state: "done" | "now" | "next
   );
 }
 
+const READER_NAME: Record<string, string> = { typecast: "성우 목소리", self_read: "내 목소리", self_original: "제 목소리 그대로", self: "내 목소리" };
+
+/**
+ * Tim 2026-12-06: what a finished step keeps in sight — 2 대본 수정: [대본 보기] (the decided script);
+ * 3 대본 녹음: the voice and [바꾸기] (back to 3, until the payment). They used to sit on 4 영상 준비.
+ */
+async function doneExtras(p: Story, token: string, at: number): Promise<Record<number, { sub?: ReactNode; end?: ReactNode }>> {
+  const out: Record<number, { sub?: ReactNode; end?: ReactNode }> = {};
+  if (at > 1) {
+    const draft = await db.draft.findFirst({ where: { projectId: p.id, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } });
+    if (draft?.paragraphs.length) {
+      const text = draft.paragraphs.map((x) => x.text);
+      out[1] = {
+        sub: `대본 ${showMinutes(readSeconds(text.join(" ")))}쯤`,
+        end: (
+          <SheetButton label="대본 보기" className="k-tlink">
+            <h3>{draft.title || p.topic || "이야기"}</h3>
+            <div className="k-text">
+              {text.map((t, k) => (
+                <p key={k}>{t}</p>
+              ))}
+            </div>
+          </SheetButton>
+        ),
+      };
+    }
+  }
+  if (at > 2 && p.narrationVoice) {
+    const v = p.narrationVoice === "typecast" ? voiceOf(p.voicePick) : null;
+    const read = p.narrationVoice === "self_read" && p.steps7 && (await scriptReadDone(p.id));
+    const name = v ? `성우 ${v.name}` : (READER_NAME[p.narrationVoice] ?? "목소리");
+    out[2] = {
+      sub: read ? `${name} · 다 읽었어요` : name,
+      end: p.status === "look_confirm" && !p.paidAt ? (
+        <Link className="k-tlink" href={`/p/${encodeURIComponent(token)}?reader=1`}>
+          바꾸기
+        </Link>
+      ) : undefined,
+    };
+  }
+  return out;
+}
+
 /** Above the screen: the story's name, the steps before this one, and this step's row (open). */
 export async function AccTop({ token, at7 }: { token: string; at7?: number }) {
   const p = await storyOf(token);
   if (!p?.steps7) return null;
   const { at, complete, done } = await where(p, at7);
+  const extra = await doneExtras(p, token, at);
   return (
     <div className="k-acc k-acc-top">
       <p className="k-acc-name">{p.topic ?? "새 이야기"}</p>
       {STEPS7.slice(0, at).map((_, i) => (
-        <Row key={i} i={i} state={done[i] ? "done" : "next"} />
+        <Row key={i} i={i} state={done[i] ? "done" : "next"} {...(done[i] ? extra[i] : {})} />
       ))}
       <Row
         i={at}

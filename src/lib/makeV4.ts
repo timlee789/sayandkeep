@@ -135,7 +135,8 @@ export async function prepareV4(projectId: string) {
   //   self_read, read already in the popup at 3 대본 녹음 (Tim 2026-12-06) → cut per scene first ("voice_cutting"); the rest is read after
   const voice = (await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { narrationVoice: true } })).narrationVoice;
   const readFirst = voice === "self_read" && (await db.scriptRead.count({ where: { projectId, status: "ok" } })) > 0;
-  const reads = !readFirst && (voice === "self_read" || voice === "self" || (talking && voice !== "self_original"));
+  // Tim 2026-12-06: 내가 들어가는 영상 with 성우 → Tim's Typecast narration, as in 애니메이션 영상
+  const reads = !readFirst && (voice === "self_read" || voice === "self" || (talking && voice !== "self_original" && voice !== "typecast"));
   const cuts = readFirst || voice === "self_original" || (!reads && sc.scenes.some((s) => s.sound === "original" && s.originalTellingId));
   const status = reads ? "reading" : cuts ? "voice_cutting" : "collecting_assets";
   await db.project.update({ where: { id: projectId }, data: { stage: 8, status, ...(talking && reads && voice !== "self_read" ? { narrationVoice: "self_read" } : {}) } });

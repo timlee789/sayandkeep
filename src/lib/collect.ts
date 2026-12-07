@@ -88,6 +88,16 @@ export async function maybeReady(projectId: string) {
       }
       return;
     }
+    // Tim 2026-12-06: 내가 들어가는 영상 with 성우 — the lip-sync starts once Tim's Typecast narration is all in
+    // (at the pictures' approval it waits for it); before the video is put together
+    if (p.project.videoKind === "talking" && !(await db.aiJob.count({ where: { projectId, kind: "lipsync" } }))) {
+      const { queueLipsync } = await import("./talking");
+      if (await queueLipsync(projectId)) {
+        const { scheduleAiJobs } = await import("./aiGen");
+        await scheduleAiJobs(projectId);
+        return;
+      }
+    }
   }
   if (p.allDone && p.project.status === "collecting_assets") {
     await db.project.update({ where: { id: projectId }, data: { status: "assets_ready" } });

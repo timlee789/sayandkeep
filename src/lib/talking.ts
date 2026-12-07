@@ -192,6 +192,10 @@ export async function queueCard(projectId: string) {
 
 /** After the pictures are approved: one lip-sync job per take of the person (see talkTimeline). */
 export async function queueLipsync(projectId: string) {
+  // Tim 2026-12-06: with 성우 the voices are Tim's Typecast files — wait until every scene has its voice
+  const { collectProgress } = await import("./collect");
+  const prog = await collectProgress(projectId);
+  if (prog?.rows.some((r) => r.narrationBy && !r.narrationAsset)) return 0; // asked again by maybeReady as voices come in
   const tl = await talkTimeline(projectId);
   if (!tl?.takes.length) return 0;
   const { ACTIVE } = await import("./aiGen");
