@@ -348,7 +348,10 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
   const checking = project.status === "video_comment";
   const cutting = project.status === "voice_cutting"; // DEC-042 D2: the Mac worker cuts the recordings per scene
   // UI 새 옷 (Tim 2026-12-05): a line icon, a short title and one line, the chosen look as three pictures,
-  // where we are as four dots, and two plain lines. No time promise: we text when it is done.
+  // where we are as four dots, and two plain lines.
+  // Tim 2026-12-06: say roughly how long the pictures take (they start without Tim's approval now). Local runs:
+  // the scene split ~3 min, about 10 pictures 5~7 min once the PC is up. Not shown when Tim has to look first.
+  const late = project.status === "scenario_tim_review" || project.status === "scenario_failed";
   const now = checking || !pictures ? 3 : beforeReading || /^scen/.test(project.status) ? 0 : 1;
   const track = ["글 나누기", "그림", "그림 확인", "영상"];
   const lookKey = isLook(project.look) ? project.look : "watercolor";
@@ -405,6 +408,10 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
           <>
             <li>
               <Icon name="clock" />
+              {late ? "조금 늦어지고 있어요. 다 되면 바로 알려 드려요" : <span>장면이 나오기까지 <b>보통 10~20분</b>쯤 걸려요</span>}
+            </li>
+            <li>
+              <Icon name="check" />
               받으시면 {PICTURE_HOURS_WORD} 안에 봐 주세요
             </li>
             <li>

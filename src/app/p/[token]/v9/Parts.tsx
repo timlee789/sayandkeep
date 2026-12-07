@@ -367,18 +367,34 @@ export function WordsSheet({
   title: string;
   hint?: string;
   className?: string;
-  act: (words: string) => Promise<void>;
+  act: (words: string) => Promise<void | { refused?: string }>;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
+  const [refused, setRefused] = useState<string | null>(null);
   return (
     <>
       <button type="button" className={className} onClick={() => setOpen(true)}>{label}</button>
       <Sheet open={open} onClose={() => setOpen(false)}>
         <h3>{title}</h3>
         {hint && <p className="k-mute k-small" style={{ margin: 0 }}>{hint}</p>}
-        <SayOrWrite token={token} k={`${pid}:words:${title}`} busy={pending} onWords={(w) => start(async () => { await act(w); setOpen(false); router.refresh(); })} />
+        <SayOrWrite
+          token={token}
+          k={`${pid}:words:${title}`}
+          busy={pending}
+          onWords={(w) =>
+            start(async () => {
+              setRefused(null);
+              const r = await act(w);
+              // Tim 2026-12-06: a request for an illegal or immoral picture is refused; the sheet stays open
+              if (r && r.refused) return setRefused(r.refused);
+              setOpen(false);
+              router.refresh();
+            })
+          }
+        />
+        {refused && <p className="k-warn">{refused}</p>}
         <button type="button" className="k-btn k-white" onClick={() => setOpen(false)}>닫기</button>
       </Sheet>
     </>

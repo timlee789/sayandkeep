@@ -34,6 +34,7 @@ import {
 import { AI_IMAGE_BASE, AI_VIDEO_BASE, LONG_SEC, applyAddon, cancelStory, openAddon, openStoryPayment, openUpgrade } from "@/lib/customer";
 import { aiLimits, lengthFor } from "@/lib/price";
 import { MAX_AI_REDOS, maybeReady } from "@/lib/collect";
+import { pictureOk, REFUSED_TEXT } from "@/lib/safety";
 import { addExtra, FREE_PICTURE_FIXES, FREE_VIDEO_FIXES, MAX_PICTURE_FIXES, PICTURE_FIX_CENTS, settleExtras, VIDEO_FIX_CENTS } from "@/lib/extras";
 import { loadFile } from "@/lib/storage";
 import { cleanMark, planFix, queueFix, warmUpPc, type Mark } from "@/lib/sceneFix";
@@ -598,12 +599,19 @@ export async function lengthSplit(token: string) {
 
 // ④ 영상 ------------------------------------------------------------------
 
-export async function redoPicture(token: string, assetId: string, words: string) {
-  await ctx(token, "collecting_assets", "pictures_review");
+export async function redoPicture(token: string, assetId: string, words: string): Promise<{ refused?: string }> {
+  const { project } = await ctx(token, "collecting_assets", "pictures_review");
+  // Tim 2026-12-06: fixes go to ComfyUI without Tim — a request for an illegal or immoral picture is refused (not counted)
+  const safe = await pictureOk(project.id, words, "fix");
+  if (!safe.ok) {
+    await logEvent(project.id, "content_refused", { assetId, words: words.slice(0, 300), reason: safe.reason });
+    return { refused: REFUSED_TEXT };
+  }
   const f = new FormData();
   f.set("note", words);
   const { redoAsset } = await import("./actions");
   await redoAsset(token, assetId, f);
+  return {};
 }
 
 // ④ 장면 그림 고치기 — 기능 A (설계 v2 2절, DEC-031) -------------------------------
@@ -625,7 +633,7 @@ async function redoLimit(projectId: string) {
   return p.steps7 ? MAX_PICTURE_FIXES : MAX_AI_REDOS;
 }
 
-export type FixAnswer = { plan: string; question?: string; found?: Mark | null; mark: Mark; redosLeft: number };
+export type FixAnswer = { plan: string; question?: string; found?: Mark | null; mark: Mark; redosLeft: number; refused?: string };
 
 /** A3 → A4: circle + words → "이렇게 고칠게요" (or A4-2 when they do not match). Nothing is changed yet. */
 /** A1 "고칠 곳이 있어요" / A6 "아직이에요": wake the PC while the customer circles and talks. */
@@ -640,6 +648,12 @@ export async function planSceneFix(token: string, assetId: string, mark: Mark, w
   const m = cleanMark(mark);
   const w = words.trim().slice(0, 1000);
   if (!m || !w) throw new Error("고칠 곳과 말씀이 필요해요.");
+  // Tim 2026-12-06: a request for an illegal or immoral picture is refused before anything is planned (not counted)
+  const safe = await pictureOk(project.id, w, "fix");
+  if (!safe.ok) {
+    await logEvent(project.id, "content_refused", { assetId: a.id, words: w.slice(0, 300), reason: safe.reason });
+    return { plan: "", mark: m, redosLeft: 0, refused: REFUSED_TEXT };
+  }
   const p = await planFix(await loadFile(a.filePath), m, w);
   await db.sceneAsset.update({
     where: { id: a.id },

@@ -15,7 +15,7 @@ export const PHASES = [
   { key: "story", label: "이야기 듣기", hint: "고객이 말하고, AI가 받아써요" },
   { key: "text", label: "글 다듬기", hint: "고객이 글을 보고 골라요" },
   { key: "look", label: "그림체 · 마지막 확인", hint: "결제 전" },
-  { key: "scenes", label: "장면 만들기", hint: "결제함 · Tim 장면 확인 → AI 그림" },
+  { key: "scenes", label: "장면 만들기", hint: "결제함 · 장면 나누기 → AI 그림 (7단계는 자동, 그림으로 못 만들 내용일 때만 Tim)" },
   { key: "pictures", label: "고객 확인", hint: `② 대본 읽기 · 그림 ${PICTURE_HOURS}시간` },
   { key: "video", label: "영상 만들기", hint: "움직임 · 내레이션 · Tim 영상 확인" },
   { key: "done", label: "완성", hint: "받아 가기 · 3일 동안 '다르게 나왔어요'" },

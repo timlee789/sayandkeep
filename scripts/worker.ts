@@ -12,6 +12,7 @@ import { picturesTick } from "../src/lib/pictures";
 import { draftsTick } from "../src/lib/drafts";
 import { timAlertTick } from "../src/lib/timAlert";
 import { cutVoice } from "../src/lib/ownVoice";
+import { prepareV4 } from "../src/lib/makeV4";
 
 /**
  * Mac worker (사이트 올리기 계획 v1, 방법 A). The site runs on Vercel; this runs on the Mac
@@ -20,6 +21,7 @@ import { cutVoice } from "../src/lib/ownVoice";
  *   - AI picture / video / fix jobs (AiJob rows)            → runAiJobs (relay)
  *   - projects waiting in "video_rendering"                 → renderAutoVideo (ffmpeg)
  *   - projects waiting in "voice_cutting" (DEC-042 D2)      → cutVoice: the customer's recordings cut per scene (ffmpeg)
+ *   - v4 scenes approved but still "scene_preparing" after 15 min (the site's prepare was cut off) → prepareV4
  *   - "pc_warm_wanted" events (customer tapped 고칠 곳)      → wake the PC early
  *   - "export_wanted" events (admin: 제작 꾸러미 내보내기)   → write the package to Work
  *   - "photo_copies_wanted" (v4 photo deleted on Vercel)    → delete its copies on Work and the PC
@@ -33,6 +35,8 @@ import { cutVoice } from "../src/lib/ownVoice";
 
 const rendering = new Set<string>();
 const cutting = new Map<string, number>(); // project → when its voice cut was last tried (a failed one waits 10 minutes)
+const preparing = new Map<string, number>(); // project → when prepareV4 was last tried here (0: running now)
+const PREP_STALE_MS = 15 * 60 * 1000;
 const seen = new Set<string>();
 const since = new Date(Date.now() - 30 * 60 * 1000); // notes left while the worker was off (30 min)
 const log = (m: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${m}`);
@@ -79,6 +83,24 @@ async function tick() {
         cutting.set(p.id, Date.now());
         log(`목소리 나누기 오류 ${p.code}: ${e instanceof Error ? e.message : e} (10분 뒤 다시)`);
       });
+  }
+
+  // 2c. Tim 2026-12-06: 7-step scenes are approved by code and prepared at once on Vercel (lib/scenario.ts).
+  // If that run was cut off (a time limit), the story stays in "scene_preparing": prepare it here.
+  // prepareV4 moves the status on before it queues any picture, so nothing was spent on pictures yet.
+  const stale = await db.project.findMany({
+    where: { making: "v4", status: "scene_preparing", updatedAt: { lt: new Date(Date.now() - PREP_STALE_MS) } },
+    select: { id: true, code: true },
+  });
+  for (const p of stale) {
+    const tried = preparing.get(p.id);
+    if (tried !== undefined && (tried === 0 || Date.now() - tried < 30 * 60 * 1000)) continue;
+    preparing.set(p.id, 0);
+    log(`장면 준비 다시 시작 ${p.code}`);
+    void prepareV4(p.id)
+      .then(() => log(`장면 준비 끝 ${p.code}`))
+      .catch((e) => log(`장면 준비 오류 ${p.code}: ${e instanceof Error ? e.message : e} (30분 뒤 다시)`))
+      .finally(() => preparing.set(p.id, Date.now()));
   }
 
   // 3. The customer's photo was deleted on Vercel: its copies on the Work drive and the PC go too.

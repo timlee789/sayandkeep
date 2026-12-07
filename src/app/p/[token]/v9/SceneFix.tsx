@@ -203,6 +203,7 @@ export function SceneFix({
             onWords={(w) =>
               run(async () => {
                 const a = await planSceneFix(token, assetId, mark, w);
+                if (a.refused) return setErr(a.refused); // Tim 2026-12-06: illegal or immoral pictures are not made
                 setPlan(a);
                 setStep(a.question ? "ask" : "a4");
               })
@@ -220,7 +221,7 @@ export function SceneFix({
         <div className="k-fix-small"><Pic src={src} alt={alt} /></div>
         <p style={{ fontWeight: 700, margin: 0 }}>그림 전체를 어떻게 바꿀까요?</p>
         <p className="k-mute" style={{ margin: 0 }}>예: “더 밝게” · “가게 앞이 보이게”. 그림을 새로 만들어요.</p>
-        <SayOrWrite token={token} k={`${pid}:whole:${assetId}`} busy={pending} onWords={(w) => run(async () => { await redoPicture(token, assetId, w); router.refresh(); })} />
+        <SayOrWrite token={token} k={`${pid}:whole:${assetId}`} busy={pending} onWords={(w) => run(async () => { const r = await redoPicture(token, assetId, w); if (r.refused) return setErr(r.refused); router.refresh(); })} />
         {warn}
         <button type="button" className="k-link" onClick={() => setStep("a2")}>한 곳만 고칠래요</button>
       </div>
