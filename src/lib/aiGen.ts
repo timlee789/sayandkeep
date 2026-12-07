@@ -1,5 +1,6 @@
 import path from "node:path";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
 import sharp from "sharp";
 import Anthropic from "@anthropic-ai/sdk";
 import { db } from "./db";
@@ -8,7 +9,7 @@ import { loadFile, localPath, saveFile } from "./storage";
 import { fetchStock, findStock, stockOn, usedStock } from "./stock";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { CARD_PX, LIPSYNC_LORA, LIPSYNC_PROMPT, TAKE_OFF_MAX, TAKE_REDO_MAX, lipsyncFrames, takeFraming, talkOf } from "./talking";
+import { CARD_PX, LIPSYNC_LORA, LIPSYNC_PROMPT, LONGCAT_PX, TALK_MODEL, TAKE_OFF_MAX, TAKE_REDO_MAX, endOnCard, lipsyncFrames, takeFraming, talkOf } from "./talking";
 import { onVercel } from "./where";
 import { logClaude } from "./cost";
 import { RELAY_FIX } from "./workerBeat";
@@ -60,6 +61,9 @@ const WF = {
   // Tim 2026-12-04: the card photo is both the first and the last frame, so every piece starts and ends
   // on the same face and the pieces join without a jump (node 7 last_frame = node 6)
   lipsync: "30_Workflows/ComfyUI/Workflow-API/IA2V-video_minimax_h3_lipsync_firstlast - API.json",
+  // DEC-046 (Tim 2026-12-07, T35·T36): LongCat-Video-Avatar 1.6 distilled, 640×640, 25 fps, the whole voice in
+  // 3.2 s segments; starts on the card (node 5), the end is dissolved into the card on the Mac (importTalk)
+  longcat: "30_Workflows/ComfyUI/Workflow-API/IA2V-video_longcat_avatar16_distilled - API.json",
 };
 const runFile = promisify(execFile);
 const FFMPEG_BIN = process.env.FFMPEG_PATH || "ffmpeg";
@@ -75,7 +79,7 @@ const faceInputs = (job: { id: string }, tag: string) => ({ scene: `sayandkeep_$
 type EditInfo = { sourceAssetId: string; inputPath: string; mark: Mark; scope: "normal" | "wide" };
 const editInfo = (job: { edit: unknown }) => job.edit as EditInfo;
 const editInput = (job: { id: string }, tag: string) => `sayandkeep_${tag}_edit_${job.id.slice(-6)}.png`;
-const STEP_TIMEOUT_MIN = { stock: 15, wake: 6, ready: 8, t2i: 20, copy: 5, i2v: 40, copy_up: 5, upscale: 50, edit: 10, copy_face: 5, face: 10, lipsync: 20 } as Record<string, number>;
+const STEP_TIMEOUT_MIN = { stock: 15, wake: 6, ready: 8, t2i: 20, copy: 5, i2v: 40, copy_up: 5, upscale: 50, edit: 10, copy_face: 5, face: 10, lipsync: 35 } as Record<string, number>;
 export const ACTIVE = ["stock", "wake", "ready", "start", "t2i", "copy", "i2v", "copy_up", "upscale", "edit", "copy_face", "face", "lipsync", "import"];
 const READY_RETRY_SEC = 20;
 
@@ -507,9 +511,33 @@ async function advance(jobId: string): Promise<boolean> {
     const rel = job.imagePath && job.refPath ? { imgRel: job.imagePath, audRel: job.refPath } : await writeTalkInputs(job, project.code, tag);
     const inp = talkInputs(job, tag);
     await sendJob(name, [copyToComfyInputScript(rel.imgRel, inp.img), copyToComfyInputScript(rel.audRel, inp.aud)].join("\r\n"));
+  } else if (job.step === "lipsync" && (talkOf(job)!.model ?? TALK_MODEL) === "longcat") {
+    // DEC-046: LongCat 1.6 (a 30.9 s take: 7 min 14 s on the RTX 5090 with ck attention, T39). The model is kept
+    // on the take, so a take made again (another seed) and the import use the same one.
+    const t = talkOf(job)!;
+    const inp = talkInputs(job, tag);
+    if (!t.model) await db.aiJob.update({ where: { id: job.id }, data: { edit: { ...((job.edit as object) ?? {}), talk: { ...t, model: "longcat" } } } });
+    await sendRequest(name, {
+      action: "comfy",
+      workflow: WF.longcat,
+      set: {
+        "5.inputs.image": inp.img,
+        "6.inputs.audio": inp.aud,
+        "3.inputs.text": job.prompt || LIPSYNC_PROMPT,
+        "9.inputs.width": LONGCAT_PX,
+        "9.inputs.height": LONGCAT_PX,
+        "9.inputs.max_segments": 0, // the whole voice
+        "9.inputs.mix_alpha": 1, // Tim 2026-12-07: LongCat's own mouth ("Current setting")
+        "9.inputs.seed": job.seed,
+        "10.inputs.filename_prefix": `${prefix}_talk${String(t.part).padStart(2, "0")}`,
+      },
+      wait: true,
+      timeout: 1800,
+    });
   } else if (job.step === "lipsync") {
     const t = talkOf(job)!;
     const inp = talkInputs(job, tag);
+    if (!t.model) await db.aiJob.update({ where: { id: job.id }, data: { edit: { ...((job.edit as object) ?? {}), talk: { ...t, model: "h3" } } } });
     await sendRequest(name, {
       action: "comfy",
       workflow: WF.lipsync,
@@ -649,9 +677,27 @@ async function importTalk(jobId: string, code: string) {
   const job = await db.aiJob.findUniqueOrThrow({ where: { id: jobId } });
   const t = talkOf(job);
   if (!job.videoPath || !t) return fail(job.id, "립싱크 영상이 없음");
-  const data = await readWorkFile(job.videoPath, archiveOf(job.videoPath, code));
+  const longcat = t.model === "longcat";
+  let data = await readWorkFile(job.videoPath, archiveOf(job.videoPath, code));
+  if (longcat) {
+    // DEC-046 (T36): LongCat cannot be told the last frame — dissolve the take's end into the card it was made
+    // from, so it ends exactly on the photo (the edit and takeFraming below expect that)
+    const card = job.imagePath ? path.join(WORK(), job.imagePath) : null;
+    const tmp = await mkdtemp(path.join(os.tmpdir(), "sayandkeep-take-"));
+    try {
+      if (!card) throw new Error("no card");
+      await writeFile(path.join(tmp, "take.mp4"), data);
+      await endOnCard(path.join(tmp, "take.mp4"), card, path.join(tmp, "end.mp4"));
+      data = await readFile(path.join(tmp, "end.mp4"));
+    } catch (e) {
+      await db.event.create({ data: { projectId: job.projectId, type: "take_end_fade_failed", detail: { part: t.part, error: String(e).slice(0, 300) } } });
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  }
   const filePath = await saveFile(job.projectId, "video/mp4", data);
   const name = `talk_p${String(t.part).padStart(2, "0")}.mp4`;
+  const tool = longcat ? "ComfyUI LongCat 1.6" : "ComfyUI lipsync";
   // T25: a take that cut to a close-up (out of the photo's framing) is made again with another seed
   if (t.take) {
     const fr = await takeFraming(await localPath(filePath)).catch(() => null);
@@ -659,7 +705,7 @@ async function importTalk(jobId: string, code: string) {
     if (fr && fr.off > TAKE_OFF_MAX) {
       const detail = { part: t.part, off: Math.round(fr.off * 100), worst: Math.round(fr.worst), try: tries };
       if (tries < TAKE_REDO_MAX) {
-        await db.sceneAsset.create({ data: { sceneId: job.sceneId, kind: "talk", source: "ai", filePath, mime: "video/mp4", originalName: name, tool: "ComfyUI lipsync", status: "rejected", note: `framing off ${detail.off}%` } });
+        await db.sceneAsset.create({ data: { sceneId: job.sceneId, kind: "talk", source: "ai", filePath, mime: "video/mp4", originalName: name, tool, status: "rejected", note: `framing off ${detail.off}%` } });
         for (const n of job.runs.split(",").filter(Boolean)) await archiveRun(code, n).catch(() => null);
         await mark(job.id, { step: "replaced", request: null, error: `사진 구도에서 벗어남 ${detail.off}% — 다시 만듦` });
         await db.aiJob.create({
@@ -673,7 +719,7 @@ async function importTalk(jobId: string, code: string) {
     }
   }
   await db.sceneAsset.updateMany({ where: { sceneId: job.sceneId, kind: "talk", originalName: name, status: "ok" }, data: { status: "replaced" } });
-  await db.sceneAsset.create({ data: { sceneId: job.sceneId, kind: "talk", source: "ai", filePath, mime: "video/mp4", originalName: name, tool: "ComfyUI lipsync", status: "ok" } });
+  await db.sceneAsset.create({ data: { sceneId: job.sceneId, kind: "talk", source: "ai", filePath, mime: "video/mp4", originalName: name, tool, status: "ok" } });
   for (const n of job.runs.split(",").filter(Boolean)) await archiveRun(code, n).catch(() => null);
   await mark(job.id, { step: "done", request: null, error: null });
   await db.event.create({ data: { projectId: job.projectId, type: "ai_job_done", detail: { sceneId: job.sceneId, kind: "lipsync", part: t.part } } });

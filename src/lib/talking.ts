@@ -63,7 +63,50 @@ export const LIPSYNC_LORA = 0.5;
  * mouth-move (frame-to-frame change in the mouth window, voice bins) 8.6–9.6, mean 9.2;
  * mouth-open (difference from the closed mouth) 23.4–25.8, mean 24.7. Outside min..max = the mouth changed.
  */
-export const MOUTH_REF = { move: 9.2, open: 24.7, moveMin: 7, moveMax: 12 } as const;
+export const MOUTH_REF_H3 = { move: 9.2, open: 24.7, moveMin: 7, moveMax: 12, decision: "DEC-041" } as const;
+
+/**
+ * Tim 2026-12-07 (DEC-046, tests T35·T36): the person is lip-synced with LongCat-Video-Avatar 1.6 (RTX 5090,
+ * ComfyUI 0.44), not MiniMax H3. Blind compare: "LongCat 640 > H3 > LongCat 480" ("C 가 가장 자연스럽습니다"),
+ * mouth size = LongCat's own (Tim: "Current setting", mix_alpha 1.0 — not the smaller 0.5).
+ * H3 stays in the code: TALK_MODEL=h3 in the worker's environment switches back. A take keeps the model it was
+ * sent with (talk.model), also when it is made again.
+ */
+export type TalkModel = "longcat" | "h3";
+export const TALK_MODEL: TalkModel = process.env.TALK_MODEL === "h3" ? "h3" : "longcat";
+/** LongCat makes the take at 640×640 from the 480 px card (Tim's pick); the edit shows it at 480 */
+export const LONGCAT_PX = 640;
+/**
+ * LongCat starts on the card but cannot be told the last frame: the take's last TAKE_END_FADE_SEC are dissolved
+ * into the card (T36), so it ends exactly on the photo like an H3 take. Every take already ends in a pause
+ * (TALK_GAP_SEC + TALK_JOIN_SEC), where LongCat closes the mouth and keeps still.
+ */
+export const TAKE_END_FADE_SEC = 0.4;
+/** LongCat's mouth as Tim chose it (T35 640×640 take, the same measurement as talk-check) */
+export const MOUTH_REF_LONGCAT = { move: 11.8, open: 28.6, moveMin: 7, moveMax: 14, decision: "DEC-046" } as const;
+export const mouthRef = (model?: TalkModel | null) => ((model ?? "h3") === "longcat" ? MOUTH_REF_LONGCAT : MOUTH_REF_H3);
+/** the reference for new takes */
+export const MOUTH_REF = mouthRef(TALK_MODEL);
+
+/**
+ * Dissolve the end of a LongCat take into the card (same length, sound kept): `card` is the 480 px input card,
+ * scaled to the take's size. Writes `out` (a new file).
+ */
+export async function endOnCard(take: string, card: string, out: string, fade = TAKE_END_FADE_SEC) {
+  const { stdout } = await run(FFPROBE, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,r_frame_rate,duration", "-of", "json", take]);
+  const s = (JSON.parse(stdout).streams?.[0] ?? {}) as { width?: number; height?: number; r_frame_rate?: string; duration?: string };
+  const w = s.width ?? LONGCAT_PX, h = s.height ?? LONGCAT_PX, fps = s.r_frame_rate ?? "25/1";
+  const dur = Number(s.duration) || (await mediaSeconds(take));
+  const at = Math.max(0, dur - fade).toFixed(3);
+  await run(FFMPEG, [
+    "-n", "-v", "error", "-i", take, "-loop", "1", "-framerate", fps, "-t", String(fade), "-i", card,
+    "-filter_complex",
+    `[1:v]scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},setsar=1,format=yuv420p,fps=${fps},settb=AVTB[c];` +
+      `[0:v]setsar=1,format=yuv420p,fps=${fps},settb=AVTB[v];[v][c]xfade=transition=fade:duration=${fade}:offset=${at}[o]`,
+    "-map", "[o]", "-map", "0:a?", "-c:v", "libx264", "-crf", "16", "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", out,
+  ]);
+  return out;
+}
 export const LIPSYNC_FPS = 24;
 /** the person is made at the size it is shown (the 480 px card), which is also faster */
 export const CARD_PX = 480;
@@ -93,8 +136,8 @@ export async function mediaSeconds(file: string) {
 /**
  * T25 (C34, C35 take 1): now and then the lip-sync model cuts to a close-up of the face in the middle of a
  * take and jumps back to the photo at the end (last frame) — the jump Tim does not want. A take must keep
- * the photo's framing: every frame is compared with the LAST one (always the card: the workflow's last
- * frame; the first frames can be a blend — C34) on a small grey picture of
+ * the photo's framing: every frame is compared with the LAST one (always the card: H3's last frame, or
+ * LongCat's end dissolved into the card — endOnCard; the first frames can be a blend — C34) on a small grey picture of
  * the top half (hair, eyes, glasses — the mouth moves, so it is left out). Returns the share of the take
  * that is off and the worst second.
  */
@@ -212,7 +255,8 @@ export async function queueLipsync(projectId: string) {
   return tl.takes.length;
 }
 
-export type TalkInfo = { part: number; start: number; dur: number; lead?: number; tail?: number; readingId?: string; take?: boolean; readings?: { readingId: string; at: number }[]; try?: number };
+/** model: set when the take is sent to the PC (missing on takes made before DEC-046 = H3) */
+export type TalkInfo = { part: number; start: number; dur: number; lead?: number; tail?: number; readingId?: string; take?: boolean; readings?: { readingId: string; at: number }[]; try?: number; model?: TalkModel };
 /** a take out of the photo's framing is made again this many times at most (then kept, and Tim is told) */
 export const TAKE_REDO_MAX = 2;
 export const talkOf = (job: { kind: string; edit: unknown }) => (job.kind === "lipsync" ? ((job.edit as { talk?: TalkInfo } | null)?.talk ?? null) : null);

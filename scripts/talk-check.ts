@@ -5,7 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { db } from "../src/lib/db";
 import { localPath } from "../src/lib/storage";
-import { CARD_BOX, MOUTH_REF, TAKE_OFF_MAX, takeFraming, talkOf, talkTimeline } from "../src/lib/talking";
+import { CARD_BOX, TAKE_OFF_MAX, mouthRef, takeFraming, talkOf, talkTimeline } from "../src/lib/talking";
 
 /**
  * ② quality check (SPEC-말하는영상-제작절차와-파라미터 7절), the same measurements every time:
@@ -13,7 +13,8 @@ import { CARD_BOX, MOUTH_REF, TAKE_OFF_MAX, takeFraming, talkOf, talkTimeline } 
  * For every take: framing (vs the card), mouth movement in the voice and in the pauses, how far the mouth
  * opens (vs the closed mouth of the last frame). For the video: a picture of every take join (±1 s).
  * The mouth window assumes the card's usual layout (CARD_PROMPT: chest up, centered).
- * The approved mouth size (Tim, DEC-041) is MOUTH_REF in talking.ts: a take outside it is marked CHECK.
+ * The approved mouth size is per model (talking.ts mouthRef): H3 DEC-041, LongCat 1.6 DEC-046 (Tim 2026-12-07,
+ * "Current setting"); a take outside it is marked CHECK. A LongCat take (640 px) is scaled to the 480 px card first.
  */
 const run = promisify(execFile);
 const FF = process.env.FFMPEG_PATH || "ffmpeg";
@@ -53,6 +54,7 @@ async function main() {
   console.log("take  framing-off  worst  voice-bins-moving  pause-still  mouth-move  mouth-open  verdict");
   const { x, y, w, h } = MOUTH;
   const moves: number[] = [];
+  const refs = new Set<string>();
   for (const t of tl?.takes ?? []) {
     const job = jobs.find((j) => talkOf(j)!.part === t.part && Math.abs(talkOf(j)!.start - t.start) < 0.01);
     const asset = await db.sceneAsset.findFirst({ where: { sceneId: t.sceneId, kind: "talk", status: "ok", originalName: `talk_p${String(t.part).padStart(2, "0")}.mp4` }, orderBy: { createdAt: "desc" } });
@@ -62,7 +64,9 @@ async function main() {
     }
     const file = await localPath(asset.filePath);
     const fr = await takeFraming(file);
-    const raw = await gray(file, `crop=${w}:${h}:${x}:${y}`, 24);
+    const ref = mouthRef(talkOf(job)!.model);
+    refs.add(ref.decision);
+    const raw = await gray(file, `scale=480:480,crop=${w}:${h}:${x}:${y}`, 24);
     const N = w * h;
     const n = Math.floor(raw.length / N);
     const last = n - 1;
@@ -85,8 +89,8 @@ async function main() {
     const why = [
       fr.off > TAKE_OFF_MAX && "framing",
       moving < voice.length * 0.98 && "mouth-still-in-voice",
-      mMove > MOUTH_REF.moveMax && "mouth-too-big",
-      mMove < MOUTH_REF.moveMin && "mouth-too-small",
+      mMove > ref.moveMax && "mouth-too-big",
+      mMove < ref.moveMin && "mouth-too-small",
     ].filter(Boolean);
     moves.push(mMove);
     console.log(
@@ -95,7 +99,11 @@ async function main() {
   }
   if (moves.length) {
     const m = mean(moves);
-    console.log(`mouth-move ${m.toFixed(1)} · approved ${MOUTH_REF.move} (${MOUTH_REF.moveMin}–${MOUTH_REF.moveMax}, DEC-041) → ${m > MOUTH_REF.moveMax ? "TOO BIG" : m < MOUTH_REF.moveMin ? "TOO SMALL" : "same as approved"}`);
+    if (refs.size > 1) console.log(`mouth-move ${m.toFixed(1)} · takes from both models (${[...refs].join(", ")}): see each take's verdict`);
+    else {
+      const R = mouthRef([...refs][0] === "DEC-046" ? "longcat" : "h3");
+      console.log(`mouth-move ${m.toFixed(1)} · approved ${R.move} (${R.moveMin}–${R.moveMax}, ${R.decision}) → ${m > R.moveMax ? "TOO BIG" : m < R.moveMin ? "TOO SMALL" : "same as approved"}`);
+    }
   }
   if (p.autoVideoPath && tl) {
     const video = await localPath(p.autoVideoPath);
