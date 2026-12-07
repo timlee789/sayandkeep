@@ -17,7 +17,7 @@ export const PHASES = [
   { key: "look", label: "그림체 · 마지막 확인", hint: "결제 전" },
   { key: "scenes", label: "장면 만들기", hint: "결제함 · 장면 나누기 → AI 그림 (7단계는 자동, 그림으로 못 만들 내용일 때만 Tim)" },
   { key: "pictures", label: "고객 확인", hint: `② 대본 읽기 · 그림 ${PICTURE_HOURS}시간` },
-  { key: "video", label: "영상 만들기", hint: "움직임 · 내레이션 · Tim 영상 확인" },
+  { key: "video", label: "영상 만들기", hint: "움직임 · 내레이션 · Tim 영상 확인 (7단계는 고객에게 바로)" },
   { key: "done", label: "완성", hint: "받아 가기 · 3일 동안 '다르게 나왔어요'" },
 ] as const;
 

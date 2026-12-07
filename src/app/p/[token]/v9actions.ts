@@ -718,6 +718,8 @@ export async function videoComment(token: string, words: string) {
     const done = await db.event.count({ where: { projectId: project.id, type: "video_comment" } });
     if (done >= FREE_VIDEO_FIXES) await addExtra(project.id, VIDEO_FIX_CENTS, "video", { fix: done + 1 });
   }
+  const { skipVideoCheck } = await import("@/lib/texts");
+  await skipVideoCheck(project.id); // the customer has seen it
   const f = new FormData();
   f.set("text", words);
   const { commentVideo } = await import("./actions");

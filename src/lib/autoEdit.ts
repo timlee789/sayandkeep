@@ -455,11 +455,19 @@ export async function renderAutoVideo(projectId: string) {
     }
     const rel = await saveFile(projectId, "video/mp4", await readFile(out));
     const seconds = Math.round(await duration(out));
+    // Tim 2026-12-06: 7-step stories — the video goes to the customer's 6 영상 확인 at once, without Tim's check.
+    // "video_sent" starts the 7-day clock (lib/autoApprove.ts); Tim gets the "영상 확인 부탁" text to send.
+    const direct = p.project.making === "v4" && p.project.steps7;
     await db.project.update({
       where: { id: projectId },
-      data: { autoVideoPath: rel, status: "video_tim_review", videoComment: null, renderClaimAt: null },
+      data: { autoVideoPath: rel, status: direct ? "video_customer_review" : "video_tim_review", videoComment: null, renderClaimAt: null },
     });
     await db.event.create({ data: { projectId, type: "video_rendered", detail: { seconds, scenes: segments.length } } });
+    if (direct) {
+      await db.event.create({ data: { projectId, type: "video_sent", detail: { auto: true } } });
+      const { addText } = await import("./texts");
+      await addText(projectId, "video_check").catch(() => null);
+    }
     return { rel, seconds };
   } catch (error) {
     await db.project.update({ where: { id: projectId }, data: { status: "video_failed", renderClaimAt: null } });

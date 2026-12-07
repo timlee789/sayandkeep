@@ -10,13 +10,14 @@ import { PICTURE_HOURS_WORD } from "./hours";
  *   video_ready     — the video is done: put it on the customer's YouTube (steps, title, description), then share (DEC-042 D1)
  *   reading_ready   — DEC-038 ② the scenes are set: please read the script aloud (no clock attached)
  *   pictures_remind — DEC-042 D5: REMIND_HOURS and the pictures page not opened yet — once a round, the clock stays
+ *   video_check     — Tim 2026-12-06: a 7-step video is made — please watch it at 6 영상 확인 (no Tim check before it)
  * There is no SMS service yet (Twilio later, when there are too many to send by hand). So each text
  * is a TextTodo: the admin page lists the due ones with the words and a link to copy, Tim sends
  * them from his phone and presses [보냈어요]; the Mac worker shows an alert when one comes due.
  */
 
-export type TextKind = "pictures_ready" | "pictures_fixed" | "video_ready" | "reading_ready" | "pictures_remind" | "extras_due" | "draft_remind";
-export const TEXT_KINDS: TextKind[] = ["pictures_ready", "pictures_fixed", "video_ready", "reading_ready", "pictures_remind", "extras_due", "draft_remind"];
+export type TextKind = "pictures_ready" | "pictures_fixed" | "video_ready" | "reading_ready" | "pictures_remind" | "extras_due" | "draft_remind" | "video_check";
+export const TEXT_KINDS: TextKind[] = ["pictures_ready", "pictures_fixed", "video_ready", "reading_ready", "pictures_remind", "extras_due", "draft_remind", "video_check"];
 export const TEXT_LABEL: Record<TextKind, string> = {
   pictures_ready: "그림 확인 부탁",
   pictures_fixed: "고친 그림 확인 부탁",
@@ -25,9 +26,10 @@ export const TEXT_LABEL: Record<TextKind, string> = {
   pictures_remind: "그림 아직 안 보심 · 다시 알림",
   extras_due: "추가 고치기 금액 알림 (보내면 카드 청구)",
   draft_remind: "쓰던 이야기 · 1주일 뒤 쉬게 함",
+  video_check: "영상 확인 부탁",
 };
 /** DEC-043/045: texts with no picture clock attached. */
-const NO_CLOCK: TextKind[] = ["reading_ready", "pictures_remind", "extras_due", "draft_remind"];
+const NO_CLOCK: TextKind[] = ["reading_ready", "pictures_remind", "extras_due", "draft_remind", "video_check"];
 export { PICTURE_HOURS, PICTURE_HOURS_WORD, REMIND_HOURS, UNSEEN_FREE_SCENES } from "./hours";
 
 /** "12월 7일 (월) 오후 3시" in Tim's time (the customers are in the U.S. East). */
@@ -57,6 +59,8 @@ export function textBody(kind: string, link: string, until?: Date | null, cents?
     return `[SayAndKeep] 장면 그림을 아직 못 보셨어요. ${until ? `${koWhen(until)}까지` : "오늘 안에"} 보시면 고칠 곳을 고쳐 드려요. 말씀이 없으시면 그대로 영상을 만들어요.\n${link}`;
   if (k === "pictures_ready") return `[SayAndKeep] 영상에 들어갈 장면 그림이 나왔어요. ${PICTURE_HOURS_WORD} 안에 보시고 확인해 주세요. 고칠 곳이 있으면 그 화면에서 말씀해 주세요.\n${link}`;
   if (k === "reading_ready") return `[SayAndKeep] 영상 장면이 정해졌어요. 대본을 30초씩 소리 내어 읽어 녹음해 주세요. 조용한 곳에서 해 주시면 좋아요.\n${link}`;
+  if (k === "video_check")
+    return `[SayAndKeep] 영상이 나왔어요. 끝까지 보시고 괜찮으시면 [좋아요]를 눌러 주세요. 고칠 곳이 있으면 그 화면에서 말씀해 주세요. 7일 안에 말씀이 없으시면 좋다고 보고 마무리해요.\n${link}`;
   if (k === "pictures_fixed") return `[SayAndKeep] 고친 그림이 나왔어요. ${PICTURE_HOURS_WORD} 안에 보시고 확인해 주세요.\n${link}`;
   return `[SayAndKeep] 영상이 완성됐어요. 고객님 YouTube에 올리는 법과 제목·설명을 준비했어요. 올리신 뒤 가족에게 링크를 보내실 수 있어요.\n${link}`;
 }
@@ -70,6 +74,7 @@ export async function addText(projectId: string, kind: TextKind) {
     await db.project.update({ where: { id: projectId }, data: { picturesAt: new Date() } });
   } else {
     await db.project.update({ where: { id: projectId }, data: { deliveredAt: new Date() } });
+    await skipVideoCheck(projectId); // the customer liked it (or 7 days passed) before Tim sent "영상 확인 부탁"
   }
   const t = await db.textTodo.create({ data: { projectId, kind } });
   await logEvent(projectId, "text_due", { kind, id: t.id });
@@ -79,6 +84,11 @@ export async function addText(projectId: string, kind: TextKind) {
 /** The customer answered before Tim sent it: the picture texts still waiting are dropped. */
 export async function skipPictureTexts(projectId: string) {
   await db.textTodo.updateMany({ where: { projectId, kind: { in: ["pictures_ready", "pictures_fixed", "pictures_remind"] }, status: "due" }, data: { status: "skipped" } });
+}
+
+/** The customer answered the video before Tim sent "영상 확인 부탁": that text is not needed any more. */
+export async function skipVideoCheck(projectId: string) {
+  await db.textTodo.updateMany({ where: { projectId, kind: "video_check", status: "due" }, data: { status: "skipped" } });
 }
 
 /** Tim pressed [보냈어요]: the clocks (48 hours, 3 days, 30 days) start now. */
