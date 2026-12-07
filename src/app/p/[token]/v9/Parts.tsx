@@ -338,7 +338,8 @@ export function BackgroundPhoto({ token, sceneId, mine, canUndo, short = false }
   return (
     <div className="k-pic-bg">
       <label className={`k-btn k-white k-small${busy ? " k-busy" : ""}`}>
-        {busy === "send" ? "사진을 넣는 중…" : mine ? "📷 다른 사진으로" : short ? "사진으로 교체" : "📷 내 사진으로 바꾸기"}
+        {/* Tim 2026-12-07: a photo costs nothing (no AI, no PC) — the button says so, like "고치기 · $0.50" */}
+        {busy === "send" ? "사진을 넣는 중…" : mine ? `📷 다른 사진으로${short ? " · 무료" : ""}` : short ? "사진으로 교체 · 무료" : "📷 내 사진으로 바꾸기"}
         <input type="file" accept="image/*" hidden disabled={Boolean(busy)} onChange={(e) => send(e.target.files?.[0])} />
       </label>
       {mine && canUndo && (

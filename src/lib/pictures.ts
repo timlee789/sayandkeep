@@ -57,19 +57,16 @@ export async function picturesIn(projectId: string) {
 
 /**
  * Tim 2026-12-07: "3분 이내의 짧은 영상은 한 페이지에 다 보여주는 것이 가능한데 10분 정도 영상이면 엄청 긴 화면이
- * 될 것 같습니다. 그럴 때는 화면을 5장면 정도씩 끊어서 보여주고 승인을 받는 것이 좋을 것 같아요."
- * Up to about 3 minutes: one page. Longer: parts of 5 scenes (a tail of 1-2 joins the part before), each
- * approved in turn (event pictures_part_ok); the last part's [모두 좋아요] approves them all.
+ * 될 것 같습니다." → then (2): "컷이 10개가 넘어갈 경우 10개씩 보여주고 다음 화면에서 나머지 화면이 나오도록".
+ * Up to 10 scenes (title cards counted, as they are shown): one page. More: pages of 10, the rest on the last
+ * page; each approved in turn (event pictures_part_ok); the last page's [모두 좋아요] approves them all.
  */
-export const PART_SCENES = 5;
-export const ONE_PAGE_SEC = 210; // the 3-minute story (scenarios come out at 3 minutes and a little)
-export function pictureParts(secs: number[]): number[][] {
-  const idx = secs.map((_, i) => i);
-  if (secs.reduce((a, b) => a + b, 0) <= ONE_PAGE_SEC) return [idx];
+export const PART_SCENES = 10;
+export function pictureParts(scenes: unknown[]): number[][] {
+  const idx = scenes.map((_, i) => i);
   const out: number[][] = [];
   for (let i = 0; i < idx.length; i += PART_SCENES) out.push(idx.slice(i, i + PART_SCENES));
-  if (out.length > 1 && out[out.length - 1].length <= 2) out[out.length - 2].push(...out.pop()!);
-  return out;
+  return out.length ? out : [[]];
 }
 /** The parts the customer approved since the pictures came (fixes after that do not undo it). */
 export async function partsOk(projectId: string, since: Date | null) {

@@ -10,7 +10,7 @@ import { MAX_FIXING, MAX_PICTURE_FIXES, PICTURE_FIX_CENTS, pictureFixes } from "
 import { ExtraBar } from "@/components/v9/ExtraBar";
 import { dollars } from "@/lib/customer";
 import { customerVoice } from "@/lib/reader";
-import { partsOk, pictureParts, picturesUnseen, picturesViewed } from "@/lib/pictures";
+import { PART_SCENES, partsOk, pictureParts, picturesUnseen, picturesViewed } from "@/lib/pictures";
 import { fixRunning } from "@/lib/sceneFix";
 import { DIFFERENT_DAYS, KEEP_FILES_DAYS, koWhen as when, PICTURE_HOURS, stillBefore, UNSEEN_FREE_SCENES } from "@/lib/texts";
 import { changeStock, clearYoutubeLink, nextStock, okPictures, okPicturesPart, redoPicture, reportDifferent, saveYoutubeLink } from "../v9actions";
@@ -41,8 +41,8 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
   if (!p) return frame(<p>잠시만요.</p>);
   const url = (id: string) => `/api/file/asset/${id}?t=${encodeURIComponent(token)}`;
   const list = `/p/${token}`;
-  // Tim 2026-12-07: a long story (past about 3 minutes) is shown and approved 5 scenes at a time
-  const parts = pictureParts(p.rows.map((r) => r.scene.durationSec));
+  // Tim 2026-12-07: more than 10 scenes → shown and approved 10 at a time, the rest on the next page
+  const parts = pictureParts(p.rows);
   const partOf = (sceneNo: number) => parts.findIndex((x) => x.includes(sceneNo - 1)) + 1;
   const backTo = (sceneNo: number) => (parts.length > 1 ? `${list}?part=${partOf(sceneNo)}` : list);
   const fixing = await fixRunning(p.rows.map((r) => r.scene.id));
@@ -167,16 +167,6 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
           ✏️ 그림을 고치고 있어요. 다 되면 이 화면에 바로 보여 드려요.{fixFull ? ` 한 번에 ${MAX_FIXING}개 장면까지 고쳐요. 하나가 끝나면 더 고칠 수 있어요.` : ""}
         </p>
       )}
-      {parts.length > 1 && (
-        <nav className="k-parts" aria-label="장면 묶음">
-          {parts.map((x, k) => (
-            <Link key={k} href={`${list}?part=${k + 1}`} className={`${k + 1 === part ? "on" : ""}${okParts.includes(k + 1) ? " ok" : ""}`} aria-current={k + 1 === part ? "page" : undefined}>
-              {okParts.includes(k + 1) ? "✓ " : ""}
-              {x[0] + 1}~{x[x.length - 1] + 1}
-            </Link>
-          ))}
-        </nav>
-      )}
       <div className="k-pics">
         {p.rows.map((r, i) => {
           if (!inPart.has(i)) return null;
@@ -227,10 +217,11 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
                 {s.choice !== "title_card" && saying(s) && <p className="k-pic-line">{saying(s)}</p>}
                 <div className="k-pic-row">
                   <b>{i + 1}</b>
-                  {busy ? <span className="k-chip">고치는 중…</span> : mine ? <span className="k-chip">내 사진</span> : canFix && !full && <span className={`k-chip${freeLeft ? "" : " paid"}`}>{freeLeft ? "무료" : dollars(PICTURE_FIX_CENTS)}</span>}
+                  {busy ? <span className="k-chip">고치는 중…</span> : mine ? <span className="k-chip">내 사진</span> : null}
+                  {/* Tim 2026-12-07: the price is in the button itself — "고치기 · $0.50" (or "· 무료") */}
                   {canFix && !full && (
                     <Link href={`${list}?scene=${i + 1}`} className="k-btn k-white">
-                      고치기
+                      고치기 · {freeLeft ? "무료" : dollars(PICTURE_FIX_CENTS)}
                     </Link>
                   )}
                   {canPhoto && <BackgroundPhoto token={token} sceneId={s.id} mine={mine} canUndo={hasAi} short />}
@@ -252,6 +243,29 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
           );
         })}
       </div>
+      {/* Tim 2026-12-07: the page buttons go under the scenes, and look like buttons with words, not bare numbers */}
+      {parts.length > 1 && (
+        <nav className="k-parts" aria-label="장면 나눠 보기">
+          <p className="k-mute k-small">
+            모두 {p.rows.length}장면이에요. {PART_SCENES}장면씩 나눠 보여 드려요.
+          </p>
+          <div className="k-parts-row">
+            {parts.map((x, k) => {
+              const range = x.length > 1 ? `${x[0] + 1}~${x[x.length - 1] + 1}장면` : `${x[0] + 1}번 장면`; // one scene: "11번 장면", not "11장면"
+              const ok = okParts.includes(k + 1);
+              return k + 1 === part ? (
+                <span key={k} className="k-btn k-white on" aria-current="page">
+                  {range} · 보는 중
+                </span>
+              ) : (
+                <Link key={k} href={`${list}?part=${k + 1}`} className={`k-btn k-white${ok ? " ok" : ""}`}>
+                  {ok ? `✓ ${range} · 확인함` : `${range} 보기`}
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
+      )}
       {!project.steps7 && <p className="k-mute k-small" style={{ marginTop: 12 }}>
         그림 {p.rows.filter((r) => r.scene.choice !== "title_card").length}장{moving ? ` · 그중 ${moving}장은 영상에서 조금 움직여요` : ""}. 그림마다 {MAX_AI_REDOS}번까지 고칠 수 있어요.
       </p>}
