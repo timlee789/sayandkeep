@@ -711,19 +711,35 @@ export async function keepBeforeFix(token: string, assetId: string) {
   refresh();
 }
 
-export async function videoComment(token: string, words: string) {
+export async function videoComment(token: string, words: string): Promise<{ refused?: string }> {
   const { project } = await ctx(token, "video_customer_review");
-  // DEC-043: the first video fix is free, then $1 each (added up, charged once at the end)
-  if (project.steps7 && words.trim()) {
+  const w = words.trim();
+  if (!w) return {};
+  // Tim 2026-12-06: fixes go to ComfyUI without Tim — a request for an illegal or immoral picture is refused (not counted)
+  if (project.steps7) {
+    const safe = await pictureOk(project.id, w, "fix");
+    if (!safe.ok) {
+      await logEvent(project.id, "content_refused", { video: true, words: w.slice(0, 300), reason: safe.reason });
+      return { refused: REFUSED_TEXT };
+    }
+    // DEC-043: the first video fix is free, then $1 each (added up, charged once at the end)
     const done = await db.event.count({ where: { projectId: project.id, type: "video_comment" } });
     if (done >= FREE_VIDEO_FIXES) await addExtra(project.id, VIDEO_FIX_CENTS, "video", { fix: done + 1 });
   }
   const { skipVideoCheck } = await import("@/lib/texts");
   await skipVideoCheck(project.id); // the customer has seen it
+  // Tim 2026-12-06: picture fixes are made by the AI (redraw → the video again → back to the customer);
+  // anything else (voice, words, order …) still goes to Tim
+  const { autoVideoFix } = await import("@/lib/videoFix");
+  if (await autoVideoFix(project.id, w).catch(() => false)) {
+    refresh();
+    return {};
+  }
   const f = new FormData();
-  f.set("text", words);
+  f.set("text", w);
   const { commentVideo } = await import("./actions");
   await commentVideo(token, f);
+  return {};
 }
 
 // "‹ 이전" ------------------------------------------------------------------

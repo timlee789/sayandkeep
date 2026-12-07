@@ -345,7 +345,9 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
   const talking = project.videoKind === "talking";
   // ② before the reading: the scenes are being made (then the customer reads them)
   const beforeReading = talking && /^scen/.test(project.status);
-  const checking = project.status === "video_comment";
+  // Tim 2026-12-06: a fix of the finished video — by Tim (video_comment) or by the AI (redraw → the video again)
+  const autoFixing = Boolean(project.videoComment && project.picturesOkAt) && ["collecting_assets", "assets_ready", "video_rendering"].includes(project.status);
+  const checking = project.status === "video_comment" || autoFixing;
   const cutting = project.status === "voice_cutting"; // DEC-042 D2: the Mac worker cuts the recordings per scene
   // UI 새 옷 (Tim 2026-12-05): a line icon, a short title and one line, the chosen look as three pictures,
   // where we are as four dots, and two plain lines.
@@ -420,10 +422,20 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
             </li>
           </>
         ) : (
-          <li>
-            <Icon name="film" />
-            YouTube 제목·설명·썸네일도 드려요
-          </li>
+          <>
+            {autoFixing && (
+              <li>
+                <Icon name="clock" />
+                <span>
+                  고친 영상이 나오기까지 <b>보통 10~20분</b>쯤 걸려요
+                </span>
+              </li>
+            )}
+            <li>
+              <Icon name="film" />
+              YouTube 제목·설명·썸네일도 드려요
+            </li>
+          </>
         )}
       </ul>
     </Shell>
