@@ -3,7 +3,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { isAdmin, type resolveToken } from "@/lib/access";
 import { Shell } from "@/components/v9/Shell";
-import { ConfirmButton, CopyButton, ShareButton, YoutubeLinkForm } from "@/components/v9/Client";
+import { ConfirmButton, CopyButton, ShareButton, Submit, YoutubeLinkForm } from "@/components/v9/Client";
 import { AutoRefresh } from "@/components/v9/Recorder";
 import { collectProgress, MAX_AI_REDOS } from "@/lib/collect";
 import { FREE_PICTURE_FIXES, MAX_PICTURE_FIXES, PICTURE_FIX_CENTS } from "@/lib/extras";
@@ -13,7 +13,7 @@ import { customerVoice } from "@/lib/reader";
 import { picturesUnseen, picturesViewed } from "@/lib/pictures";
 import { fixRunning } from "@/lib/sceneFix";
 import { DIFFERENT_DAYS, KEEP_FILES_DAYS, koWhen as when, PICTURE_HOURS, stillBefore, UNSEEN_FREE_SCENES } from "@/lib/texts";
-import { clearYoutubeLink, okPictures, redoPicture, reportDifferent, saveYoutubeLink } from "../v9actions";
+import { changeStock, clearYoutubeLink, nextStock, okPictures, redoPicture, reportDifferent, saveYoutubeLink } from "../v9actions";
 import { BackgroundPhoto, WordsSheet } from "./Parts";
 import { SceneFix } from "./SceneFix";
 
@@ -50,6 +50,37 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
   const open = Number.isInteger(n) ? p.rows[n - 1] : undefined;
   if (open && open.latestVisual && open.visual === "review" && open.latestVisual.source !== "customer" && !fixingScene(open.scene.id)) {
     const v = open.latestVisual;
+    // Tim 2026-12-07: a Pixabay background (내가 들어가는 영상) — no circling: another one, or what they want
+    if (v.tool === "Pixabay") {
+      const left = Math.max(0, MAX_PICTURE_FIXES - open.redos);
+      return frame(
+        <>
+          <h1>장면 {n} 배경</h1>
+          <video className="k-kind-video" src={url(v.id)} autoPlay muted loop playsInline controls />
+          {saying(open.scene) && <p className="k-mute" style={{ margin: "10px 0 0" }}>{saying(open.scene)}</p>}
+          <p className="k-mute k-small" style={{ margin: "6px 0 0" }}>
+            {open.redos < FREE_PICTURE_FIXES ? `이 장면은 ${FREE_PICTURE_FIXES - open.redos}번 더 무료로 바꿔요.` : `더 바꾸면 한 번에 ${dollars(PICTURE_FIX_CENTS)} · 완성 때 한 번에 받아요.`}
+          </p>
+          <div className="k-stack" style={{ marginTop: 16 }}>
+            <Link href={list} className="k-btn k-primary">
+              이 화면 좋아요
+            </Link>
+            {left > 0 ? (
+              <>
+                <form action={nextStock.bind(null, token, v.id)}>
+                  <Submit className="k-btn k-white">다른 화면으로 바꿔 주세요</Submit>
+                </form>
+                <WordsSheet token={token} pid={project.id} label="이런 화면으로 바꿔 주세요" title="어떤 화면이면 좋을까요?" hint="예: 해 질 녘 바다, 비 오는 창밖" act={changeStock.bind(null, token, v.id)} />
+              </>
+            ) : (
+              <p className="k-mute k-small">이 장면은 바꾸기를 다 쓰셨어요. 담당자가 연락드릴게요.</p>
+            )}
+          </div>
+        </>,
+        undefined,
+        list,
+      );
+    }
     return frame(
       <SceneFix
         key={v.id}
@@ -134,8 +165,13 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
             s.choice === "title_card" || !v ? (
               <div className="k-pic-card">{saying(s) || s.visual}</div>
             ) : (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={url(v.id)} alt={`장면 ${i + 1} 그림`} loading={i > 3 ? "lazy" : undefined} />
+              v.mime.startsWith("video/") ? (
+                // Tim 2026-12-07: a Pixabay background clip plays silently in place of the picture
+                <video src={url(v.id)} autoPlay muted loop playsInline preload={i > 3 ? "metadata" : "auto"} aria-label={`장면 ${i + 1} 배경`} />
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={url(v.id)} alt={`장면 ${i + 1} 그림`} loading={i > 3 ? "lazy" : undefined} />
+              )
             );
           const tags = (
             <span className="k-pic-tags">

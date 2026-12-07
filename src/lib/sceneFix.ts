@@ -210,7 +210,9 @@ export async function queueFix(assetId: string) {
 /** Is a fix being made for this scene right now? (A5) */
 export async function fixRunning(sceneIds: string[]) {
   if (!sceneIds.length) return [];
-  const jobs = await db.aiJob.findMany({ where: { sceneId: { in: sceneIds }, kind: "edit", step: { in: ACTIVE } }, select: { sceneId: true, createdAt: true } });
+  // Tim 2026-12-07: a Pixabay background being changed (kind "stock", or the ComfyUI picture it fell back to) is a fix too
+  const all = await db.aiJob.findMany({ where: { sceneId: { in: sceneIds }, step: { in: ACTIVE } }, select: { sceneId: true, createdAt: true, kind: true, edit: true } });
+  const jobs = all.filter((j) => j.kind === "edit" || j.kind === "stock" || Boolean((j.edit as { stock?: unknown } | null)?.stock));
   // "slow": past the 30 seconds the screen promises (PC waking up, ComfyUI starting)
   return jobs.map((j) => ({ sceneId: j.sceneId, slow: Date.now() - j.createdAt.getTime() > 30000 }));
 }

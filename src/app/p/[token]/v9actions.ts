@@ -694,6 +694,44 @@ export async function confirmSceneFix(token: string, assetId: string) {
   refresh();
 }
 
+/**
+ * Tim 2026-12-07: a Pixabay background (내가 들어가는 영상) is not fixed by circling — the customer asks for
+ * another one ([다른 화면으로], words empty) or says what they want ("이런 화면으로"). Counts and is charged like a
+ * picture fix; Pixabay again with the words, and ComfyUI draws it when nothing there fits.
+ */
+export async function changeStock(token: string, assetId: string, words: string): Promise<{ refused?: string }> {
+  const { project } = await ctx(token, "collecting_assets", "pictures_review");
+  const w = words.trim().slice(0, 500);
+  if (w) {
+    const safe = await pictureOk(project.id, w, "fix");
+    if (!safe.ok) {
+      await logEvent(project.id, "content_refused", { assetId, words: w.slice(0, 300), reason: safe.reason });
+      return { refused: REFUSED_TEXT };
+    }
+  }
+  const a = await db.sceneAsset.findFirst({ where: { id: assetId, kind: "visual", tool: "Pixabay", status: "review", scene: { scenario: { projectId: project.id, status: "approved" } } } });
+  if (!a) return { refused: "이미 바뀐 화면이에요. 화면을 새로 열어 주세요." };
+  const before = await db.sceneAsset.count({ where: { sceneId: a.sceneId, kind: "visual", status: "redo" } });
+  if (before >= (await redoLimit(project.id))) return { refused: "이 장면은 고치기를 다 쓰셨어요. 담당자가 연락드릴게요." };
+  await db.sceneAsset.update({ where: { id: a.id }, data: { status: "redo", note: w || null } });
+  if (project.steps7 && before >= FREE_PICTURE_FIXES) await addExtra(project.id, PICTURE_FIX_CENTS, "picture", { sceneId: a.sceneId, fix: before + 1 });
+  await logEvent(project.id, "stock_change", { sceneId: a.sceneId, words: w || null });
+  const { queueScene, revisePrompt } = await import("@/lib/aiGen");
+  // the words also go into the drawing, in case nothing on Pixabay fits
+  let prompt: string | undefined;
+  if (w) {
+    const scene = await db.scene.findUniqueOrThrow({ where: { id: a.sceneId } });
+    prompt = await revisePrompt(scene.aiPrompt ?? scene.visual, w, true);
+    await db.scene.update({ where: { id: scene.id }, data: { aiPrompt: prompt } });
+  }
+  if (await queueScene(a.sceneId, prompt, { stock: true, words: w || null })) after(() => runAiJobs(project.id));
+  refresh();
+  return {};
+}
+export async function nextStock(token: string, assetId: string) {
+  await changeStock(token, assetId, "");
+}
+
 /** A6 "전 그림이 나아요": back to the picture before the fix (the fix still counts). */
 export async function keepBeforeFix(token: string, assetId: string) {
   const { project } = await ctx(token, "collecting_assets", "pictures_review");

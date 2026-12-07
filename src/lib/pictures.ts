@@ -60,7 +60,7 @@ export async function picturesIn(projectId: string) {
  * the moving scenes start from their approved picture, and we go on making the video.
  */
 export async function approvePictures(projectId: string, by: "customer" | "auto") {
-  if (await busy(projectId, ["edit", "image"])) return false; // a fix is still being made
+  if (await busy(projectId, ["edit", "image", "stock"])) return false; // a fix is still being made (or a Pixabay background)
   const moved = await db.project.updateMany({ where: { id: projectId, status: "pictures_review" }, data: { status: "collecting_assets", picturesOkAt: new Date() } });
   if (!moved.count) return false;
   const sc = await db.scenario.findFirst({ where: { projectId, status: "approved" }, orderBy: { version: "desc" }, include: { scenes: { orderBy: { order: "asc" } } } });

@@ -5,6 +5,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { db } from "./db";
 import { claudeModel, hasClaudeCredentials } from "./ai";
 import { loadFile, localPath, saveFile } from "./storage";
+import { fetchStock, findStock, stockOn, usedStock } from "./stock";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { CARD_PX, LIPSYNC_LORA, LIPSYNC_PROMPT, TAKE_OFF_MAX, TAKE_REDO_MAX, lipsyncFrames, takeFraming, talkOf } from "./talking";
@@ -73,8 +74,8 @@ const faceInputs = (job: { id: string }, tag: string) => ({ scene: `sayandkeep_$
 type EditInfo = { sourceAssetId: string; inputPath: string; mark: Mark; scope: "normal" | "wide" };
 const editInfo = (job: { edit: unknown }) => job.edit as EditInfo;
 const editInput = (job: { id: string }, tag: string) => `sayandkeep_${tag}_edit_${job.id.slice(-6)}.png`;
-const STEP_TIMEOUT_MIN = { wake: 6, ready: 8, t2i: 20, copy: 5, i2v: 40, copy_up: 5, upscale: 50, edit: 10, copy_face: 5, face: 10, lipsync: 20 } as Record<string, number>;
-export const ACTIVE = ["wake", "ready", "start", "t2i", "copy", "i2v", "copy_up", "upscale", "edit", "copy_face", "face", "lipsync", "import"];
+const STEP_TIMEOUT_MIN = { stock: 15, wake: 6, ready: 8, t2i: 20, copy: 5, i2v: 40, copy_up: 5, upscale: 50, edit: 10, copy_face: 5, face: 10, lipsync: 20 } as Record<string, number>;
+export const ACTIVE = ["stock", "wake", "ready", "start", "t2i", "copy", "i2v", "copy_up", "upscale", "edit", "copy_face", "face", "lipsync", "import"];
 const READY_RETRY_SEC = 20;
 const START_COMFY_AFTER_MIN = 2;
 
@@ -101,8 +102,12 @@ async function sceneInfo(sceneId: string) {
   return { scene, project, tag: `${project.code}-S${pad(scene.order + 1)}` };
 }
 
-/** Queue a ComfyUI job for one AI scene (replacing a job still waiting for it). */
-export async function queueScene(sceneId: string, promptOverride?: string) {
+/**
+ * Queue a ComfyUI job for one AI scene (replacing a job still waiting for it).
+ * Tim 2026-12-07: a background of 내가 들어가는 영상 is looked for on Pixabay first (kind "stock", lib/stock.ts);
+ * `stock: false` (a fix of a drawn picture) goes straight to ComfyUI; `words`: what the customer wants instead.
+ */
+export async function queueScene(sceneId: string, promptOverride?: string, opts: { stock?: boolean; words?: string | null } = {}) {
   const { scene, project } = await sceneInfo(sceneId);
   if (scene.choice !== "ai_image" && scene.choice !== "ai_video") return null;
   if (project.aiProvider !== "comfyui") return null; // Atlas: Tim uses the prompt there
@@ -116,15 +121,19 @@ export async function queueScene(sceneId: string, promptOverride?: string) {
     const face = project.lookPhotoId && scene.face === "close" && project.aiRefConsent !== false ? project.lookPhotoId : null;
     // Tim 2026-12-04: before the customer approves the pictures, a moving scene is drawn as a picture
     // only; its clip is made from the approved picture afterwards (queueClip).
+    const kind = scene.choice === "ai_video" && project.picturesOkAt ? "video" : "image";
+    // the key is checked where the job runs (the Mac worker): Vercel, which queues most jobs, does not need it
+    const stock = kind === "image" && project.videoKind === "talking" && (opts.stock ?? true);
+    const edit = { ...(face ? { faceFix: face } : {}), ...(stock ? { stock: { words: opts.words?.trim() || null } } : {}) };
     return db.aiJob.create({
       data: {
         projectId: project.id,
         sceneId,
         provider: "comfyui",
-        kind: scene.choice === "ai_video" && project.picturesOkAt ? "video" : "image",
-        step: "wake",
+        kind: stock ? "stock" : kind,
+        step: stock ? "stock" : "wake",
         prompt: text,
-        edit: face ? { faceFix: face } : undefined,
+        edit: Object.keys(edit).length ? edit : undefined,
         seed: Math.floor(Math.random() * 2 ** 31),
       },
     });
@@ -275,6 +284,7 @@ async function advance(jobId: string): Promise<boolean> {
   if (!ACTIVE.includes(job.step)) return false;
   const { scene, project, tag } = await sceneInfo(job.sceneId);
   const add = (name: string) => (job.runs ? `${job.runs},${name}` : name);
+  if (job.kind === "stock") return stockStep(job, scene);
 
   // Waiting on a request: read its result.
   if (job.request) {
@@ -647,6 +657,32 @@ async function importTalk(jobId: string, code: string) {
   await db.event.create({ data: { projectId: job.projectId, type: "ai_job_done", detail: { sceneId: job.sceneId, kind: "lipsync", part: t.part } } });
   await maybeReady(job.projectId);
   return false;
+}
+
+/**
+ * Tim 2026-12-07: a talking background from Pixabay (lib/stock.ts). Found → a "visual" asset like a ComfyUI
+ * picture (tool "Pixabay"); nothing fits or anything fails → the same job goes on as a ComfyUI picture.
+ */
+async function stockStep(job: { id: string; projectId: string; sceneId: string; edit: unknown }, scene: { id: string; visual: string; narration: string }) {
+  const words = (job.edit as { stock?: { words?: string | null } } | null)?.stock?.words ?? null;
+  const toComfy = (why: string) => mark(job.id, { step: "wake", error: why }).then(() => db.aiJob.update({ where: { id: job.id }, data: { kind: "image" } })).then(() => true);
+  try {
+    if (!stockOn()) return toComfy("Pixabay 키 없음 — 그림으로 그림");
+    const exclude = await usedStock(job.projectId);
+    const pick = await findStock({ projectId: job.projectId, visual: scene.visual, narration: scene.narration, words, exclude });
+    if (!pick) return toComfy("Pixabay에 맞는 화면이 없어 그림으로 그림");
+    const { filePath, name } = await fetchStock(job.projectId, pick);
+    await addAsset({ sceneId: job.sceneId, kind: "visual", source: "ai", filePath, mime: "video/mp4", originalName: name, tool: "Pixabay" });
+    await mark(job.id, { step: "done", request: null, error: null });
+    // the record for a Content ID dispute: which clip, by whom, where
+    await db.event.create({
+      data: { projectId: job.projectId, type: "stock_used", detail: { sceneId: job.sceneId, pixabayId: pick.id, user: pick.user, page: pick.pageURL, duration: pick.duration, reason: pick.reason, words } },
+    });
+    await maybeReady(job.projectId);
+    return false;
+  } catch (e) {
+    return toComfy(`Pixabay 오류 — 그림으로 그림: ${e instanceof Error ? e.message : "알 수 없음"}`.slice(0, 300));
+  }
 }
 
 async function next(id: string, step: string) {

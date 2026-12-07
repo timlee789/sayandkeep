@@ -89,7 +89,9 @@ export async function startVideoFix(projectId: string, words: string, plan: Vide
     if (!s) continue;
     const prompt = await revisePrompt(s.aiPrompt ?? s.visual, x.request, true);
     await db.scene.update({ where: { id: s.id }, data: { aiPrompt: prompt } });
-    if (await queueScene(s.id, prompt)) done.push(x);
+    // a Pixabay background (talking) is looked for again with the words; a drawn picture is drawn again
+    const now = await db.sceneAsset.findFirst({ where: { sceneId: s.id, kind: "visual", status: { in: ["ok", "review"] } }, orderBy: { createdAt: "desc" }, select: { tool: true } });
+    if (await queueScene(s.id, prompt, { stock: now?.tool === "Pixabay", words: x.request })) done.push(x);
   }
   if (!done.length) return false;
   // the video is made again once the pictures are in (collect.maybeReady → render → back to the customer)

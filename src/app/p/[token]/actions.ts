@@ -533,7 +533,8 @@ export async function redoAsset(token: string, assetId: string, formData: FormDa
     const scene = await db.scene.findUniqueOrThrow({ where: { id: a.sceneId } });
     const prompt = note ? await revisePrompt(scene.aiPrompt ?? scene.visual, note, p.making === "v4") : (scene.aiPrompt ?? scene.visual);
     await db.scene.update({ where: { id: scene.id }, data: { aiPrompt: prompt } });
-    if (await queueScene(scene.id, prompt)) after(() => runAiJobs(project.id));
+    // Tim 2026-12-07: a Pixabay background is looked for again on Pixabay (with the words); a drawn picture is drawn again
+    if (await queueScene(scene.id, prompt, { stock: a.tool === "Pixabay", words: note })) after(() => runAiJobs(project.id));
   }
   refresh();
 }

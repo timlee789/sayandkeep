@@ -175,7 +175,9 @@ export async function addAsset(input: {
   // Design v4: Tim 2026-12-04 — the pictures are shown to the customer before the video (all on one
   // page, approved together); the clips made from them after that are not asked about.
   const v4 = scene.scenario.project.making === "v4";
-  const status = input.source === "ai" && (!v4 || (input.kind === "visual" && !scene.scenario.project.picturesOkAt && input.mime.startsWith("image/"))) ? "review" : "ok";
+  // Tim 2026-12-07: a Pixabay background clip (talking) is shown like a picture
+  const shown = input.mime.startsWith("image/") || input.tool === "Pixabay";
+  const status = input.source === "ai" && (!v4 || (input.kind === "visual" && !scene.scenario.project.picturesOkAt && shown)) ? "review" : "ok";
   const asset = await db.sceneAsset.create({
     data: {
       sceneId: scene.id,
