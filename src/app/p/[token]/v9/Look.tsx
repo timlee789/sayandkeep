@@ -9,6 +9,9 @@ import { readSeconds, showMinutes } from "@/lib/story";
 import { dollars } from "@/lib/customer";
 import { asKind, minutes, priceOf } from "@/lib/price";
 import { backToPhoto, backToStyle, lockLook, lookWords, pickLook, pickReader, pickVoice } from "../v9actions";
+import { VoicePickRow } from "./VoicePick";
+import { SelfReadRow } from "./SelfRead";
+import { scriptParts, scriptReadDone } from "@/lib/scriptRead";
 import { customerVoice, ownVoicePossible, readerOf, readingSize, type Reader } from "@/lib/reader";
 import { VOICES, voiceFile, voiceOf } from "@/lib/voices";
 import { MAX_AI_REDOS } from "@/lib/collect";
@@ -144,11 +147,12 @@ export async function LookStage({ token, found, who, exit, sp }: { token: string
     // 1) 누가 읽어 드릴까요?
     if (options.length > 1 && (!project.narrationVoice || sp?.reader === "1")) {
       const again = Boolean(project.narrationVoice);
+      // Tim 2026-12-06: [내 목소리] opens the decided script in a popup to read it now (7-step stories)
+      const parts = project.steps7 ? (await scriptParts(project.id)).map((p) => ({ no: p.no, text: p.text, sec: p.sec, readId: p.read?.id ?? null })) : [];
       return (
         <Shell who={who} step={2} back={again ? `/p/${encodeURIComponent(token)}` : project.steps7 ? exit : backToPhoto.bind(null, token)} map={{ ...map, at7: 2 }}>
-          <h1>{talking ? "어떤 목소리로 할까요?" : "누가 읽어 드릴까요?"}</h1>
-          <p className="k-lead">{talking ? "영상 속에서 말할 목소리예요." : "영상 속 이야기를 읽는 목소리예요."}</p>
-          <ReaderPick token={token} reader={again ? reader : null} options={options} size={size} talking={talking} />
+          {/* Tim 2026-12-06: no title or line above — the buttons say it */}
+          <ReaderPick token={token} reader={again ? reader : null} options={options} size={size} talking={talking} popup={project.steps7} voicePick={project.voicePick} parts={parts} />
           {!talking && !possible && spoke > 0 && project.textMode === "polished" && (
             <p className="k-mute" style={{ marginTop: 16 }}>다듬은 글이라 ‘제 목소리 그대로’는 쓸 수 없어요.</p>
           )}
@@ -156,33 +160,11 @@ export async function LookStage({ token, found, who, exit, sp }: { token: string
       );
     }
 
-    // 1b) DEC-045 3 대본 녹음 — 성우: which voice (listen, then pick); a pick goes on to 4 영상 준비
-    if (project.steps7 && reader === "typecast" && sp?.voice === "1" && VOICES.length > 0) {
-      return (
-        <Shell who={who} step={2} back={`/p/${encodeURIComponent(token)}?reader=1`} map={{ ...map, at7: 2 }}>
-          <h1>어떤 성우로 할까요?</h1>
-          <p className="k-lead">들어 보고 골라 주세요.</p>
-          <div className="k-stack">
-            {VOICES.map((v) => (
-              <div key={v.key} className={`k-voice${project.voicePick === v.key ? " on" : ""}`}>
-                <div>
-                  <b>{v.name}</b> <span className="k-mute k-small">{v.says}</span>
-                </div>
-                <audio controls preload="none" src={voiceFile(v)} aria-label={`${v.name} 목소리 듣기`} />
-                <form action={pickVoice.bind(null, token, v.key, "confirm")}>
-                  <Submit className={`k-btn${project.voicePick === v.key ? "" : " k-white"}`}>{project.voicePick === v.key ? "✓ 이 목소리로 할게요" : "이 목소리로 할게요"}</Submit>
-                </form>
-              </div>
-            ))}
-          </div>
-        </Shell>
-      );
-    }
-
     // 2) DEC-045 4 영상 준비 — the 7-step stories: kind · photo · reader · script · price · pay
     if (project.steps7) {
       return (
-        <Shell who={who} step={2} back={exit} map={map}>
+        // Tim 2026-12-06: ‹ 이전 goes back to 3 대본 녹음 (it went to 영상 리스트)
+        <Shell who={who} step={2} back={options.length > 1 ? `/p/${encodeURIComponent(token)}?reader=1` : exit} map={map}>
           <Prepare7
             token={token}
             pid={project.id}
@@ -193,6 +175,7 @@ export async function LookStage({ token, found, who, exit, sp }: { token: string
             photoSrc={photo ? `/api/file/showing/${photo.id}?t=${encodeURIComponent(token)}` : null}
             lookWords={project.lookWords}
             reader={reader}
+            readDone={reader === "self_read" && (await scriptReadDone(project.id))}
             readerOptions={options.length}
             voicePick={project.voicePick}
             paid={Boolean(project.paidAt)}
@@ -435,22 +418,54 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
 }
 
 const READER_TEXT: Record<Reader, { icon: IconName; name: string; says: (size: { blocks: number; minutes: number }, talking: boolean) => string }> = {
-  typecast: { icon: "speaker", name: "성우가 읽어요", says: () => "또렷하고 고른 목소리" },
+  typecast: { icon: "speaker", name: "성우 목소리", says: () => "또렷하고 고른 목소리" },
   self_original: { icon: "person", name: "제 목소리 그대로", says: () => "처음 녹음 그대로 · ‘음’ 소리도 들어가요" },
   self_read: {
     icon: "mic",
-    name: "제가 다시 읽을게요",
+    name: "내 목소리",
     says: (size, talking) => `${talking ? "대본을" : "글을"} 30초씩 ${size.blocks}번 · ${size.minutes}분쯤`,
   },
 };
 
 /** DEC-042 D2 (설계 1-2) — UI 새 옷: one row per choice (icon · name · one line); a tap saves it and goes on to the check. */
-function ReaderPick({ token, reader, options, size, talking = false }: { token: string; reader: Reader | null; options: Reader[]; size: { blocks: number; minutes: number }; talking?: boolean }) {
+function ReaderPick({
+  token,
+  reader,
+  options,
+  size,
+  talking = false,
+  popup = false,
+  voicePick = null,
+  parts = [],
+}: {
+  token: string;
+  reader: Reader | null;
+  options: Reader[];
+  size: { blocks: number; minutes: number };
+  talking?: boolean;
+  popup?: boolean; // Tim 2026-12-06 (7-step stories): [성우 목소리] opens the voices in a popup
+  voicePick?: string | null;
+  parts?: { no: number; text: string; sec: number; readId: string | null }[]; // Tim 2026-12-06: [내 목소리] reads them in a popup
+}) {
   return (
     <div>
       {options.map((key) => {
         const t = READER_TEXT[key];
         const on = reader === key;
+        if (key === "typecast" && popup && VOICES.length > 0)
+          return (
+            <VoicePickRow
+              key={key}
+              token={token}
+              name={t.name}
+              says={t.says(size, talking)}
+              on={on}
+              picked={voicePick}
+              voices={VOICES.map((v) => ({ key: v.key, name: v.name, says: v.says, gender: v.gender, src: voiceFile(v) }))}
+            />
+          );
+        if (key === "self_read" && popup && parts.length > 0)
+          return <SelfReadRow key={key} token={token} name={t.name} says={`대본을 ${parts.length}번에 나눠 읽어요 · ${size.minutes}분쯤`} on={on} parts={parts} />;
         return (
           <form key={key} action={pickReader.bind(null, token, key, "confirm")}>
             <button className={`k-opt${on ? " on" : ""}`} aria-pressed={on}>

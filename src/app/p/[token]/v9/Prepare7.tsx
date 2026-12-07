@@ -9,7 +9,7 @@ import type { Reader } from "@/lib/reader";
 import { lookWords, lockLook, pickKind } from "../v9actions";
 import { CheckThenGo, PhotoUpload, WordsSheet } from "./Parts";
 
-const READER_NAME: Record<Reader, string> = { typecast: "성우가 읽어요", self_original: "제 목소리 그대로", self_read: "제가 다시 읽을게요" };
+const READER_NAME: Record<Reader, string> = { typecast: "성우 목소리", self_original: "제 목소리 그대로", self_read: "내 목소리" };
 
 /**
  * 4 영상 준비 (DEC-043/044/045, 견본 v09): 그림 영상 or 말하는 영상 · 내 사진 · 동의 · 값 · [💳 $N 내고 시작].
@@ -25,6 +25,7 @@ export function Prepare7(props: {
   photoSrc: string | null;
   lookWords: string | null;
   reader: Reader;
+  readDone?: boolean; // Tim 2026-12-06: 내 목소리 — every part of the script was read in the popup
   readerOptions: number;
   voicePick: string | null;
   paid: boolean;
@@ -98,11 +99,12 @@ export function Prepare7(props: {
         <span className="k-opt-t">
           <b>{props.reader === "typecast" && voice ? `성우 ${voice.name}` : READER_NAME[props.reader]}</b>
           {props.reader === "typecast" && voice && <span>{voice.says}</span>}
+          {props.reader === "self_read" && props.readDone && <span>대본을 다 읽었어요</span>}
         </span>
         {props.readerOptions > 1 ? (
           <Link href={`/p/${encodeURIComponent(token)}?reader=1`}>바꾸기</Link>
         ) : (
-          props.reader === "typecast" && VOICES.length > 1 && <Link href={`/p/${encodeURIComponent(token)}?voice=1`}>바꾸기</Link>
+          props.reader === "typecast" && VOICES.length > 1 && <Link href={`/p/${encodeURIComponent(token)}?reader=1`}>바꾸기</Link>
         )}
       </div>
       <div className="k-pickd">

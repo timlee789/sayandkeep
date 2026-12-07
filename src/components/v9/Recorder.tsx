@@ -119,6 +119,10 @@ export function Recorder({
     else router.refresh();
   }
 
+  // small: an ordinary button, so it can sit with [글로 대본작성] in a grid (Tim 2026-12-06);
+  // what comes after the button (saving, the clip, an error) then takes the whole row.
+  const wide = small ? { gridColumn: "1 / -1" } : undefined;
+
   if (mode === "rec") {
     return (
       <div className="k-rec" role="dialog" aria-label="녹음 중">
@@ -139,7 +143,7 @@ export function Recorder({
 
   if (autoSend && mode === "sending") {
     return (
-      <div className="k-card" style={{ textAlign: "center" }}>
+      <div className="k-card" style={{ textAlign: "center", ...wide }}>
         <b>저장하는 중이에요…</b>
       </div>
     );
@@ -147,7 +151,7 @@ export function Recorder({
 
   if ((mode === "done" || mode === "sending") && clip) {
     return (
-      <div className="k-card k-stack">
+      <div className="k-card k-stack" style={wide}>
         <b>녹음했어요 · {fmt(clip.seconds)}</b>
         <span className="k-mute">[보내기]를 누르셔야 저장돼요.</span>
         <audio controls src={clip.url} style={{ width: "100%" }} />
@@ -166,7 +170,7 @@ export function Recorder({
 
   return (
     <>
-      {error && <p className="k-warn">{error}</p>}
+      {error && <p className="k-warn" style={wide}>{error}</p>}
       {small ? (
         <button type="button" className="k-btn k-primary" onClick={start}>
           <Icon name="mic" /> {label}

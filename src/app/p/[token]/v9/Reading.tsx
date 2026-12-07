@@ -3,6 +3,7 @@ import { Shell } from "@/components/v9/Shell";
 import { Submit } from "@/components/v9/Client";
 import SceneRecorder from "@/components/SceneRecorder";
 import { blocksFor } from "@/lib/readBlocks";
+import { db } from "@/lib/db";
 import { doneReading } from "../v9actions";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
@@ -21,6 +22,8 @@ export async function ReadingStage({ token, found, who, exit }: { token: string;
   const cur = blocks.find((b) => !b.rec) ?? null;
   const all = !cur;
   const fromOwn = project.narrationVoice === "self_original";
+  // Tim 2026-12-06: read already at 3 대본 녹음 — only what those readings could not give is here
+  const readFirst = project.narrationVoice === "self_read" && (await db.scriptRead.count({ where: { projectId: project.id, status: "ok" } })) > 0;
   const file = (id: string) => `/api/file/asset/${id}?t=${encodeURIComponent(token)}`;
   const pct = blocks.length ? Math.round((done.length / blocks.length) * 100) : 100;
   return (
@@ -42,7 +45,7 @@ export async function ReadingStage({ token, found, who, exit }: { token: string;
     >
       {/* UI 새 옷 (Tim 2026-12-05): a short title, where you are as "2 / 3", the block, the tips folded */}
       <h1>{all ? "다 읽으셨어요" : "소리 내어 읽어 주세요"}</h1>
-      <p className="k-lead">{all ? "아래 버튼을 눌러 주세요." : fromOwn ? "처음 녹음에서 찾지 못한 부분만이에요." : "이 목소리가 영상에 그대로 들어가요."}</p>
+      <p className="k-lead">{all ? "아래 버튼을 눌러 주세요." : fromOwn ? "처음 녹음에서 찾지 못한 부분만이에요." : readFirst ? "먼저 읽어 주신 녹음에서 잘 들리지 않은 부분만이에요." : "이 목소리가 영상에 그대로 들어가요."}</p>
       <div className="k-read-pos">
         <div className="k-meter" role="progressbar" aria-valuenow={done.length} aria-valuemin={0} aria-valuemax={blocks.length} aria-label="읽은 묶음">
           <i style={{ width: `${pct}%` }} />

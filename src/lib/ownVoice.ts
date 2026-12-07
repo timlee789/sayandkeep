@@ -19,6 +19,8 @@ import { addAsset, maybeReady } from "./collect";
  *   - 처음 녹음 그대로 (설계 1-2): each scene's words are found in the customer's first recording
  *     (word times + matching letters); a scene found well enough (OWN_MIN) is cut out of it, the
  *     others are read by the customer afterwards (back to "reading", only those scenes).
+ *   - 내 목소리 read before paying (Tim 2026-12-06, ScriptRead): each scene's words are found in those readings
+ *     the same way; a scene not found well enough is read by the customer afterwards ("reading").
  *   - The real-voice scenes of any video (sound "original"): where the quote is in the recording
  *     (clipStartSec/clipEndSec), so the edit uses that part and not the whole recording.
  * The pieces are saved as each scene's narration, as if read scene by scene: the lip-sync (②) and the
@@ -222,16 +224,26 @@ export async function cutVoice(projectId: string) {
       made.blocks++;
     }
 
-    // 2. The first recording: 처음 녹음 그대로, and the real-voice scenes of any video
+    // 2. The first recording: 처음 녹음 그대로, and the real-voice scenes of any video;
+    //    Tim 2026-12-06: or the script read in the popup at 3 대본 녹음 (내 목소리), keyed "read:<id>"
     const own = project.narrationVoice === "self_original";
+    const reads = project.narrationVoice === "self_read" ? await db.scriptRead.findMany({ where: { projectId, status: "ok" }, orderBy: { no: "asc" } }) : [];
     const now = (await load())!;
     const has = (s: (typeof now.scenes)[number]) => s.assets.some((a) => a.kind === "narration");
     const want = now.scenes.filter(
-      (s) => !has(s) && ((own && readLine(s)) || (s.sound === "original" && s.originalTellingId && s.originalQuote?.trim() && s.clipTellingId !== s.originalTellingId)),
+      (s) =>
+        !has(s) &&
+        (((own || reads.length > 0) && readLine(s)) || (s.sound === "original" && s.originalTellingId && s.originalQuote?.trim() && s.clipTellingId !== s.originalTellingId)),
     );
     if (want.length) {
-      const tellings = await db.telling.findMany({ where: { projectId, audioPath: { not: null } }, orderBy: { createdAt: "asc" } });
       const heard = new Map<string, { ch: Ch[]; dur: number; src: string }>();
+      for (const r of reads) {
+        const src = await localPath(r.audioPath);
+        const dur = await seconds(src);
+        const wt = await wordTimesLogged(projectId, await readFile(src), r.audioMime, dur);
+        if (wt?.words.length) heard.set(`read:${r.id}`, { ch: heardChars(wt.words), dur, src });
+      }
+      const tellings = await db.telling.findMany({ where: { projectId, audioPath: { not: null } }, orderBy: { createdAt: "asc" } });
       for (const t of tellings) {
         if (!own && !want.some((s) => s.originalTellingId === t.id)) continue;
         const src = await localPath(t.audioPath!);
@@ -241,7 +253,12 @@ export async function cutVoice(projectId: string) {
       }
       for (const s of want) {
         const quote = s.sound === "original" && s.originalQuote?.trim() ? s.originalQuote : readLine(s);
-        const pool = s.sound === "original" && s.originalTellingId ? [s.originalTellingId] : [...heard.keys()];
+        const pool =
+          s.sound === "original" && s.originalTellingId
+            ? [s.originalTellingId]
+            : reads.length > 0
+              ? [...heard.keys()].filter((k) => k.startsWith("read:"))
+              : [...heard.keys()];
         let best: { id: string; s: number; e: number; score: number } | null = null;
         for (const id of pool) {
           const h = heard.get(id);
@@ -252,13 +269,24 @@ export async function cutVoice(projectId: string) {
           made.missing++;
           continue;
         }
-        await db.scene.update({ where: { id: s.id }, data: { clipTellingId: best.id, clipStartSec: best.s, clipEndSec: best.e } });
-        made.clips++;
-        if (!own) continue; // a real-voice scene of a narrator video: the edit cuts it (autoEdit)
+        const fromRead = best.id.startsWith("read:");
+        if (!fromRead) {
+          await db.scene.update({ where: { id: s.id }, data: { clipTellingId: best.id, clipStartSec: best.s, clipEndSec: best.e } });
+          made.clips++;
+          if (!own) continue; // a real-voice scene of a narrator video: the edit cuts it (autoEdit)
+        }
         const out = path.join(dir, `own_${s.order}.m4a`);
         await cutAudio(heard.get(best.id)!.src, best.s, best.e, out);
         const key = await saveFile(projectId, "audio/mp4", await readFile(out));
-        const a = await addAsset({ sceneId: s.id, kind: "narration", source: "customer", filePath: key, mime: "audio/mp4", originalName: `own_scene${pad(s.order + 1)}.m4a`, tool: "own_voice" });
+        const a = await addAsset({
+          sceneId: s.id,
+          kind: "narration",
+          source: "customer",
+          filePath: key,
+          mime: "audio/mp4",
+          originalName: `${fromRead ? "read" : "own"}_scene${pad(s.order + 1)}.m4a`,
+          tool: fromRead ? "script_read" : "own_voice",
+        });
         await db.sceneAsset.update({ where: { id: a.id }, data: { match: best.score } });
         made.pieces++;
       }

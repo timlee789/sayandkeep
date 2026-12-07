@@ -26,6 +26,10 @@ export async function GET(request: Request, ctx: RouteContext<"/api/file/[kind]/
     const pack = await db.youtubePack.findUnique({ where: { projectId: pid } });
     const path = Array.isArray(pack?.thumbs) ? (pack.thumbs as string[])[Number(n)] : undefined;
     if (pack && path) file = { projectId: pack.projectId, path, mime: "image/png" };
+  } else if (kind === "read") {
+    // Tim 2026-12-06: 3 대본 녹음 · [내 목소리] — one part of the decided script, read by the customer
+    const r = await db.scriptRead.findUnique({ where: { id } });
+    if (r) file = { projectId: r.projectId, path: r.audioPath, mime: r.audioMime };
   } else if (kind === "voice") {
     const t = await db.telling.findUnique({ where: { id } });
     if (t?.audioPath) file = { projectId: t.projectId, path: t.audioPath, mime: t.audioMime ?? "audio/webm" };

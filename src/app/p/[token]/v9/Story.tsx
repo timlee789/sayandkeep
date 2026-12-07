@@ -171,16 +171,8 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
     const perTake = Math.min(600, left);
     return frame(
       <>
-        {/* UI 새 옷 (Tim 2026-12-05): the title is the topic, one plain line; the length guide sits under the button */}
-        {project.topic ? (
-          <h1>‘{project.topic}’,<br />말씀해 주세요</h1>
-        ) : (
-          <>
-            <h1>남기고 싶은 이야기를 들려주세요</h1>
-            <p className="k-lead">예: 처음 미국에 온 날 · 어머니 이야기</p>
-          </>
-        )}
-        <p className="k-lead">편하게, 생각나는 대로요.</p>
+        {/* Tim 2026-12-06: no guide text here — the step name says it; only a topic chosen earlier is shown */}
+        {project.topic && <h1>‘{project.topic}’,<br />말씀해 주세요</h1>}
         {left <= 0 ? (
           <p className="k-warn">
             이 이야기는 녹음을 30분까지 받아요. 다 채우셨어요. 아래 [다 했어요]를 눌러 주세요. 남은 이야기는 다음 편에서 하시면 돼요.
@@ -218,33 +210,30 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
             />
           </div>
         )}
-        {left > 0 && <Recorder token={token} part="story" maxSec={perTake} autoSend label={n > 0 ? "이어서 말하기" : "눌러서 말하기"} />}
-        {left > 0 && (
-          <p className="k-mute" style={{ textAlign: "center", margin: "6px 0 0" }}>
-            {project.targetSec > 360 ? "15–30분" : project.targetSec > 180 ? "10–20분" : "5–10분"}이면 충분해요 · 나눠 하셔도 돼요
-          </p>
-        )}
-        <div className="k-row">
-          <WriteSheet k={`${project.id}:story`} title="글로 써 주세요" action={writeStory.bind(null, token)} placeholder="생각나는 대로 적으시면 돼요." />
-          {!v4 && <PhotoButton token={token} />}
+        {/* Tim 2026-12-06: [말로 대본작성] over [글로 대본작성], the same size (no big round mic) */}
+        <div className="k-say">
+          {left > 0 && <Recorder token={token} part="story" maxSec={perTake} autoSend small label="말로 대본작성" />}
+          <WriteSheet k={`${project.id}:story`} title="글로 써 주세요" label="글로 대본작성" action={writeStory.bind(null, token)} placeholder="생각나는 대로 적으시면 돼요." />
         </div>
+        {/* Tim 2026-12-06: the next step sits right under [글로 대본작성] (not at the bottom), in its own shape and colour */}
+        {n > 0 &&
+          (voices > 0 ? (
+            <ConfirmButton
+              className="k-btn k-next"
+              label={DONE_TELLING}
+              title="글로 만들어 보여 드릴까요?"
+              body="말씀을 글로 옮기고, 잘 안 들린 곳은 먼저 여쭤 볼게요."
+              yes="네, 부탁해요"
+              no="더 할게요"
+              action={doneTelling.bind(null, token)}
+            />
+          ) : (
+            <form action={doneTelling.bind(null, token)}>
+              <Submit className="k-btn k-next">{DONE_TELLING}</Submit>
+            </form>
+          ))}
+        {!v4 && <PhotoButton token={token} />}
       </>,
-      n > 0 ? (
-        voices > 0 ? (
-          <ConfirmButton
-            label="다 했어요 · 이야기 보여주기"
-            title="글로 만들어 보여 드릴까요?"
-            body="말씀을 글로 옮기고, 잘 안 들린 곳은 먼저 여쭤 볼게요."
-            yes="네, 부탁해요"
-            no="더 할게요"
-            action={doneTelling.bind(null, token)}
-          />
-        ) : (
-          <form action={doneTelling.bind(null, token)}>
-            <Submit>다 했어요 · 이야기 보여주기</Submit>
-          </form>
-        )
-      ) : undefined,
     );
   }
 
@@ -306,32 +295,15 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
     const said = (await db.telling.count({ where: { projectId: project.id, part: "story", excluded: false, kind: "voice" } })) > 0;
     return frame(
       <>
+        {/* Tim 2026-12-06: no note above the text and no question under it — the two buttons say it */}
         <h1>{said ? "말씀하신 글" : "쓰신 글"}</h1>
-        <div className="k-note">
-          {said ? (
-            <>
-              <b>이 글은</b>말씀하신 그대로예요. ‘음, 그러니까’ 같은 말과 되풀이만 뺐어요. 잘못 적힌 곳은 직접 고치세요.
-            </>
-          ) : (
-            <>
-              <b>이 글은</b>쓰신 그대로예요. 고칠 곳은 직접 고치세요.
-            </>
-          )}
-        </div>
         <EditText
           title={project.topic ?? ""}
           initial={own.paragraphs.map((p) => p.text).join("\n\n")}
           foot={
-            <>
-              <p className="k-time">
-                <LengthLine sec={sec} target={project.targetSec} kind={project.steps7 ? asKind(project.videoKind) : null} />
-              </p>
-              <p style={{ marginTop: 18, fontWeight: 700 }}>
-                이 글을 AI가 다듬어 드릴까요,
-                <br />
-                아니면 이대로 쓰실까요?
-              </p>
-            </>
+            <p className="k-time">
+              <LengthLine sec={sec} target={project.targetSec} kind={project.steps7 ? asKind(project.videoKind) : null} />
+            </p>
           }
           choices={[
             { label: "✨ AI가 다듬어 주세요", action: askPolish.bind(null, token), primary: true },
@@ -511,9 +483,16 @@ function TextView({ title, paragraphs }: { title: string; paragraphs: string[] }
   );
 }
 
-function WriteSheet({ k, title, action, placeholder }: { k: string; title: string; action: (f: FormData) => Promise<void>; placeholder?: string }) {
+/** Tim 2026-12-06: the way out of 1 대본 작성 — a check, the words, an arrow. */
+const DONE_TELLING = (
+  <>
+    <Icon name="check" /> 다 했어요 · 다음 단계로 <Icon name="chev" />
+  </>
+);
+
+function WriteSheet({ k, title, label = "글로 쓰기", action, placeholder }: { k: string; title: string; label?: string; action: (f: FormData) => Promise<void>; placeholder?: string }) {
   return (
-    <SheetButton label={<><Icon name="pen" /> 글로 쓰기</>} closeOnSubmit>
+    <SheetButton label={<><Icon name="pen" /> {label}</>} closeOnSubmit>
       <h3>{title}</h3>
       <form action={action} className="k-stack">
         <KeepText k={k} placeholder={placeholder} />

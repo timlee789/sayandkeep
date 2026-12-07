@@ -36,6 +36,20 @@ export function SayOrWrite({ token, k, onWords, busy }: { token: string; k: stri
   );
 }
 
+/** Tim 2026-12-06: a word that was not heard well is fixed by typing it — saying it again could be misheard again. */
+export function WriteOnly({ k, onWords, busy, placeholder }: { k: string; onWords: (w: string) => void; busy?: boolean; placeholder?: string }) {
+  const [words, setWords] = useKeptText(k);
+  const w = (words ?? "").trim();
+  return (
+    <div className="k-stack">
+      <textarea className="k-input" value={words ?? ""} placeholder={placeholder} onChange={(e) => setWords(e.target.value)} autoFocus />
+      <button type="button" className="k-btn k-primary" disabled={busy || !w} onClick={() => { setWords(null); onWords(w); }}>
+        {busy ? "잠시만요…" : "보내기"}
+      </button>
+    </div>
+  );
+}
+
 // --- A2 잘 안 들린 곳 ---------------------------------------------------------
 
 export function UnclearCard({
@@ -81,9 +95,9 @@ export function UnclearCard({
         {spot.whole ? "이 부분이 잘 안 들렸어요." : <>‘{spot.heard}’(으)로 들렸어요. 맞나요?</>}
       </p>
       <div className="k-stack">
-        <div className="k-row">
+        <div className="k-row k-row-fit">
           <button type="button" className="k-btn k-white" disabled={pending} onClick={() => start(() => unclearRemove(token, spot.id))}>그 부분은 빼 주세요</button>
-          <button type="button" className="k-btn k-white" disabled={pending} onClick={() => setOpen(true)}>🎤 {spot.whole ? "다시 말할게요" : "고칠게요"}</button>
+          <button type="button" className="k-btn k-white" disabled={pending} onClick={() => setOpen(true)}>고칠게요</button>
         </div>
         {!spot.whole && (
           <button type="button" className="k-btn k-primary" disabled={pending} onClick={() => start(() => unclearOk(token, spot.id))}>
@@ -92,8 +106,8 @@ export function UnclearCard({
         )}
       </div>
       <Sheet open={open} onClose={() => setOpen(false)}>
-        <h3>{spot.whole ? "그 부분을 다시 말씀해 주세요" : `‘${spot.heard}’ 대신 뭐라고 하셨나요?`}</h3>
-        <SayOrWrite token={token} k={`unclear:${spot.id}`} busy={pending} onWords={(w) => start(async () => { await unclearFix(token, spot.id, w); setOpen(false); })} />
+        <h3>{spot.whole ? "그 부분을 글로 써 주세요" : `‘${spot.heard}’ 대신 맞는 말을 써 주세요`}</h3>
+        <WriteOnly k={`unclear:${spot.id}`} busy={pending} placeholder={spot.whole ? "하신 말씀을 적어 주세요" : "맞는 말"} onWords={(w) => start(async () => { await unclearFix(token, spot.id, w); setOpen(false); })} />
         <button type="button" className="k-btn k-white" onClick={() => setOpen(false)}>닫기</button>
       </Sheet>
     </>

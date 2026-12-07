@@ -42,13 +42,16 @@ import { isLook, lockAndStart, writeCharacter } from "@/lib/look";
 import { isReader, ownVoicePossible, readerOf } from "@/lib/reader";
 import { youtubeLink } from "@/lib/youtubeLink";
 import { VOICES, voiceOf } from "@/lib/voices";
+import { scriptReadDone } from "@/lib/scriptRead";
 import { approvePictures, picturesUnseen } from "@/lib/pictures";
 import { DIFFERENT_DAYS } from "@/lib/texts";
 
 /** Customer UI v9 actions. Every one checks the link and the step it is allowed in. */
 async function ctx(token: string, ...statuses: string[]) {
   const found = await resolveToken(token);
-  if (!found || found.participant.role !== "subject" || found.project.flow !== "v9") throw new Error("이 링크로는 할 수 없는 일입니다.");
+  // Tim 2026-12-06: an old page (its link replaced when the story was opened again) says what to do
+  if (!found) throw new Error("이 화면은 지난 링크예요. 영상 리스트에서 이야기를 다시 열어 주세요.");
+  if (found.participant.role !== "subject" || found.project.flow !== "v9") throw new Error("이 링크로는 할 수 없는 일입니다.");
   if (statuses.length && !statuses.includes(found.project.status)) throw new Error("지금은 할 수 없는 일이에요. 화면을 새로 열어 주세요.");
   return found;
 }
@@ -262,8 +265,6 @@ export async function pickReader(token: string, who: string, then?: string) {
   if (who === "self_original" && !(await ownVoicePossible(project))) throw new Error("처음 녹음 그대로는 ‘말씀 그대로’ 글을 녹음으로 말씀하신 경우에만 쓸 수 있어요.");
   await db.project.update({ where: { id: project.id }, data: { narrationVoice: who } });
   await logEvent(project.id, "reader_picked", { who });
-  // DEC-045: 3 대본 녹음 — a 성우 is picked by voice right here, before 4 영상 준비
-  if (then === "confirm" && who === "typecast" && project.steps7 && VOICES.length > 0) redirect(`/p/${encodeURIComponent(token)}?voice=1`);
   if (then === "confirm") redirect(`/p/${encodeURIComponent(token)}`);
   refresh();
 }
@@ -289,6 +290,25 @@ export async function pickVoice(token: string, key: string, then?: string) {
   await logEvent(project.id, "voice_picked", { key });
   if (then === "confirm") redirect(`/p/${encodeURIComponent(token)}`);
   refresh();
+}
+
+/** Tim 2026-12-06: 3 대본 녹음 — [성우 목소리] opens a popup of voices; a pick sets 성우 and the voice, then 4 영상 준비. */
+export async function pickTypecastVoice(token: string, key: string) {
+  const { project } = await ctx(token, "look_confirm");
+  if (project.videoKind === "talking" || !voiceOf(key)) throw new Error("목소리를 다시 골라 주세요.");
+  await db.project.update({ where: { id: project.id }, data: { narrationVoice: "typecast", voicePick: key } });
+  await logEvent(project.id, "reader_picked", { who: "typecast" });
+  await logEvent(project.id, "voice_picked", { key });
+  redirect(`/p/${encodeURIComponent(token)}`);
+}
+
+/** Tim 2026-12-06: 3 대본 녹음 — [내 목소리]: every part of the decided script is read in the popup → 내 목소리, then 4 영상 준비. */
+export async function doneScriptRead(token: string) {
+  const { project } = await ctx(token, "look_confirm");
+  if (!project.steps7 || !(await scriptReadDone(project.id))) throw new Error("아직 읽지 않은 부분이 있어요.");
+  await db.project.update({ where: { id: project.id }, data: { narrationVoice: "self_read" } });
+  await logEvent(project.id, "reader_picked", { who: "self_read", readFirst: true });
+  redirect(`/p/${encodeURIComponent(token)}`);
 }
 
 // Tim 2026-12-04: the pictures first, then the video -----------------------------------

@@ -135,7 +135,7 @@ body {
 .L .wrap { max-width: 1040px; margin: 0 auto; padding: 0 22px; }
 .L .bar { position: sticky; top: 0; z-index: 5; background: rgba(251,248,242,.92); backdrop-filter: blur(8px); border-bottom: 1px solid #ebe3d4; }
 .L .bar .wrap { display: flex; align-items: center; justify-content: space-between; height: 64px; }
-.L .logo { font-family: var(--serif); font-weight: 700; font-size: 1.05em; letter-spacing: .02em; color: var(--deep); }
+.L .logo { font-family: var(--serif); font-weight: 700; font-size: 1.05em; letter-spacing: .02em; color: var(--deep); text-decoration: none; }
 .L .logo i { font-style: normal; color: var(--gold); }
 .L .bar-r { display: flex; gap: 10px; align-items: center; }
 .L .bar .k-help { border: 2px solid var(--teal); color: var(--teal); background: #fff; border-radius: 999px; padding: 6px 16px; font-size: .8em; font-weight: 800; }
@@ -551,7 +551,7 @@ body {
 .k .k-vbtn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; }
 .k.k7 .k-row .k-btn { white-space: nowrap; }
 
-/* DEC-045 (견본 v09): the signed-out home — [들어가기] in the top bar, the seven steps as closed rows */
+/* DEC-045 (견본 v09): the signed-out home — [시작하기] in the top bar, the seven steps as closed rows */
 .L .bar .inb { border: 2px solid var(--deep); background: var(--deep); color: #fff; border-radius: 999px; padding: 6px 16px; font-size: .8em; font-weight: 800; text-decoration: none; white-space: nowrap; }
 .L .land7 { max-width: 560px; padding: 0 22px 34px; }
 .L .land7-h { text-align: center; color: var(--mute); margin: 0 0 8px; font-size: .9em; }
@@ -574,3 +574,23 @@ body {
 .k .k-pic-row .k-btn, .k .k-pic-row .k-pic-bg .k-btn { width: auto; min-height: 44px; padding: 6px 14px; font-size: calc(var(--fs) * .8); }
 .k .k-pic-row .k-pic-bg { display: contents; }
 .k .k-pic-row .k-note { flex-basis: 100%; }
+/* Tim 2026-12-06: [말로 대본작성] over [글로 대본작성] inside the open step — one under the other, full width */
+.k .k-say { display: grid; gap: 10px; margin-top: 14px; }
+/* Tim 2026-12-06: [다 했어요 · 다음 단계로] — not teal, not white: a deep-gold pill, set apart from the two buttons above */
+.k .k-btn.k-next { margin-top: 18px; background: #8b6a33; color: #fff; border-radius: 999px; box-shadow: 0 8px 18px -10px rgba(139,106,51,.8); }
+.k .k-btn.k-next:active { background: #74582a; }
+/* Tim 2026-12-06: two buttons side by side inside an open step fit the phone — the longer label goes to two lines */
+.k .k-row.k-row-fit { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.k .k-row.k-row-fit .k-btn { padding: 10px 8px; white-space: normal; word-break: keep-all; }
+/* Tim 2026-12-06: the AI 성우 popup — one row per voice: ▶ · name and one line · [고르기] */
+.k .k-vlist { display: grid; gap: 8px; }
+.k .k-vrow { display: flex; align-items: center; gap: 12px; background: #fff; border: 2px solid var(--line); border-radius: 16px; padding: 8px 10px; }
+.k .k-vrow.on { border-color: var(--teal); background: #f2faf8; }
+.k .k-vplay { flex: none; width: 48px; height: 48px; border-radius: 50%; background: var(--teal-l); color: var(--teal); display: flex; align-items: center; justify-content: center; font-size: 22px; border: 0; cursor: pointer; }
+.k .k-vplay.on { background: var(--teal); color: #fff; }
+.k .k-vname { flex: 1; min-width: 0; line-height: 1.3; }
+.k .k-vname b { display: block; font-weight: 800; }
+.k .k-vname span { display: block; color: var(--mute); font-size: calc(var(--fs) * .72); }
+.k .k-vpick { flex: none; min-height: 44px; padding: 0 14px; border-radius: 999px; background: var(--teal); color: #fff; font-weight: 800; border: 0; cursor: pointer; font-size: calc(var(--fs) * .8); }
+.k .k-vrow.on .k-vpick { background: #fff; color: var(--teal); border: 2px solid var(--teal); }
+.k .k-vpick:disabled { opacity: .5; }

@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { helpPhone } from "@/lib/customer";
 import { HelpButton } from "./Client";
-import { LandingFoot, MakerCard, PromiseStrip } from "./Promise";
-import { Listen } from "./Listen";
+import { LandingFoot } from "./Promise";
 import { Icon } from "./Icons";
 import { STEPS7 } from "./steps";
 import { dollars } from "@/lib/customer";
@@ -17,6 +16,9 @@ import { FREE_PICTURE_FIXES, FREE_VIDEO_FIXES, PICTURE_FIX_CENTS, VIDEO_FIX_CENT
  * DEC-042 D6: under the service cards, three promises, who makes the videos, and a small footer.
  * DEC-045 (Tim 2026-12-06, 견본 v09): [들어가기] in the top bar; under the picture the seven steps, closed, each
  * opening to one line. The kind of video and its price are chosen at 4 영상 준비, so no service cards here.
+ * Tim 2026-12-06 (after the deploy): the logo goes home; no sample picture, no voice clip, no promise box;
+ * the title is just "말씀, 글을 영상으로". Then: both buttons say [시작하기], and no line under the title.
+ * Then: no line above the steps or under the button, no maker card; "우리의 약속 보기" lives in [도움].
  */
 
 
@@ -64,15 +66,15 @@ export async function Landing() {
     <div className="L" data-k>
       <header className="bar">
         <div className="wrap">
-          <span className="logo">
+          <Link className="logo" href="/" aria-label="SayAndKeep 처음 화면">
             Say<i>&amp;</i>Keep
-          </span>
+          </Link>
           <span className="bar-r">
             <span className="k" style={{ display: "contents" }}>
               <HelpButton phone={helpPhone()} more={<More />} />
             </span>
             <Link className="inb" href="/start">
-              들어가기
+              시작하기
             </Link>
           </span>
         </div>
@@ -80,24 +82,10 @@ export async function Landing() {
 
       <main>
         <div className="wrap hero2">
-          <figure className="hero2-pic">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/samples/hero.jpg" alt="견본 영상의 한 장면: 창가에 앉은 팀(Tim)" />
-            <figcaption>견본 장면</figcaption>
-          </figure>
-          <h1>
-            말씀하시면,
-            <br />
-            영상으로 남겨 드려요
-          </h1>
-          <p className="lead">휴대폰에 대고 이야기만 하세요.</p>
-          <Listen src="/samples/listen.m4a" label="팀(Tim)의 목소리" sec={10} />
+          <h1>말씀, 글을 영상으로</h1>
         </div>
-        {/* DEC-045 (견본 v09): before 들어가기 the page shows the whole way — the seven steps, each opens to one line */}
+        {/* DEC-045 (견본 v09): before 시작하기 the page shows the whole way — the seven steps, each opens to one line */}
         <div className="wrap k land7">
-          <p className="land7-h">
-            위 <b>[들어가기]</b>로 시작하거나 이어서 하세요
-          </p>
           {STEPS7.map((name, i) => (
             <details key={name} className="land7-step">
               <summary className="k-acc-row next">
@@ -114,15 +102,10 @@ export async function Landing() {
             </details>
           ))}
           <Link className="k-btn k-primary" href="/start" style={{ marginTop: 20 }}>
-            들어가기 · 전화번호로
+            시작하기
           </Link>
-          <p className="k-mute" style={{ textAlign: "center", marginTop: 8 }}>
-            비밀번호는 없어요. 처음이시면 새로 시작하고, 전에 하셨으면 이어서 해요.
-          </p>
         </div>
         <div className="wrap">
-          <PromiseStrip />
-          <MakerCard />
           <LandingFoot />
         </div>
       </main>
@@ -166,7 +149,7 @@ function More() {
         견본으로 눌러 보기 (로그인 없이, 무료)
       </Link>
       <Link className="k-link" href="/promise" style={{ display: "block", textAlign: "center", marginTop: 10 }}>
-        우리의 약속 (환불 · 고치기 · 사진)
+        우리의 약속 보기 ›
       </Link>
     </div>
   );

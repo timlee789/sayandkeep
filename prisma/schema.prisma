@@ -93,6 +93,7 @@ model Project {
   payment      Payment?
   youtube      YoutubePack?
   texts        TextTodo[]
+  scriptReads  ScriptRead[]
 }
 
 /// Tim 2026-12-04: texts to the customer. There is no SMS service yet: Tim sends them by hand
@@ -643,4 +644,22 @@ model WorkerBeat {
   at        DateTime // last beat from the worker
   relayOk   Boolean // relay heartbeat was fresh at that beat
   updatedAt DateTime @updatedAt
+}
+
+/// Tim 2026-12-06 (7-step 3 대본 녹음 · [내 목소리]): the customer reads the decided script in a popup before
+/// paying, one part (about 30 seconds) at a time. After the scenes are made, the Mac worker finds each scene's
+/// words in these readings and cuts them (lib/ownVoice.ts); what it cannot find, the customer reads later.
+model ScriptRead {
+  id            String   @id @default(cuid())
+  projectId     String
+  project       Project  @relation(fields: [projectId], references: [id])
+  participantId String?
+  no            Int // part number, 1.. (lib/scriptRead.ts readParts)
+  text          String // the words of the part as shown when it was read
+  audioPath     String
+  audioMime     String
+  status        String   @default("ok") // ok | replaced (read again)
+  createdAt     DateTime @default(now())
+
+  @@index([projectId, status])
 }
