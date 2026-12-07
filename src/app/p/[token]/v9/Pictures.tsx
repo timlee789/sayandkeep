@@ -10,10 +10,10 @@ import { FREE_PICTURE_FIXES, MAX_PICTURE_FIXES, PICTURE_FIX_CENTS } from "@/lib/
 import { ExtraBar } from "@/components/v9/ExtraBar";
 import { dollars } from "@/lib/customer";
 import { customerVoice } from "@/lib/reader";
-import { picturesUnseen, picturesViewed } from "@/lib/pictures";
+import { partsOk, pictureParts, picturesUnseen, picturesViewed } from "@/lib/pictures";
 import { fixRunning } from "@/lib/sceneFix";
 import { DIFFERENT_DAYS, KEEP_FILES_DAYS, koWhen as when, PICTURE_HOURS, stillBefore, UNSEEN_FREE_SCENES } from "@/lib/texts";
-import { changeStock, clearYoutubeLink, nextStock, okPictures, redoPicture, reportDifferent, saveYoutubeLink } from "../v9actions";
+import { changeStock, clearYoutubeLink, nextStock, okPictures, okPicturesPart, redoPicture, reportDifferent, saveYoutubeLink } from "../v9actions";
 import { BackgroundPhoto, WordsSheet } from "./Parts";
 import { SceneFix } from "./SceneFix";
 
@@ -41,6 +41,10 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
   if (!p) return frame(<p>잠시만요.</p>);
   const url = (id: string) => `/api/file/asset/${id}?t=${encodeURIComponent(token)}`;
   const list = `/p/${token}`;
+  // Tim 2026-12-07: a long story (past about 3 minutes) is shown and approved 5 scenes at a time
+  const parts = pictureParts(p.rows.map((r) => r.scene.durationSec));
+  const partOf = (sceneNo: number) => parts.findIndex((x) => x.includes(sceneNo - 1)) + 1;
+  const backTo = (sceneNo: number) => (parts.length > 1 ? `${list}?part=${partOf(sceneNo)}` : list);
   const fixing = await fixRunning(p.rows.map((r) => r.scene.id));
   const fixingScene = (id: string) => fixing.some((f) => f.sceneId === id);
   const saying = (s: (typeof p.rows)[number]["scene"]) => (s.sound === "original" ? s.originalQuote : s.narration) || "";
@@ -62,7 +66,7 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
             {open.redos < FREE_PICTURE_FIXES ? `이 장면은 ${FREE_PICTURE_FIXES - open.redos}번 더 무료로 바꿔요.` : `더 바꾸면 한 번에 ${dollars(PICTURE_FIX_CENTS)} · 완성 때 한 번에 받아요.`}
           </p>
           <div className="k-stack" style={{ marginTop: 16 }}>
-            <Link href={list} className="k-btn k-primary">
+            <Link href={backTo(n)} className="k-btn k-primary">
               이 화면 좋아요
             </Link>
             {left > 0 ? (
@@ -78,7 +82,7 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
           </div>
         </>,
         undefined,
-        list,
+        backTo(n),
       );
     }
     return frame(
@@ -100,17 +104,23 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
         }
         before={v.parentAssetId ? url(v.parentAssetId) : undefined}
         fixed={v.parentAssetId ? { plan: v.editPlan, mark: v.mark as { cx: number; cy: number; rx: number; ry: number } | null } : undefined}
-        okHref={list}
+        okHref={backTo(n)}
         limit={
           <WordsSheet token={token} pid={project.id} label="마음에 안 들어요" title="어떤 점이 마음에 안 드세요?" hint="담당자가 보고 연락드릴게요." act={redoPicture.bind(null, token, v.id)} />
         }
       />,
       undefined,
-      list,
+      backTo(n),
     );
   }
 
   const until = project.picturesAt ? new Date(project.picturesAt.getTime() + PICTURE_HOURS * 3600 * 1000) : null;
+  const okParts = parts.length > 1 ? await partsOk(project.id, project.picturesAt) : [];
+  const asked = Number(Array.isArray(sp.part) ? sp.part[0] : sp.part);
+  const firstOpen = parts.findIndex((_, k) => !okParts.includes(k + 1)) + 1 || parts.length;
+  const part = parts.length > 1 ? (Number.isInteger(asked) && asked >= 1 && asked <= parts.length ? asked : firstOpen) : 1;
+  const inPart = new Set(parts[part - 1] ?? p.rows.map((_, k) => k));
+  const allBefore = parts.slice(0, -1).every((_, k) => okParts.includes(k + 1));
   const moving = p.rows.filter((r) => r.scene.choice === "ai_video" && r.latestVisual?.source !== "customer").length;
   // DEC-038 ②: the person card (the customer's photo on white) is shown with the backgrounds
   const talking = project.videoKind === "talking";
@@ -120,7 +130,7 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
   return frame(
     <>
       {fixing.length > 0 && <AutoRefresh every={4000} />}
-      <h1>{talking ? "배경 그림과 말하는 모습이 나왔어요" : "장면 그림이 나왔어요"}</h1>
+      <h1>{talking ? "배경 영상과 말하는 모습이 나왔어요" : "장면 그림이 나왔어요"}</h1>
       {card && (
         <div className="k-card" style={{ display: "flex", gap: 12, alignItems: "center" }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -152,8 +162,19 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
         </p>
       )}
       {fixing.length > 0 && <p className="k-note">✏️ 그림을 고치고 있어요. 다 되면 이 화면에 바로 보여 드려요.</p>}
+      {parts.length > 1 && (
+        <nav className="k-parts" aria-label="장면 묶음">
+          {parts.map((x, k) => (
+            <Link key={k} href={`${list}?part=${k + 1}`} className={`${k + 1 === part ? "on" : ""}${okParts.includes(k + 1) ? " ok" : ""}`} aria-current={k + 1 === part ? "page" : undefined}>
+              {okParts.includes(k + 1) ? "✓ " : ""}
+              {x[0] + 1}~{x[x.length - 1] + 1}
+            </Link>
+          ))}
+        </nav>
+      )}
       <div className="k-pics">
         {p.rows.map((r, i) => {
+          if (!inPart.has(i)) return null;
           const s = r.scene;
           const v = r.latestVisual;
           const busy = fixingScene(s.id);
@@ -198,6 +219,8 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
             return (
               <div key={s.id} className="k-pic">
                 <div className="k-pic-img">{pic}</div>
+                {/* Tim 2026-12-07: the words heard over this picture, so the customer knows where it comes */}
+                {s.choice !== "title_card" && saying(s) && <p className="k-pic-line">{saying(s)}</p>}
                 <div className="k-pic-row">
                   <b>{i + 1}</b>
                   {busy ? <span className="k-chip">고치는 중…</span> : mine ? <span className="k-chip">내 사진</span> : canFix && !full && <span className={`k-chip${free ? "" : " paid"}`}>{free ? `무료 ${free}` : dollars(PICTURE_FIX_CENTS)}</span>}
@@ -233,6 +256,17 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
       <button type="button" className="k-btn k-primary" disabled>
         그림을 고치고 있어요…
       </button>
+    ) : parts.length > 1 && part < parts.length ? (
+      // a long story: this part is approved, then the next one
+      <form action={okPicturesPart.bind(null, token, part)}>
+        <Submit>
+          {parts[part - 1][0] + 1}~{parts[part - 1][parts[part - 1].length - 1] + 1}장면 좋아요 · 다음 장면 보기
+        </Submit>
+      </form>
+    ) : parts.length > 1 && !allBefore ? (
+      <Link href={`${list}?part=${firstOpen}`} className="k-btn k-primary">
+        앞 장면부터 봐 주세요
+      </Link>
     ) : (
       <ConfirmButton
         label={project.steps7 ? "모두 좋아요" : "이 그림들로 영상 만들어 주세요"}

@@ -56,6 +56,28 @@ export async function picturesIn(projectId: string) {
 }
 
 /**
+ * Tim 2026-12-07: "3분 이내의 짧은 영상은 한 페이지에 다 보여주는 것이 가능한데 10분 정도 영상이면 엄청 긴 화면이
+ * 될 것 같습니다. 그럴 때는 화면을 5장면 정도씩 끊어서 보여주고 승인을 받는 것이 좋을 것 같아요."
+ * Up to about 3 minutes: one page. Longer: parts of 5 scenes (a tail of 1-2 joins the part before), each
+ * approved in turn (event pictures_part_ok); the last part's [모두 좋아요] approves them all.
+ */
+export const PART_SCENES = 5;
+export const ONE_PAGE_SEC = 210; // the 3-minute story (scenarios come out at 3 minutes and a little)
+export function pictureParts(secs: number[]): number[][] {
+  const idx = secs.map((_, i) => i);
+  if (secs.reduce((a, b) => a + b, 0) <= ONE_PAGE_SEC) return [idx];
+  const out: number[][] = [];
+  for (let i = 0; i < idx.length; i += PART_SCENES) out.push(idx.slice(i, i + PART_SCENES));
+  if (out.length > 1 && out[out.length - 1].length <= 2) out[out.length - 2].push(...out.pop()!);
+  return out;
+}
+/** The parts the customer approved since the pictures came (fixes after that do not undo it). */
+export async function partsOk(projectId: string, since: Date | null) {
+  const ev = await db.event.findMany({ where: { projectId, type: "pictures_part_ok", ...(since ? { createdAt: { gte: since } } : {}) }, select: { detail: true } });
+  return ev.map((e) => Number((e.detail as { part?: number } | null)?.part)).filter((n) => Number.isFinite(n));
+}
+
+/**
  * [이 그림들로 영상 만들어 주세요], or PICTURE_HOURS without an answer. Every picture becomes final,
  * the moving scenes start from their approved picture, and we go on making the video.
  */

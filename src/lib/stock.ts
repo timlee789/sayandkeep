@@ -15,6 +15,9 @@ import { saveFile } from "./storage";
  * Tim 2026-12-07: "이 섞어서 사용하는 방식을 내가 들어가는 영상에 넣어주세요". The backgrounds of 내가 들어가는 영상
  * (talking) come from Pixabay first — real filmed footage — and from ComfyUI only when nothing there fits
  * (C75 test: the sea and the sky were much better from Pixabay, a quiet dining table or a living room was not).
+ * Tim 2026-12-07 (2): "사진과 영상이 섞여서 나오니까 좀 이상한데 아예 다 Pixabay에서 관련 영상을 다운받아 전부 영상으로
+ * 하는 것은 어떨까요. 관련성이 조금 떨어지더라도" — every background is a clip; the match may be loose (the mood,
+ * the light, the kind of place). ComfyUI draws only when no acceptable clip turns up at all.
  *
  * Runs where the AI jobs run (the Mac worker, or the local server): it downloads and cuts video with ffmpeg.
  * Pixabay rules (API docs, terms of 2026-10-20): 100 requests / 60 s per key, results cached 24 hours, no mass
@@ -68,18 +71,18 @@ async function searchVideos(q: string): Promise<Hit[]> {
 const Words = z.object({
   queries: z.array(z.string()),
   must: z.array(z.string()),
-  unlikely: z.boolean(),
 });
 const WORDS_SYSTEM = `You prepare a stock-footage search on Pixabay for one background scene of a video. A person's photo talks in front of the background, so the background itself has no people.
-- queries: 3 short English queries (1-4 words), most specific first, plain visual nouns (sea, storm clouds, dawn horizon, rainy window, autumn street).
-- must: 1-3 short things (Korean) that must be visible for the footage to fit the scene (e.g. "바다", "밤", "식탁과 의자 두 개").
-- unlikely: true when real stock footage will almost surely not fit: a specific room or object from this person's life, something only Korean of a certain era (an old Korean village, a 1970s market), a particular arrangement of things. Then the scene is drawn by AI instead.
+- queries: 4 short English queries (1-4 words), plain visual nouns, most specific first (sea, storm clouds, dawn horizon, rainy window, autumn street). The last one must be general enough that footage surely exists: the mood, the light or the kind of place (e.g. "warm lamp light", "quiet room evening", "city night lights").
+- must: 1-3 short things (Korean) the footage should ideally show (e.g. "바다", "밤", "식탁"). They guide the choice; a looser match is accepted.
+Every scene gets a filmed background, even a specific room or something of another era: then look for footage with the same mood and light.
 If customer words are given, they say what they want instead; follow them.`;
 
 const Pick = z.object({ pick: z.number(), ok: z.boolean(), reason: z.string() });
 const PICK_SYSTEM = `You choose a background for one scene of a video in which a person's photo talks in front of it.
-ok=true only if every "must" item is clearly visible and the place, time of day, weather and mood fit the scene.
-Never pick (ok=false for them): recognizable people or faces, logos or brands, readable text, watermarks, famous landmarks or buildings, anything violent or sad beyond the scene.
+Pick the candidate that fits the scene best: the "must" items first, else the same kind of place, time of day, light and mood. A loose match is fine — every scene should get a filmed background.
+Never pick: recognizable people or faces, logos or brands, readable text, watermarks, famous landmarks or buildings, anything violent or disturbing.
+ok=false only when every candidate is one of those (or clearly clashes with the scene's mood, e.g. a party for a sad scene).
 pick: the candidate number (1-based) of the best one, 0 if none is acceptable. reason: one short Korean sentence.`;
 
 async function claudeJob(projectId: string, type: string, fn: (ai: Anthropic) => Promise<{ model: string; usage: { input_tokens: number; output_tokens: number } }>) {
@@ -113,20 +116,20 @@ export async function findStock(a: { projectId: string; visual: string; narratio
     return res;
   });
   const w = words as z.infer<typeof Words> | null;
-  if (!w || (w.unlikely && !a.words) || !w.queries.length) return null;
+  if (!w || !w.queries.length) return null;
 
   // candidates: long enough clips first, never one already used
   let cands: Hit[] = [];
   try {
-    for (const q of w.queries.slice(0, 3)) {
+    for (const q of w.queries.slice(0, 4)) {
       for (const h of await searchVideos(q)) if (!a.exclude.includes(h.id) && !cands.some((c) => c.id === h.id)) cands.push(h);
-      if (cands.filter((c) => c.duration >= MIN_SEC).length >= 12) break;
+      if (cands.filter((c) => c.duration >= MIN_SEC).length >= 14) break;
     }
   } catch {
     return null;
   }
   const long = cands.filter((c) => c.duration >= MIN_SEC);
-  cands = (long.length >= 4 ? long : cands).slice(0, 12);
+  cands = (long.length >= 4 ? long : cands).slice(0, 14);
   if (!cands.length) return null;
 
   const thumbs = (

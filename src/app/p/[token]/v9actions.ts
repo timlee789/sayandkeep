@@ -353,6 +353,13 @@ export async function okPictures(token: string) {
   refresh();
 }
 
+/** Tim 2026-12-07: a long story — these 5 scenes are fine, on to the next part. */
+export async function okPicturesPart(token: string, part: number) {
+  const { project } = await ctx(token, "pictures_review");
+  await logEvent(project.id, "pictures_part_ok", { part });
+  redirect(`/p/${token}?part=${part + 1}`);
+}
+
 /** ② [AI 그림으로 되돌리기]: the customer's own background photo is set aside (Tim 2026-12-05). */
 export async function aiBackground(token: string, sceneId: string) {
   const { project } = await ctx(token, "pictures_review");
