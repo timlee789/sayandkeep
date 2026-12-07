@@ -266,32 +266,10 @@ function toScenes(out: ScenarioOut, sm: ScenarioMaterial): SceneRow[] {
 async function routeScenario(projectId: string, scenarioId: string, checksOk: boolean) {
   const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
   // Tim 2026-12-06: 7-step stories — once the customer has decided everything and paid, the scenes are made
-  // and shown without Tim's approval. A scenario that failed a check was already rewritten by the AI with the
-  // reasons (generateScenario, up to MAX_RETRIES); it goes on too. Only content that may not be drawn
-  // (illegal, sexual, cruel, hateful …: lib/safety.ts) is refused — then Tim has to talk to the customer.
-  if (project.making === "v4" && project.steps7 && !project.gateScenario) {
-    const sc = await db.scenario.findUniqueOrThrow({ where: { id: scenarioId }, include: { scenes: { orderBy: { order: "asc" } } } });
-    const { pictureOk } = await import("./safety");
-    const safe = await pictureOk(projectId, sc.scenes.map((x, i) => `[${i + 1}] 보일 것: ${x.visual}\n들릴 말: ${x.narration}`).join("\n\n"), "scenario");
-    if (!safe.ok) {
-      await db.$transaction([
-        db.scenario.update({ where: { id: scenarioId }, data: { status: "failed", checks: [...((sc.checks as object[] | null) ?? []), { name: "그림 내용", ok: false, detail: safe.reason }] } }),
-        db.project.update({ where: { id: projectId }, data: { stage: 6, status: "scenario_failed" } }),
-        db.event.create({ data: { projectId, type: "content_refused", detail: { scenarioId, reason: safe.reason } } }),
-      ]);
-      return;
-    }
-    await db.$transaction([
-      db.scenario.updateMany({
-        where: { projectId, id: { not: scenarioId }, status: { in: ["tim_review", "customer_review"] } },
-        data: { status: "superseded" },
-      }),
-      db.scenario.update({ where: { id: scenarioId }, data: { status: "approved", approvedAt: new Date() } }),
-      db.project.update({ where: { id: projectId }, data: { stage: 7, status: "scene_preparing" } }),
-      db.event.create({ data: { projectId, type: "scenario_approved_auto", detail: { scenarioId, checksOk } } }),
-    ]);
-    const { prepareV4 } = await import("./makeV4");
-    await prepareV4(projectId);
+  // and shown without Tim's approval. gateScenario is not read here: it is true by default on every story,
+  // so reading it kept every 7-step story waiting for Tim (C75, 2026-12-07).
+  if (project.making === "v4" && project.steps7) {
+    await autoApproveScenario(projectId, scenarioId, checksOk);
     return;
   }
   // v4 (older stories): Tim checks first (T1) — the customer does not see the scenes (DEC-035)
@@ -308,6 +286,37 @@ async function routeScenario(projectId: string, scenarioId: string, checksOk: bo
     }),
     db.event.create({ data: { projectId, type: "scenario_ready", detail: { scenarioId, checksOk, to: toTim ? "tim" : "customer" } } }),
   ]);
+}
+
+/**
+ * 7-step stories: approve the scenario without Tim and start the pictures. A scenario that failed a check was
+ * already rewritten by the AI with the reasons (generateScenario, up to MAX_RETRIES); it goes on too. Only
+ * content that may not be drawn (illegal, sexual, cruel, hateful …: lib/safety.ts) is refused — then Tim has to
+ * talk to the customer.
+ */
+export async function autoApproveScenario(projectId: string, scenarioId: string, checksOk: boolean) {
+  const sc = await db.scenario.findUniqueOrThrow({ where: { id: scenarioId }, include: { scenes: { orderBy: { order: "asc" } } } });
+  const { pictureOk } = await import("./safety");
+  const safe = await pictureOk(projectId, sc.scenes.map((x, i) => `[${i + 1}] 보일 것: ${x.visual}\n들릴 말: ${x.narration}`).join("\n\n"), "scenario");
+  if (!safe.ok) {
+    await db.$transaction([
+      db.scenario.update({ where: { id: scenarioId }, data: { status: "failed", checks: [...((sc.checks as object[] | null) ?? []), { name: "그림 내용", ok: false, detail: safe.reason }] } }),
+      db.project.update({ where: { id: projectId }, data: { stage: 6, status: "scenario_failed" } }),
+      db.event.create({ data: { projectId, type: "content_refused", detail: { scenarioId, reason: safe.reason } } }),
+    ]);
+    return;
+  }
+  await db.$transaction([
+    db.scenario.updateMany({
+      where: { projectId, id: { not: scenarioId }, status: { in: ["tim_review", "customer_review"] } },
+      data: { status: "superseded" },
+    }),
+    db.scenario.update({ where: { id: scenarioId }, data: { status: "approved", approvedAt: new Date() } }),
+    db.project.update({ where: { id: projectId }, data: { stage: 7, status: "scene_preparing" } }),
+    db.event.create({ data: { projectId, type: "scenario_approved_auto", detail: { scenarioId, checksOk } } }),
+  ]);
+  const { prepareV4 } = await import("./makeV4");
+  await prepareV4(projectId);
 }
 
 const sceneData = (s: SceneRow, order: number, changed = false) => ({

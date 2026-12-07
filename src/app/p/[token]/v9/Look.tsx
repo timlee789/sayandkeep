@@ -17,6 +17,7 @@ import { VOICES, voiceFile, voiceOf } from "@/lib/voices";
 import { MAX_AI_REDOS } from "@/lib/collect";
 import { DIFFERENT_DAYS, PICTURE_HOURS } from "@/lib/texts";
 import { PICTURE_HOURS_WORD } from "@/lib/hours";
+import { notPictureText } from "@/lib/videoFix";
 import { CheckThenGo, PhotoUpload, WordsSheet } from "./Parts";
 import { Prepare7 } from "./Prepare7";
 import { Icon, type IconName } from "@/components/v9/Icons";
@@ -348,6 +349,9 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
   // Tim 2026-12-06: a fix of the finished video — by Tim (video_comment) or by the AI (redraw → the video again)
   const autoFixing = Boolean(project.videoComment && project.picturesOkAt) && ["collecting_assets", "assets_ready", "video_rendering"].includes(project.status);
   const checking = project.status === "video_comment" || autoFixing;
+  // Tim 2026-12-06: the part of the request that is not a picture is not fixed here — the customer e-mails it
+  const lastFix = autoFixing ? await db.event.findFirst({ where: { projectId: project.id, type: "video_comment" }, orderBy: { createdAt: "desc" } }) : null;
+  const notPicture = Boolean((lastFix?.detail as { other?: string | null } | null)?.other);
   const cutting = project.status === "voice_cutting"; // DEC-042 D2: the Mac worker cuts the recordings per scene
   // UI 새 옷 (Tim 2026-12-05): a line icon, a short title and one line, the chosen look as three pictures,
   // where we are as four dots, and two plain lines.
@@ -429,6 +433,12 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
                 <span>
                   고친 영상이 나오기까지 <b>보통 10~20분</b>쯤 걸려요
                 </span>
+              </li>
+            )}
+            {notPicture && (
+              <li>
+                <Icon name="pen" />
+                <span>{notPictureText()}</span>
               </li>
             )}
             <li>

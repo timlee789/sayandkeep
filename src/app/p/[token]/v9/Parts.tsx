@@ -387,7 +387,8 @@ export function WordsSheet({
             start(async () => {
               setRefused(null);
               const r = await act(w);
-              // Tim 2026-12-06: a request for an illegal or immoral picture is refused; the sheet stays open
+              // Tim 2026-12-06: a request for an illegal or immoral picture is refused, and at 6 영상 확인 one that is not
+              // a picture (e-mail Tim) or names no scene: the sheet stays open with the reason
               if (r && r.refused) return setRefused(r.refused);
               setOpen(false);
               router.refresh();

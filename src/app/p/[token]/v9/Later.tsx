@@ -403,7 +403,7 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
         )}
       </>,
       <>
-        <WordsSheet token={token} pid={project.id} label={project.steps7 ? "🎤 고칠 곳" : "고칠 곳 말하기"} title="어디를 어떻게 고칠까요?" hint="예: 세 번째 장면 그림을 더 밝게" act={videoComment.bind(null, token)} />
+        <WordsSheet token={token} pid={project.id} label={project.steps7 ? "🎤 고칠 곳" : "고칠 곳 말하기"} title="어디를 어떻게 고칠까요?" hint={project.steps7 ? "여기서는 장면 그림을 고쳐 드려요. 예: 3번 장면 그림을 더 밝게" : "예: 세 번째 장면 그림을 더 밝게"} act={videoComment.bind(null, token)} />
         <form action={likeVideo.bind(null, token)}>
           <Submit>좋아요</Submit>
         </form>
