@@ -35,9 +35,9 @@ import { AI_IMAGE_BASE, AI_VIDEO_BASE, LONG_SEC, applyAddon, cancelStory, openAd
 import { aiLimits, lengthFor } from "@/lib/price";
 import { MAX_AI_REDOS, maybeReady } from "@/lib/collect";
 import { pictureOk, REFUSED_TEXT } from "@/lib/safety";
-import { addExtra, FREE_PICTURE_FIXES, FREE_VIDEO_FIXES, MAX_PICTURE_FIXES, PICTURE_FIX_CENTS, settleExtras, VIDEO_FIX_CENTS } from "@/lib/extras";
+import { addExtra, chargePictureFix, FREE_VIDEO_FIXES, MAX_FIXING, MAX_PICTURE_FIXES, settleExtras, VIDEO_FIX_CENTS } from "@/lib/extras";
 import { loadFile } from "@/lib/storage";
-import { cleanMark, planFix, queueFix, warmUpPc, type Mark } from "@/lib/sceneFix";
+import { cleanMark, fixRunning, planFix, queueFix, warmUpPc, type Mark } from "@/lib/sceneFix";
 import { runAiJobs } from "@/lib/aiGen";
 import { isLook, lockAndStart, writeCharacter } from "@/lib/look";
 import { isReader, ownVoicePossible, readerOf } from "@/lib/reader";
@@ -608,6 +608,13 @@ export async function lengthSplit(token: string) {
 
 export async function redoPicture(token: string, assetId: string, words: string): Promise<{ refused?: string }> {
   const { project } = await ctx(token, "collecting_assets", "pictures_review");
+  const a = await db.sceneAsset.findFirst({ where: { id: assetId, kind: "visual", status: "review", scene: { scenario: { projectId: project.id, status: "approved" } } }, select: { sceneId: true } });
+  if (!a) return { refused: "이미 답하신 그림이에요. 화면을 새로 열어 주세요." };
+  if (project.steps7) {
+    const before = await db.sceneAsset.count({ where: { sceneId: a.sceneId, kind: "visual", status: "redo" } });
+    if (before >= MAX_PICTURE_FIXES) return { refused: "이 장면은 고치기를 다 쓰셨어요. 담당자가 연락드릴게요." };
+    if (await fixingFull(project.id)) return { refused: FIXING_FULL };
+  }
   // Tim 2026-12-06: fixes go to ComfyUI without Tim — a request for an illegal or immoral picture is refused (not counted)
   const safe = await pictureOk(project.id, words, "fix");
   if (!safe.ok) {
@@ -618,6 +625,8 @@ export async function redoPicture(token: string, assetId: string, words: string)
   f.set("note", words);
   const { redoAsset } = await import("./actions");
   await redoAsset(token, assetId, f);
+  // DEC-043: past the story's free ones → $0.50 (Tim 2026-12-07: redrawing from words counts like any picture fix)
+  if (project.steps7) await chargePictureFix(project.id, a.sceneId);
   return {};
 }
 
@@ -640,6 +649,13 @@ async function redoLimit(projectId: string) {
   return p.steps7 ? MAX_PICTURE_FIXES : MAX_AI_REDOS;
 }
 
+/** Tim 2026-12-07: one customer fixes at most MAX_FIXING scenes at the same time (the one PC is shared). */
+const FIXING_FULL = `지금 ${MAX_FIXING}개 장면을 고치고 있어요. 하나가 끝나면 더 고칠 수 있어요.`;
+async function fixingFull(projectId: string) {
+  const scenes = await db.scene.findMany({ where: { scenario: { projectId, status: "approved" } }, select: { id: true } });
+  return (await fixRunning(scenes.map((s) => s.id))).length >= MAX_FIXING;
+}
+
 export type FixAnswer = { plan: string; question?: string; found?: Mark | null; mark: Mark; redosLeft: number; refused?: string };
 
 /** A3 → A4: circle + words → "이렇게 고칠게요" (or A4-2 when they do not match). Nothing is changed yet. */
@@ -655,13 +671,14 @@ export async function planSceneFix(token: string, assetId: string, mark: Mark, w
   const m = cleanMark(mark);
   const w = words.trim().slice(0, 1000);
   if (!m || !w) throw new Error("고칠 곳과 말씀이 필요해요.");
+  if (await fixingFull(project.id)) return { plan: "", mark: m, redosLeft: 0, refused: FIXING_FULL };
   // Tim 2026-12-06: a request for an illegal or immoral picture is refused before anything is planned (not counted)
   const safe = await pictureOk(project.id, w, "fix");
   if (!safe.ok) {
     await logEvent(project.id, "content_refused", { assetId: a.id, words: w.slice(0, 300), reason: safe.reason });
     return { plan: "", mark: m, redosLeft: 0, refused: REFUSED_TEXT };
   }
-  const p = await planFix(await loadFile(a.filePath), m, w);
+  const p = await planFix(await loadFile(a.filePath), m, w, project.id);
   await db.sceneAsset.update({
     where: { id: a.id },
     data: {
@@ -692,10 +709,10 @@ export async function confirmSceneFix(token: string, assetId: string) {
   const { project } = await ctx(token, "collecting_assets", "pictures_review");
   const a = await pictureToFix(project.id, assetId);
   if (!a.editPrompt || !a.mark) throw new Error("고칠 곳과 말씀을 먼저 알려 주세요.");
-  const before = await db.sceneAsset.count({ where: { sceneId: a.sceneId, kind: "visual", status: "redo" } });
+  if (await fixingFull(project.id)) throw new Error(FIXING_FULL);
   await db.sceneAsset.update({ where: { id: a.id }, data: { status: "redo" } });
-  // DEC-043: past the free ones → $0.50, added up and charged once at the end
-  if (project.steps7 && before >= FREE_PICTURE_FIXES) await addExtra(project.id, PICTURE_FIX_CENTS, "picture", { sceneId: a.sceneId, fix: before + 1 });
+  // DEC-043: past the story's free ones → $0.50, added up and charged once at the end
+  if (project.steps7) await chargePictureFix(project.id, a.sceneId);
   await logEvent(project.id, "asset_fix", { sceneId: a.sceneId, plan: a.editPlan });
   if (await queueFix(a.id)) after(() => runAiJobs(project.id));
   refresh();
@@ -720,18 +737,19 @@ export async function changeStock(token: string, assetId: string, words: string)
   if (!a) return { refused: "이미 바뀐 화면이에요. 화면을 새로 열어 주세요." };
   const before = await db.sceneAsset.count({ where: { sceneId: a.sceneId, kind: "visual", status: "redo" } });
   if (before >= (await redoLimit(project.id))) return { refused: "이 장면은 고치기를 다 쓰셨어요. 담당자가 연락드릴게요." };
+  if (await fixingFull(project.id)) return { refused: FIXING_FULL };
   await db.sceneAsset.update({ where: { id: a.id }, data: { status: "redo", note: w || null } });
-  if (project.steps7 && before >= FREE_PICTURE_FIXES) await addExtra(project.id, PICTURE_FIX_CENTS, "picture", { sceneId: a.sceneId, fix: before + 1 });
+  if (project.steps7) await chargePictureFix(project.id, a.sceneId);
   await logEvent(project.id, "stock_change", { sceneId: a.sceneId, words: w || null });
   const { queueScene, revisePrompt } = await import("@/lib/aiGen");
   // the words also go into the drawing, in case nothing on Pixabay fits
   let prompt: string | undefined;
   if (w) {
     const scene = await db.scene.findUniqueOrThrow({ where: { id: a.sceneId } });
-    prompt = await revisePrompt(scene.aiPrompt ?? scene.visual, w, true);
+    prompt = await revisePrompt(scene.aiPrompt ?? scene.visual, w, true, project.id);
     await db.scene.update({ where: { id: scene.id }, data: { aiPrompt: prompt } });
   }
-  if (await queueScene(a.sceneId, prompt, { stock: true, words: w || null })) after(() => runAiJobs(project.id));
+  if (await queueScene(a.sceneId, prompt, { stock: true, words: w || null, fix: true })) after(() => runAiJobs(project.id));
   refresh();
   return {};
 }

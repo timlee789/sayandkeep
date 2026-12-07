@@ -7,6 +7,7 @@ import { claudeModel, hasClaudeCredentials } from "./ai";
 import { loadFile } from "./storage";
 import { WORK, archiveRun, readResult, relayAlive, requestName, sendRequest } from "./relay";
 import { onVercel } from "./where";
+import { logClaude } from "./cost";
 
 /**
  * Feature A (설계 v2 2절, DEC-031): the customer circles a part of an AI picture and says
@@ -63,7 +64,7 @@ Answer with JSON only, no other text:
 - When match is false: question = one short Korean question asking if they meant the thing you can see elsewhere ("동그라미 안에는 감나무가 없어요. 왼쪽 감나무를 말씀하신 건가요?"); found = an ellipse around that thing (centre and radii as fractions of the picture width/height), or null if you cannot find it; plan and prompt describe the fix for the found place. When match is true: question "" and found null.`;
 
 /** A4: circle + words → one plain line and an English instruction (Claude looks at the circled picture). */
-export async function planFix(image: Buffer, mark: Mark, words: string): Promise<FixPlan> {
+export async function planFix(image: Buffer, mark: Mark, words: string, projectId?: string): Promise<FixPlan> {
   const fallback: FixPlan = {
     match: true,
     plan: `동그라미 친 곳을 말씀대로 고칠게요: “${words}”`,
@@ -87,6 +88,7 @@ export async function planFix(image: Buffer, mark: Mark, words: string): Promise
         },
       ],
     });
+    await logClaude(projectId, "fix_plan", res);
     const raw = res.content.map((b) => (b.type === "text" ? b.text : "")).join("");
     const j = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
     const plan: FixPlan = {
@@ -210,9 +212,10 @@ export async function queueFix(assetId: string) {
 /** Is a fix being made for this scene right now? (A5) */
 export async function fixRunning(sceneIds: string[]) {
   if (!sceneIds.length) return [];
-  // Tim 2026-12-07: a Pixabay background being changed (kind "stock", or the ComfyUI picture it fell back to) is a fix too
+  // a circle fix (kind "edit"), or a scene queued again for a customer's fix (edit.fix): redrawn from words, a
+  // Pixabay background changed — also when it fell back to ComfyUI. Not the first pictures of the story.
   const all = await db.aiJob.findMany({ where: { sceneId: { in: sceneIds }, step: { in: ACTIVE } }, select: { sceneId: true, createdAt: true, kind: true, edit: true } });
-  const jobs = all.filter((j) => j.kind === "edit" || j.kind === "stock" || Boolean((j.edit as { stock?: unknown } | null)?.stock));
+  const jobs = all.filter((j) => j.kind === "edit" || Boolean((j.edit as { fix?: unknown } | null)?.fix));
   // "slow": past the 30 seconds the screen promises (PC waking up, ComfyUI starting)
   return jobs.map((j) => ({ sceneId: j.sceneId, slow: Date.now() - j.createdAt.getTime() > 30000 }));
 }

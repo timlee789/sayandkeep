@@ -8,6 +8,7 @@ import { currentDraft, reviseDraft } from "@/lib/draft";
 import { currentScenario, generateScenario, reviseScenario, wantsVideo } from "@/lib/scenario";
 import { CHOICES, planIssues, prepareScenePlan, VOICE_LABEL, type Choice } from "@/lib/scenePlan";
 import { MAX_AI_REDOS, maybeReady } from "@/lib/collect";
+import { MAX_PICTURE_FIXES } from "@/lib/extras";
 import { queueScene, revisePrompt, runAiJobs } from "@/lib/aiGen";
 import { currentPlan, generatePlan, validPlanItem } from "@/lib/plan";
 import { db } from "@/lib/db";
@@ -526,15 +527,17 @@ export async function redoAsset(token: string, assetId: string, formData: FormDa
   const note = String(formData.get("note") ?? "").trim().slice(0, 1000) || null;
   await db.sceneAsset.update({ where: { id: a.id }, data: { status: "redo", note } });
   const redos = await db.sceneAsset.count({ where: { sceneId: a.sceneId, kind: "visual", status: "redo" } });
-  await logEvent(project.id, redos > MAX_AI_REDOS ? "asset_redo_over_limit" : "asset_redo", { sceneId: a.sceneId, redos });
-  // DEC-009: make it again on the RTX 5090 ComfyUI, with the customer's words in the prompt.
   const p = await db.project.findUniqueOrThrow({ where: { id: project.id } });
-  if (redos <= MAX_AI_REDOS && p.aiProvider === "comfyui" && a.source === "ai") {
+  // DEC-043: a 7-step story fixes past the free ones (charged by the caller); older stories stop at MAX_AI_REDOS
+  const limit = p.steps7 ? MAX_PICTURE_FIXES : MAX_AI_REDOS;
+  await logEvent(project.id, redos > limit ? "asset_redo_over_limit" : "asset_redo", { sceneId: a.sceneId, redos });
+  // DEC-009: make it again on the RTX 5090 ComfyUI, with the customer's words in the prompt.
+  if (redos <= limit && p.aiProvider === "comfyui" && a.source === "ai") {
     const scene = await db.scene.findUniqueOrThrow({ where: { id: a.sceneId } });
-    const prompt = note ? await revisePrompt(scene.aiPrompt ?? scene.visual, note, p.making === "v4") : (scene.aiPrompt ?? scene.visual);
+    const prompt = note ? await revisePrompt(scene.aiPrompt ?? scene.visual, note, p.making === "v4", project.id) : (scene.aiPrompt ?? scene.visual);
     await db.scene.update({ where: { id: scene.id }, data: { aiPrompt: prompt } });
     // Tim 2026-12-07: a Pixabay background is looked for again on Pixabay (with the words); a drawn picture is drawn again
-    if (await queueScene(scene.id, prompt, { stock: a.tool === "Pixabay", words: note })) after(() => runAiJobs(project.id));
+    if (await queueScene(scene.id, prompt, { stock: a.tool === "Pixabay", words: note, fix: true })) after(() => runAiJobs(project.id));
   }
   refresh();
 }

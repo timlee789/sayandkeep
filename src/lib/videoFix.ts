@@ -87,11 +87,11 @@ export async function startVideoFix(projectId: string, words: string, plan: Vide
   for (const x of plan.scenes) {
     const s = sc.scenes[x.no - 1];
     if (!s) continue;
-    const prompt = await revisePrompt(s.aiPrompt ?? s.visual, x.request, true);
+    const prompt = await revisePrompt(s.aiPrompt ?? s.visual, x.request, true, projectId);
     await db.scene.update({ where: { id: s.id }, data: { aiPrompt: prompt } });
     // a Pixabay background (talking) is looked for again with the words; a drawn picture is drawn again
     const now = await db.sceneAsset.findFirst({ where: { sceneId: s.id, kind: "visual", status: { in: ["ok", "review"] } }, orderBy: { createdAt: "desc" }, select: { tool: true } });
-    if (await queueScene(s.id, prompt, { stock: now?.tool === "Pixabay", words: x.request })) done.push(x);
+    if (await queueScene(s.id, prompt, { stock: now?.tool === "Pixabay", words: x.request, fix: true })) done.push(x);
   }
   if (!done.length) return false;
   // the video is made again once the pictures are in (collect.maybeReady → render → back to the customer)

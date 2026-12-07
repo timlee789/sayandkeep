@@ -6,7 +6,7 @@ import { Shell } from "@/components/v9/Shell";
 import { ConfirmButton, CopyButton, ShareButton, Submit, YoutubeLinkForm } from "@/components/v9/Client";
 import { AutoRefresh } from "@/components/v9/Recorder";
 import { collectProgress, MAX_AI_REDOS } from "@/lib/collect";
-import { FREE_PICTURE_FIXES, MAX_PICTURE_FIXES, PICTURE_FIX_CENTS } from "@/lib/extras";
+import { MAX_FIXING, MAX_PICTURE_FIXES, PICTURE_FIX_CENTS, pictureFixes } from "@/lib/extras";
 import { ExtraBar } from "@/components/v9/ExtraBar";
 import { dollars } from "@/lib/customer";
 import { customerVoice } from "@/lib/reader";
@@ -47,12 +47,17 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
   const backTo = (sceneNo: number) => (parts.length > 1 ? `${list}?part=${partOf(sceneNo)}` : list);
   const fixing = await fixRunning(p.rows.map((r) => r.scene.id));
   const fixingScene = (id: string) => fixing.some((f) => f.sceneId === id);
+  // Tim 2026-12-07: the free fixes belong to the whole story (1 for every 5 scenes); 2 scenes fixed at a time
+  const fx = project.steps7 ? await pictureFixes(project.id) : null;
+  const freeLeft = fx?.freeLeft ?? 0;
+  const fixFull = Boolean(project.steps7) && fixing.length >= MAX_FIXING;
+  const priceLine = (verb: string) => (freeLeft > 0 ? `무료 고치기가 ${freeLeft}번 남았어요 (이야기 전체).` : `더 ${verb} 한 번에 ${dollars(PICTURE_FIX_CENTS)} · 완성 때 한 번에 받아요.`);
   const saying = (s: (typeof p.rows)[number]["scene"]) => (s.sound === "original" ? s.originalQuote : s.narration) || "";
 
   // One picture: the fix screen
   const n = Number(Array.isArray(sp.scene) ? sp.scene[0] : sp.scene);
   const open = Number.isInteger(n) ? p.rows[n - 1] : undefined;
-  if (open && open.latestVisual && open.visual === "review" && open.latestVisual.source !== "customer" && !fixingScene(open.scene.id)) {
+  if (open && open.latestVisual && open.visual === "review" && open.latestVisual.source !== "customer" && !fixingScene(open.scene.id) && !fixFull) {
     const v = open.latestVisual;
     // Tim 2026-12-07: a Pixabay background (내가 들어가는 영상) — no circling: another one, or what they want
     if (v.tool === "Pixabay") {
@@ -63,7 +68,7 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
           <video className="k-kind-video" src={url(v.id)} autoPlay muted loop playsInline controls />
           {saying(open.scene) && <p className="k-mute" style={{ margin: "10px 0 0" }}>{saying(open.scene)}</p>}
           <p className="k-mute k-small" style={{ margin: "6px 0 0" }}>
-            {open.redos < FREE_PICTURE_FIXES ? `이 장면은 ${FREE_PICTURE_FIXES - open.redos}번 더 무료로 바꿔요.` : `더 바꾸면 한 번에 ${dollars(PICTURE_FIX_CENTS)} · 완성 때 한 번에 받아요.`}
+            {priceLine("바꾸면")}
           </p>
           <div className="k-stack" style={{ marginTop: 16 }}>
             <Link href={backTo(n)} className="k-btn k-primary">
@@ -96,11 +101,7 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
         caption={saying(open.scene)}
         redosLeft={Math.max(0, (project.steps7 ? MAX_PICTURE_FIXES : MAX_AI_REDOS) - open.redos)}
         extraNote={
-          project.steps7
-            ? open.redos < FREE_PICTURE_FIXES
-              ? `이 장면은 ${FREE_PICTURE_FIXES - open.redos}번 더 무료로 고쳐요.`
-              : `더 고치면 한 번에 $0.50 · 완성 때 한 번에 받아요.`
-            : undefined
+          project.steps7 ? priceLine("고치면") : undefined
         }
         before={v.parentAssetId ? url(v.parentAssetId) : undefined}
         fixed={v.parentAssetId ? { plan: v.editPlan, mark: v.mark as { cx: number; cy: number; rx: number; ry: number } | null } : undefined}
@@ -143,7 +144,7 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
       )}
       {project.steps7 ? (
         // 견본 v09: few words — the rule is in the bar, the buttons are under each picture
-        <ExtraBar rule={`장면마다 ${FREE_PICTURE_FIXES}번 무료 · 그 뒤 ${dollars(PICTURE_FIX_CENTS)}`} cents={project.extraCents} />
+        <ExtraBar rule={`무료 고치기 ${freeLeft}번 남음 (${fx?.free ?? 0}번 중) · 그 뒤 ${dollars(PICTURE_FIX_CENTS)}`} cents={project.extraCents} />
       ) : (
         <>
       <p className="k-mute" style={{ margin: 0 }}>
@@ -161,7 +162,11 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
           <b style={{ display: "inline", fontSize: "inherit" }}>{when(until)}</b>까지 말씀이 없으시면 이 그림들로 영상을 만들어요.
         </p>
       )}
-      {fixing.length > 0 && <p className="k-note">✏️ 그림을 고치고 있어요. 다 되면 이 화면에 바로 보여 드려요.</p>}
+      {fixing.length > 0 && (
+        <p className="k-note">
+          ✏️ 그림을 고치고 있어요. 다 되면 이 화면에 바로 보여 드려요.{fixFull ? ` 한 번에 ${MAX_FIXING}개 장면까지 고쳐요. 하나가 끝나면 더 고칠 수 있어요.` : ""}
+        </p>
+      )}
       {parts.length > 1 && (
         <nav className="k-parts" aria-label="장면 묶음">
           {parts.map((x, k) => (
@@ -212,9 +217,8 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
               </div>
             </>
           );
-          const canFix = r.visual === "review" && !busy && !mine;
+          const canFix = r.visual === "review" && !busy && !mine && !fixFull;
           if (project.steps7) {
-            const free = Math.max(0, FREE_PICTURE_FIXES - r.redos);
             const full = r.redos >= MAX_PICTURE_FIXES;
             return (
               <div key={s.id} className="k-pic">
@@ -223,7 +227,7 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
                 {s.choice !== "title_card" && saying(s) && <p className="k-pic-line">{saying(s)}</p>}
                 <div className="k-pic-row">
                   <b>{i + 1}</b>
-                  {busy ? <span className="k-chip">고치는 중…</span> : mine ? <span className="k-chip">내 사진</span> : canFix && !full && <span className={`k-chip${free ? "" : " paid"}`}>{free ? `무료 ${free}` : dollars(PICTURE_FIX_CENTS)}</span>}
+                  {busy ? <span className="k-chip">고치는 중…</span> : mine ? <span className="k-chip">내 사진</span> : canFix && !full && <span className={`k-chip${freeLeft ? "" : " paid"}`}>{freeLeft ? "무료" : dollars(PICTURE_FIX_CENTS)}</span>}
                   {canFix && !full && (
                     <Link href={`${list}?scene=${i + 1}`} className="k-btn k-white">
                       고치기
@@ -249,7 +253,7 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
         })}
       </div>
       {!project.steps7 && <p className="k-mute k-small" style={{ marginTop: 12 }}>
-        그림 {p.rows.filter((r) => r.scene.choice !== "title_card").length}장{moving ? ` · 그중 ${moving}장은 영상에서 조금 움직여요` : ""}. {project.steps7 ? `그림마다 ${FREE_PICTURE_FIXES}번 무료로 고쳐요.` : `그림마다 ${MAX_AI_REDOS}번까지 고칠 수 있어요.`}
+        그림 {p.rows.filter((r) => r.scene.choice !== "title_card").length}장{moving ? ` · 그중 ${moving}장은 영상에서 조금 움직여요` : ""}. 그림마다 {MAX_AI_REDOS}번까지 고칠 수 있어요.
       </p>}
     </>,
     fixing.length > 0 ? (

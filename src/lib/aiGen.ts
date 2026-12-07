@@ -10,6 +10,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { CARD_PX, LIPSYNC_LORA, LIPSYNC_PROMPT, TAKE_OFF_MAX, TAKE_REDO_MAX, lipsyncFrames, takeFraming, talkOf } from "./talking";
 import { onVercel } from "./where";
+import { logClaude } from "./cost";
 import { RELAY_FIX } from "./workerBeat";
 import { smartPaste, type Mark } from "./sceneFix";
 import { addAsset, maybeReady } from "./collect";
@@ -77,6 +78,25 @@ const editInput = (job: { id: string }, tag: string) => `sayandkeep_${tag}_edit_
 const STEP_TIMEOUT_MIN = { stock: 15, wake: 6, ready: 8, t2i: 20, copy: 5, i2v: 40, copy_up: 5, upscale: 50, edit: 10, copy_face: 5, face: 10, lipsync: 20 } as Record<string, number>;
 export const ACTIVE = ["stock", "wake", "ready", "start", "t2i", "copy", "i2v", "copy_up", "upscale", "edit", "copy_face", "face", "lipsync", "import"];
 const READY_RETRY_SEC = 20;
+
+/**
+ * Tim 2026-12-07 ("PC에 일을 보낼 때 고객을 번갈아 보냅니다"): the one PC's ComfyUI works through its line in the
+ * order requests come, and the worker runs every customer's jobs side by side — one customer's 50 pictures (or
+ * many fixes) went in front of everyone else. Now a customer has at most PC_PER_CUSTOMER requests in that line,
+ * and while another customer is waiting to send, a customer that already has one there waits its turn: the line
+ * goes customer by customer. A circle fix (the customer is watching, "30초 안") does not wait for others, only for
+ * its own limit. Lip-sync takes go one at a time already (below). A step's clock starts when it is really sent.
+ */
+const GPU_STEPS = ["t2i", "face", "edit", "i2v", "upscale"];
+const PC_PER_CUSTOMER = 2;
+async function pcTurn(job: { projectId: string; kind: string }) {
+  const sent = await db.aiJob.findMany({ where: { step: { in: GPU_STEPS }, request: { not: null } }, select: { projectId: true } });
+  const mine = sent.filter((s) => s.projectId === job.projectId).length;
+  if (mine >= PC_PER_CUSTOMER) return false;
+  if (mine === 0 || job.kind === "edit") return true;
+  const other = await db.aiJob.findFirst({ where: { step: { in: GPU_STEPS }, request: null, projectId: { not: job.projectId } }, select: { id: true } });
+  return !other;
+}
 const START_COMFY_AFTER_MIN = 2;
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -106,8 +126,9 @@ async function sceneInfo(sceneId: string) {
  * Queue a ComfyUI job for one AI scene (replacing a job still waiting for it).
  * Tim 2026-12-07: a background of 내가 들어가는 영상 is looked for on Pixabay first (kind "stock", lib/stock.ts);
  * `stock: false` (a fix of a drawn picture) goes straight to ComfyUI; `words`: what the customer wants instead.
+ * `fix`: a customer's fix (counted by sceneFix.fixRunning: "고치는 중", at most MAX_FIXING at once).
  */
-export async function queueScene(sceneId: string, promptOverride?: string, opts: { stock?: boolean; words?: string | null } = {}) {
+export async function queueScene(sceneId: string, promptOverride?: string, opts: { stock?: boolean; words?: string | null; fix?: boolean } = {}) {
   const { scene, project } = await sceneInfo(sceneId);
   if (scene.choice !== "ai_image" && scene.choice !== "ai_video") return null;
   if (project.aiProvider !== "comfyui") return null; // Atlas: Tim uses the prompt there
@@ -124,7 +145,7 @@ export async function queueScene(sceneId: string, promptOverride?: string, opts:
     const kind = scene.choice === "ai_video" && project.picturesOkAt ? "video" : "image";
     // the key is checked where the job runs (the Mac worker): Vercel, which queues most jobs, does not need it
     const stock = kind === "image" && project.videoKind === "talking" && (opts.stock ?? true);
-    const edit = { ...(face ? { faceFix: face } : {}), ...(stock ? { stock: { words: opts.words?.trim() || null } } : {}) };
+    const edit = { ...(face ? { faceFix: face } : {}), ...(stock ? { stock: { words: opts.words?.trim() || null } } : {}), ...(opts.fix ? { fix: true } : {}) };
     return db.aiJob.create({
       data: {
         projectId: project.id,
@@ -420,6 +441,7 @@ async function advance(jobId: string): Promise<boolean> {
     const first = await db.aiJob.findFirst({ where: { kind: "lipsync", step: "lipsync", request: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
     if (first && first.id !== job.id) return true;
   }
+  if (GPU_STEPS.includes(job.step) && !(await pcTurn(job))) return true; // waits its turn at the PC (nothing sent)
   if (!(await relayAlive())) {
     await mark(job.id, { error: `중계가 꺼져 있음 — ${RELAY_FIX}` });
     return true; // keep waiting; picked up when the relay is back
@@ -805,7 +827,7 @@ export async function scheduleAiJobs(projectId: string) {
 }
 
 /** "다시 만들어 주세요": fold the customer's words into the prompt (Claude), keeping the face rule. */
-export async function revisePrompt(prompt: string, note: string, v4 = false) {
+export async function revisePrompt(prompt: string, note: string, v4 = false, projectId?: string) {
   if (!hasClaudeCredentials() || !note.trim()) return prompt;
   try {
     const res = await new Anthropic().messages.create({
@@ -817,6 +839,7 @@ export async function revisePrompt(prompt: string, note: string, v4 = false) {
         : "You rewrite an English prompt for an image model. Apply the customer's request (written in Korean) and keep everything else. Never show recognizable faces of real people; keep people seen from behind, as hands or distant silhouettes. No text or letters in the image. Reply with the new prompt only.",
       messages: [{ role: "user", content: `<prompt>\n${prompt.replace(`\n\nAvoid: ${AI_GUARD}.`, "")}\n</prompt>\n<customer_request>\n${note}\n</customer_request>` }],
     });
+    await logClaude(projectId, "revise_prompt", res);
     const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
     return text ? (v4 ? text : withGuard(text)) : prompt;
   } catch {
