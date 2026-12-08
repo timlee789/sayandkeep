@@ -125,6 +125,8 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
   const moving = p.rows.filter((r) => r.scene.choice === "ai_video" && r.latestVisual?.source !== "customer").length;
   // DEC-038 ②: the person card (the customer's photo on white) is shown with the backgrounds
   const talking = project.videoKind === "talking";
+  // the customer's own recording, or a narrator (typecast): the words below say whose voice the person speaks with
+  const voiceWord = customerVoice(project.narrationVoice) ? "고객님 목소리" : "성우 목소리";
   const card = talking
     ? await db.sceneAsset.findFirst({ where: { kind: "card", status: "ok", scene: { scenario: { projectId: project.id, status: "approved" } } }, orderBy: { createdAt: "desc" } })
     : null;
@@ -138,7 +140,7 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
           <img src={url(card.id)} alt="말하는 모습으로 만들 사진" style={{ width: 112, height: 112, objectFit: "cover", objectPosition: "top", borderRadius: 14, background: "#fff" }} />
           <span>
             <b style={{ display: "block" }}>말하는 모습</b>
-            <span className="k-mute k-small">이 모습이 영상 오른쪽 아래에서 고객님 목소리에 맞춰 말해요. 고칠 곳이 있으면 [도움]을 눌러 말씀해 주세요.</span>
+            <span className="k-mute k-small">이 모습이 영상 오른쪽 아래에서 {voiceWord}에 맞춰 말해요. 고칠 곳이 있으면 [도움]을 눌러 말씀해 주세요.</span>
           </span>
         </div>
       )}
@@ -289,7 +291,7 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
       <ConfirmButton
         label={project.steps7 ? "모두 좋아요" : "이 그림들로 영상 만들어 주세요"}
         title="이 그림들로 만들까요?"
-        body={`${talking ? "이제 말하는 모습에 고객님 목소리를 맞추고 자막을 넣어 영상을 만들어요." : `이제 움직임과 ${customerVoice(project.narrationVoice) ? "고객님" : "성우"} 목소리를 넣어 영상을 만들어요.`} 완성 뒤에는 확인하신 그림·이야기와 다르게 나온 곳만 고쳐 드려요.`}
+        body={`${talking ? `이제 말하는 모습에 ${voiceWord}를 맞추고 자막을 넣어 영상을 만들어요.` : `이제 움직임과 ${customerVoice(project.narrationVoice) ? "고객님" : "성우"} 목소리를 넣어 영상을 만들어요.`} 완성 뒤에는 확인하신 그림·이야기와 다르게 나온 곳만 고쳐 드려요.`}
         yes="네, 만들어 주세요"
         action={okPictures.bind(null, token)}
       />
