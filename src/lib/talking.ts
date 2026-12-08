@@ -22,6 +22,20 @@ const run = promisify(execFile);
 const FFMPEG = process.env.FFMPEG_PATH || "ffmpeg";
 const FFPROBE = process.env.FFPROBE_PATH || "ffprobe";
 
+/**
+ * Screen C (Tim 2026-12-07 "C로 가기", DEC-048/049; design 화면C v1): the person large on the right (840 px card),
+ * the subtitles in the space on the left, one soft mood video behind the whole story (lib/mood.ts).
+ * TALK_LAYOUT=c in the worker's environment switches it on; without it everything stays as it was (DEC-038 ②).
+ */
+export type TalkLayout = "a" | "c";
+export const TALK_LAYOUT: TalkLayout = process.env.TALK_LAYOUT === "c" ? "c" : "a";
+export const LAYOUT_C = TALK_LAYOUT === "c";
+/**
+ * screen C for this story: a talking video started while the switch was on (`layoutC`, set at [+ 새 이야기]), while the
+ * switch is still on (the web app and the Mac worker both need TALK_LAYOUT=c). Stories begun before keep their screens.
+ */
+export const screenC = (p: { videoKind: string | null; layoutC: boolean }) => LAYOUT_C && p.layoutC && p.videoKind === "talking";
+
 /** Claude writes one English background sentence per scene (code adds the photo style and "no text"). */
 export const TALK_PREP_SYSTEM = `당신은 SayAndKeep의 배경 그림 준비 담당입니다. 고객이 직접 말하는 영상의 장면마다, 그림 AI에게 줄 영어 배경 문장을 씁니다. 말하는 사람은 코드가 화면 오른쪽 아래에 따로 넣으므로 배경에는 사람을 넣지 않습니다. 글자 화면(title_card) 장면은 aiPrompt를 null로 둡니다.
 
@@ -108,8 +122,11 @@ export async function endOnCard(take: string, card: string, out: string, fade = 
   return out;
 }
 export const LIPSYNC_FPS = 24;
-/** the person is made at the size it is shown (the 480 px card), which is also faster */
-export const CARD_PX = 480;
+/**
+ * the person is made at the size it is shown (the 480 px card), which is also faster. Screen C: 640, LongCat's own
+ * size (design 5), shown at 840. A take keeps the size it was made from (talk.cardPx; missing = 480).
+ */
+export const CARD_PX = LAYOUT_C ? 640 : 480;
 /** frames for the IA2V workflow: 8n+3, covering `sec` */
 export const lipsyncFrames = (sec: number) => 8 * Math.ceil((Math.ceil(sec * LIPSYNC_FPS) - 3) / 8) + 3;
 
@@ -256,7 +273,7 @@ export async function queueLipsync(projectId: string) {
 }
 
 /** model: set when the take is sent to the PC (missing on takes made before DEC-046 = H3) */
-export type TalkInfo = { part: number; start: number; dur: number; lead?: number; tail?: number; readingId?: string; take?: boolean; readings?: { readingId: string; at: number }[]; try?: number; model?: TalkModel };
+export type TalkInfo = { part: number; start: number; dur: number; lead?: number; tail?: number; readingId?: string; take?: boolean; readings?: { readingId: string; at: number }[]; try?: number; model?: TalkModel; cardPx?: number };
 /** a take out of the photo's framing is made again this many times at most (then kept, and Tim is told) */
 export const TAKE_REDO_MAX = 2;
 export const talkOf = (job: { kind: string; edit: unknown }) => (job.kind === "lipsync" ? ((job.edit as { talk?: TalkInfo } | null)?.talk ?? null) : null);
@@ -286,6 +303,20 @@ function wrapKo(text: string, n: number) {
  * share of the reading proportional to its length. Automatic; word times from speech-to-text later.
  */
 export function subtitleScreens(text: string, audioSec: number, lead = 0.25) {
+  const screens = LAYOUT_C ? screensC(text) : screensA(text);
+  const chars = screens.map((s) => s.join("").replace(/\s/g, "").length || 1);
+  const sum = chars.reduce((a, b) => a + b, 0);
+  const span = Math.max(0.5, audioSec - lead);
+  let t = lead;
+  return screens.map((s, i) => {
+    const d = (span * chars[i]) / sum;
+    const out = { lines: s, from: Math.round(t * 100) / 100, to: Math.round((t + d) * 100) / 100 };
+    t += d;
+    return out;
+  });
+}
+
+function screensA(text: string) {
   // Screens end where the reader pauses (a sentence end or a comma) whenever the phrase fits;
   // a phrase longer than one screen is wrapped on its own.
   const phrases = text.split(/(?<=[.,!?…。])\s+/).map((x) => x.trim()).filter(Boolean);
@@ -308,36 +339,110 @@ export function subtitleScreens(text: string, audioSec: number, lead = 0.25) {
     } else cur = joined;
   }
   if (cur.length) screens.push(cur);
-  const chars = screens.map((s) => s.join("").replace(/\s/g, "").length || 1);
-  const sum = chars.reduce((a, b) => a + b, 0);
-  const span = Math.max(0.5, audioSec - lead);
-  let t = lead;
-  return screens.map((s, i) => {
-    const d = (span * chars[i]) / sum;
-    const out = { lines: s, from: Math.round(t * 100) / 100, to: Math.round((t + d) * 100) / 100 };
-    t += d;
-    return out;
-  });
+  return screens;
 }
 
+// --- screen C line breaks (design 화면C 2): not "…오늘 할 / 일을 생각합니다" but after a comma or a connecting
+// ending, two lines of about the same length, never a line of one letter ---
+const SUB_N = 13;
+/** the length a line takes on screen, in letters: a space or a stop is narrow (72 px: 13 letters + 3 spaces fill the space left of the card) */
+const vlen = (s: string) => [...s].reduce((n, ch) => n + (/[\s.,!?…]/.test(ch) ? 0.3 : 1), 0);
+/** what a line break after word `w` (followed by `next`) costs: below 0 = a good place */
+function breakCost(w: string, next: string) {
+  let c = 0;
+  if (/[,.!?…。]$/.test(w)) c -= 6; // where the reader pauses
+  else if (/(고|며|서|면|는데|지만|니까|도록|려고|듯이)$/.test(w)) c -= 3; // after a connecting ending
+  if (w.replace(/[^\p{L}\p{N}]/gu, "").length === 1) c += 12; // "할 / 일", "한 / 잔": a one-letter word goes with the next
+  const head = next.replace(/[^\p{L}]/gu, "");
+  if (head.length <= 3 && /^(수|것|때|줄|데|뿐|적|채)/.test(head)) c += 10; // "할 / 수", "볼 / 것": a noun that leans on the word before
+  // "살아 / 있다", "먹어 / 보다", "하고 / 싶다": a helper verb goes with the verb before it
+  if (/[아어여고게지]$/.test(w) && (/^(있|없|싶|버리|놓|계시|드리)/.test(head) || /^(보|주)(다|는|았|아|세|고|면|니|지|시|게)/.test(head))) c += 10;
+  return c;
+}
+/** split the words into k lines (or screens) of about the same length, breaking at the cheapest places. Screens
+ * care less about equal length than lines do (`even`: the weight of the length difference) */
+function splitWords(words: string[], k: number, cap: number, even = 1 / 4): string[] {
+  const n = words.length;
+  if (k <= 1 || n <= 1) return [words.join(" ")];
+  k = Math.min(k, n);
+  const len = (a: number, b: number) => vlen(words.slice(a, b).join(" "));
+  const avg = len(0, n) / k;
+  const best = Array.from({ length: k + 1 }, () => new Array<number>(n + 1).fill(Infinity));
+  const from = Array.from({ length: k + 1 }, () => new Array<number>(n + 1).fill(-1));
+  best[0][0] = 0;
+  for (let j = 1; j <= k; j++)
+    for (let i = j; i <= n; i++)
+      for (let q = j - 1; q < i; q++) {
+        if (best[j - 1][q] === Infinity) continue;
+        const L = len(q, i);
+        let c = (L - avg) ** 2 * even + (L > cap ? (L - cap) * 20 : 0) + (L <= 1 ? 40 : 0);
+        if (i < n) c += breakCost(words[i - 1], words[i]);
+        if (best[j - 1][q] + c < best[j][i]) {
+          best[j][i] = best[j - 1][q] + c;
+          from[j][i] = q;
+        }
+      }
+  const out: string[] = [];
+  for (let j = k, i = n; j > 0; j--) {
+    const q = from[j][i];
+    out.unshift(words.slice(q, i).join(" "));
+    i = q;
+  }
+  return out;
+}
+function screensC(text: string) {
+  const cap2 = SUB_N * 2;
+  const words = (s: string) => s.split(/\s+/).filter(Boolean);
+  const phrases = text.split(/(?<=[.,!?…。])\s+/).map((x) => x.trim()).filter(Boolean);
+  const chunks: string[] = [];
+  let cur = "";
+  for (let ph of phrases) {
+    if (vlen(ph) > cap2) {
+      // a very short screen before a long phrase (e.g. "새벽,") goes with it instead of flashing alone
+      if (cur && vlen(cur) < 8) ph = `${cur} ${ph}`;
+      else if (cur) chunks.push(cur);
+      cur = "";
+      chunks.push(...splitWords(words(ph), Math.ceil(vlen(ph) / cap2), cap2, 1 / 16));
+      continue;
+    }
+    const joined = cur ? `${cur} ${ph}` : ph;
+    if (cur && vlen(joined) > cap2) {
+      chunks.push(cur);
+      cur = ph;
+    } else cur = joined;
+  }
+  if (cur) chunks.push(cur);
+  return chunks.map((c) => (vlen(c) <= SUB_N + 1 ? [c] : splitWords(words(c), 2, SUB_N + 1)));
+}
+/** for tests: the screen C screens of a text */
+export const subtitleScreensC = screensC;
+
+/** where the subtitles stand: T22 v02 (88 px at 690,600) or screen C (72 px in the middle of the space left of the card, with a soft shadow) */
+const SUB = LAYOUT_C ? { size: 72, cx: 495, cy: 540, stroke: 6 } : { size: 88, cx: 690, cy: 600, stroke: 7 };
+
 export function subtitlePng(lines: string[], W = 1920, H = 1080) {
-  const size = 88;
+  const { size, cx, cy, stroke } = SUB;
   const lh = size * 1.3;
-  const cx = 690;
-  const cy = 600;
   const top = cy - ((lines.length - 1) * lh) / 2 + size / 3;
   const font = existsSync(SUB_FONT) ? SUB_FONT : process.env.CAPTION_FONT || "/System/Library/Fonts/AppleSDGothicNeo.ttc";
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${lines
+  // screen C: the mood video can be bright (sky, snow) — a soft shadow under the letters (DEC-049 5, condition 4)
+  const defs = LAYOUT_C ? `<defs><filter id="sh" x="-10%" y="-40%" width="120%" height="180%"><feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#000" flood-opacity="0.5"/></filter></defs>` : "";
+  const filter = LAYOUT_C ? ` filter="url(#sh)"` : "";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${defs}${lines
     .map(
       (l, i) =>
-        `<text x="${cx}" y="${top + i * lh}" font-size="${size}" font-weight="700" fill="#ffffff" stroke="#1c1917" stroke-opacity="0.6" stroke-width="7" paint-order="stroke" stroke-linejoin="round" text-anchor="middle" font-family="${SUB_FAMILY}">${esc(l)}</text>`,
+        `<text${filter} x="${cx}" y="${top + i * lh}" font-size="${size}" font-weight="700" fill="#ffffff" stroke="#1c1917" stroke-opacity="0.6" stroke-width="${stroke}" paint-order="stroke" stroke-linejoin="round" text-anchor="middle" font-family="${SUB_FAMILY}">${esc(l)}</text>`,
     )
     .join("")}</svg>`;
   return new Resvg(svg, { font: { fontFiles: [font], loadSystemFonts: false, defaultFontFamily: SUB_FAMILY } }).render().asPng();
 }
 
-/** The white rounded square's mask (480×480, white = shown) and its soft shadow (full frame). */
-export const CARD_BOX = { x: 1392, y: 552, size: 480, r: 28 };
+/**
+ * The white rounded square's mask (white = shown) and its soft shadow (full frame): 480 px at the bottom right
+ * (DEC-038 ②), or on screen C 840 px on the right, 90 px from the edge, in the middle of the height (T40 C).
+ */
+export const CARD_BOX = LAYOUT_C ? { x: 990, y: 120, size: 840, r: 36 } : { x: 1392, y: 552, size: 480, r: 28 };
+const CARD_SHADOW = LAYOUT_C ? { dx: 6, dy: 12, blur: 20, opacity: 0.35 } : { dx: 4, dy: 8, blur: 14, opacity: 0.38 };
 export function cardMaskPng() {
   const { size, r } = CARD_BOX;
   return new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><rect width="100%" height="100%" fill="#000"/><rect width="${size}" height="${size}" rx="${r}" fill="#fff"/></svg>`).render().asPng();
@@ -345,7 +450,7 @@ export function cardMaskPng() {
 export function cardShadowPng(W = 1920, H = 1080) {
   const { x, y, size, r } = CARD_BOX;
   return new Resvg(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><defs><filter id="b" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="14"/></filter></defs><rect x="${x + 4}" y="${y + 8}" width="${size}" height="${size}" rx="${r}" fill="#000" fill-opacity="0.38" filter="url(#b)"/></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><defs><filter id="b" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="${CARD_SHADOW.blur}"/></filter></defs><rect x="${x + CARD_SHADOW.dx}" y="${y + CARD_SHADOW.dy}" width="${size}" height="${size}" rx="${r}" fill="#000" fill-opacity="${CARD_SHADOW.opacity}" filter="url(#b)"/></svg>`,
   )
     .render()
     .asPng();

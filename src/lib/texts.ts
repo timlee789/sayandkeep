@@ -50,8 +50,12 @@ export const stillBefore = (d: Date) => Date.now() <= d.getTime();
 const isKind = (k: string): k is TextKind => (TEXT_KINDS as string[]).includes(k);
 
 /** The words of a text. `link` is the full address of the story page; `until` the end of the picture check (remind). */
-export function textBody(kind: string, link: string, until?: Date | null, cents?: number) {
+export function textBody(kind: string, link: string, until?: Date | null, cents?: number, photos = false) {
   const k = isKind(kind) ? kind : "pictures_ready";
+  // Screen C (C4): no scene pictures — the same texts ask for photos instead (optional)
+  if (photos && k === "pictures_ready") return `[SayAndKeep] 영상 준비가 거의 끝났어요. 영상에 넣고 싶은 사진이 있으면 ${PICTURE_HOURS_WORD} 안에 넣어 주세요. 안 넣으셔도 돼요. 영상 화면도 미리 보실 수 있어요.\n${link}`;
+  if (photos && k === "pictures_remind")
+    return `[SayAndKeep] 영상에 넣을 사진을 아직 안 보셨어요. ${until ? `${koWhen(until)}까지` : "오늘 안에"} 넣어 주시면 함께 넣어 드려요. 말씀이 없으시면 사진 없이 영상을 만들어요.\n${link}`;
   if (k === "extras_due")
     return `[SayAndKeep] 영상을 확인해 주셔서 고맙습니다. 무료 범위를 넘은 고치기 ${cents ? `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}` : ""}를 저장해 두신 카드로 받을게요. 궁금하신 점은 [도움]을 눌러 주세요.\n${link}`;
   if (k === "draft_remind") return `[SayAndKeep] 쓰시던 이야기가 있어요. 1주일 안에 이어서 하지 않으시면 쉬는 이야기로 옮겨 둘게요(글은 그대로 있어요). 이어서 하시려면 눌러 주세요.\n${link}`;

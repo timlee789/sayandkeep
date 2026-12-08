@@ -21,6 +21,7 @@ import { notPictureText } from "@/lib/videoFix";
 import { CheckThenGo, PhotoUpload, WordsSheet } from "./Parts";
 import { Prepare7 } from "./Prepare7";
 import { Icon, type IconName } from "@/components/v9/Icons";
+import { screenC } from "@/lib/talking";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 
@@ -344,6 +345,8 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
   const look = LOOKS[isLook(project.look) ? project.look : "watercolor"].label;
   const pictures = !project.picturesOkAt;
   const talking = project.videoKind === "talking";
+  // screen C (C4): no scene pictures — the person card is made, then the customer's photos ("사진 넣기")
+  const c = screenC(project);
   // ② before the reading: the scenes are being made (then the customer reads them)
   const beforeReading = talking && /^scen/.test(project.status);
   // Tim 2026-12-06: a fix of the finished video — by Tim (video_comment) or by the AI (redraw → the video again)
@@ -359,13 +362,13 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
   // the scene split ~3 min, about 10 pictures 5~7 min once the PC is up. Not shown when Tim has to look first.
   const late = project.status === "scenario_tim_review" || project.status === "scenario_failed";
   const now = checking || !pictures ? 3 : beforeReading || /^scen/.test(project.status) ? 0 : 1;
-  const track = ["글 나누기", "그림", "그림 확인", "영상"];
+  const track = c ? ["글 나누기", "영상 준비", "사진 넣기", "영상"] : ["글 나누기", "그림", "그림 확인", "영상"];
   const lookKey = isLook(project.look) ? project.look : "watercolor";
   return (
     <Shell who={who} step={3} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
       <Waiting
         icon={checking ? "🔎" : cutting ? "✂" : !pictures ? "🎬" : "🎨"}
-        title={checking ? "말씀하신 곳을 고치고 있어요" : cutting ? "목소리를 나누고 있어요" : beforeReading ? "글을 장면으로 나누고 있어요" : pictures ? (talking ? "배경과 말하는 모습을 만들고 있어요" : "장면 그림을 그리고 있어요") : "영상을 만들고 있어요"}
+        title={checking ? "말씀하신 곳을 고치고 있어요" : cutting ? "목소리를 나누고 있어요" : beforeReading ? "글을 장면으로 나누고 있어요" : pictures ? (c ? "말하는 모습을 준비하고 있어요" : talking ? "배경과 말하는 모습을 만들고 있어요" : "장면 그림을 그리고 있어요") : "영상을 만들고 있어요"}
         body={
           checking
             ? "다 되면 다시 알려 드려요."
@@ -376,7 +379,9 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
                   ? "처음 녹음을 장면마다 잘라 쓸 거예요."
                   : "다 되면 읽으실 대본을 보내 드려요."
                 : pictures
-                  ? talking
+                  ? c
+                    ? "보내 주신 사진으로 말하는 모습을 만들어요. 다 되면 영상에 넣을 사진을 여쭤 볼게요."
+                    : talking
                     ? "장면마다 배경과 말하는 모습을 만들어요."
                     : `고르신 ${look}으로 그려요.`
                   : talking

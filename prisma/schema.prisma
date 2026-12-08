@@ -68,6 +68,7 @@ model Project {
   talkCardPath    String? // ② the customer on a white background (upper body, color): the lip-sync start picture
   // DEC-045 (Tim 2026-12-06): the 7-step screen — each story has its own steps 1~6, 영상 리스트 is one for the account
   steps7          Boolean   @default(false) // made with the 7-step screen (new stories); older ones keep their screens
+  layoutC         Boolean   @default(false) // screen C (DEC-049): started while TALK_LAYOUT=c — only these talking stories use it; older ones keep their screens
   paidSec         Int? // DEC-043: the script length the first payment was for (seconds)
   extraCents      Int       @default(0) // DEC-043: fixes past the free ones and a longer script, charged once at the end
   stoppedAt       DateTime? // DEC-045: the customer put this unpaid story aside to start a new one (not deleted)
@@ -87,6 +88,7 @@ model Project {
   drafts       Draft[]
   feedback     Feedback[]
   scenarios    Scenario[]
+  brolls       Broll[]
   aiJobs       AiJob[]
   unclear      UnclearSpot[]
   opinions     Opinion[]
@@ -409,6 +411,8 @@ model Scenario {
   attempts   Int               @default(0)
   checks     Json
   timNote    String?
+  // screen C (DEC-049, C3): the background mood — { main, changes: [{ sceneId, scene, mood }] (at most 2), by: ai | default | customer, why }
+  mood       Json?
   approvedAt DateTime?
   createdAt  DateTime          @default(now())
   updatedAt  DateTime          @updatedAt
@@ -498,7 +502,7 @@ model AiJob {
   project      Project  @relation(fields: [projectId], references: [id])
   sceneId      String
   provider     String // comfyui | atlas
-  kind         String // image | video | edit
+  kind         String // image | video | edit | card | lipsync | stock | broll (screen C: an AI B-roll picture)
   step         String // t2i | copy | i2v | copy_up | upscale | edit | import | done | failed
   request      String? // current relay/jobs request name
   runs         String   @default("") // every relay request of this job, comma-separated (archived at the end)
@@ -662,4 +666,29 @@ model ScriptRead {
   createdAt     DateTime @default(now())
 
   @@index([projectId, status])
+}
+
+/// Screen C (DEC-049, C4): a picture laid full-screen over the talking video for a few seconds — the customer's
+/// photo (kind photo, showingId) or, when photos are few, an AI picture (kind ai, C4b). Claude picks the sentence
+/// it goes with; the customer can move it to another sentence or take it out. Times are worked out at the render.
+model Broll {
+  id         String   @id @default(cuid())
+  projectId  String
+  project    Project  @relation(fields: [projectId], references: [id])
+  scenarioId String
+  kind       String // photo | ai
+  showingId  String? // kind photo: the customer's photo
+  sceneId    String? // the scene it shows in (null: not placed — the customer picks a sentence)
+  sentence   Int? // which sentence of that scene's words (0-based)
+  status     String   @default("placed") // placed | unplaced | removed | candidate (kind ai: chosen only at approval)
+  by         String // ai | customer
+  why        String? // Claude's reason (admin only)
+  label      String? // kind ai (C4b): what the picture shows, for the customer ("창가의 김 오르는 커피 잔")
+  prompt     String? // kind ai: the image model's whole prompt
+  rank       Int? // kind ai: Claude's order among the candidates (1 = best)
+  filePath   String? // kind ai: the drawn picture (null until the PC made it)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([projectId])
 }

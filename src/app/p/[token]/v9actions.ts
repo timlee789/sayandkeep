@@ -35,6 +35,7 @@ import { AI_IMAGE_BASE, AI_VIDEO_BASE, LONG_SEC, applyAddon, cancelStory, openAd
 import { aiLimits, lengthFor } from "@/lib/price";
 import { MAX_AI_REDOS, maybeReady } from "@/lib/collect";
 import { pictureOk, REFUSED_TEXT } from "@/lib/safety";
+import { screenC } from "@/lib/talking";
 import { addExtra, chargePictureFix, FREE_VIDEO_FIXES, MAX_FIXING, MAX_PICTURE_FIXES, settleExtras, VIDEO_FIX_CENTS } from "@/lib/extras";
 import { loadFile } from "@/lib/storage";
 import { cleanMark, fixRunning, planFix, queueFix, warmUpPc, type Mark } from "@/lib/sceneFix";
@@ -431,6 +432,23 @@ export async function likeVideo(token: string) {
   refresh();
 }
 
+/**
+ * Screen C (C4b, design §4-1): at 영상 확인 the customer takes pictures out of the video (photos or AI pictures).
+ * Free — not a video fix: the video is only put together again without them (collect.maybeReady → render) and comes
+ * back to this page.
+ */
+export async function takeOutBroll(token: string, form: FormData) {
+  const { project } = await ctx(token, "video_customer_review");
+  const ids = form.getAll("b").map(String).filter(Boolean);
+  if (!ids.length) throw new Error("뺄 사진이나 그림을 골라 주세요.");
+  const n = await db.broll.updateMany({ where: { id: { in: ids }, projectId: project.id, status: "placed" }, data: { status: "removed", by: "customer" } });
+  if (!n.count) return refresh();
+  await logEvent(project.id, "broll_taken_out", { ids, pictures: n.count });
+  await db.project.update({ where: { id: project.id }, data: { status: "collecting_assets" } });
+  await maybeReady(project.id);
+  refresh();
+}
+
 export async function retryYoutube(token: string) {
   const { project } = await ctx(token, "youtube_failed");
   await db.project.update({ where: { id: project.id }, data: { status: "youtube_preparing" } });
@@ -776,6 +794,8 @@ export async function keepBeforeFix(token: string, assetId: string) {
 
 export async function videoComment(token: string, words: string): Promise<{ refused?: string }> {
   const { project } = await ctx(token, "video_customer_review");
+  // screen C (Tim 2026-12-08): no scene pictures to redraw — the button is hidden; an old page is told why, nothing charged
+  if (screenC(project)) return { refused: "사진과 그림은 위에서 바로 뺄 수 있어요. 목소리·말·자막은 앞 단계에서 정하셔서 여기서는 고칠 수 없어요." };
   const w = words.trim();
   if (!w) return {};
   const { skipVideoCheck } = await import("@/lib/texts");
@@ -845,3 +865,38 @@ export async function backFixes(token: string) {
   await stopFixes(project.id);
   refresh();
 }
+
+// Screen C (DEC-049, C4): "사진 넣기" -------------------------------------------------------
+
+/** move a photo to another sentence (or put back one taken out) */
+export async function moveBroll(token: string, brollId: string, sceneId: string, sentence: number) {
+  const { project } = await ctx(token, "pictures_review");
+  const { movePicture } = await import("@/lib/broll");
+  const r = await movePicture(project.id, brollId, sceneId, sentence);
+  if (r.error) redirect(`/p/${encodeURIComponent(token)}?move=${encodeURIComponent(brollId)}&err=${encodeURIComponent(r.error)}`);
+  redirect(`/p/${encodeURIComponent(token)}`);
+}
+
+/** take a photo out of the video */
+export async function removeBroll(token: string, brollId: string) {
+  const { project } = await ctx(token, "pictures_review");
+  const { removePicture } = await import("@/lib/broll");
+  await removePicture(project.id, brollId);
+  redirect(`/p/${encodeURIComponent(token)}`);
+}
+
+/** the customer picks the background mood for the whole story ("ai": back to what was chosen for them) */
+export async function chooseMood(token: string, mood: string) {
+  const { project } = await ctx(token, "pictures_review");
+  const { isMood, readMoodPlan } = await import("@/lib/mood");
+  const sc = await db.scenario.findFirst({ where: { projectId: project.id, status: "approved" }, orderBy: { version: "desc" } });
+  if (!sc) throw new Error("잠시 뒤에 다시 해 주세요.");
+  const now = readMoodPlan(sc.mood);
+  const ai = now?.by === "ai" ? { main: now.main, changes: now.changes } : now?.ai;
+  const plan = mood === "ai" && ai ? { ...ai, by: "ai" as const } : isMood(mood) ? { main: mood, changes: [], by: "customer" as const, ...(ai ? { ai } : {}) } : null;
+  if (!plan) throw new Error("분위기를 다시 골라 주세요.");
+  await db.scenario.update({ where: { id: sc.id }, data: { mood: JSON.parse(JSON.stringify(plan)) } });
+  await logEvent(project.id, "mood_chosen", { mood: plan.main, by: plan.by });
+  redirect(`/p/${encodeURIComponent(token)}`);
+}
+

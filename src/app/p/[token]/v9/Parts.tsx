@@ -304,6 +304,50 @@ export function PhotoUpload({ token, look }: { token: string; look?: boolean }) 
 }
 
 /**
+ * Screen C "사진 넣기" (C4): one or more photos at once, with an optional line about them. Placement
+ * (Claude picks the sentence) is asked only with the last file, so two files never race for the same sentence.
+ */
+export function PhotoAdd({ token }: { token: string }) {
+  const router = useRouter();
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const send = async (list: FileList | null) => {
+    const files = Array.from(list ?? []);
+    if (!files.length) return;
+    setMsg(null);
+    let sent = 0;
+    for (const [k, f] of files.entries()) {
+      setBusy(files.length > 1 ? `사진을 넣는 중… (${k + 1}/${files.length})` : "사진을 넣는 중…");
+      const fields: Record<string, string> = { place: k === files.length - 1 ? "1" : "0" };
+      if (note.trim()) fields.note = note.trim();
+      const res = await postWithFile(token, "show", "file", f, fields).catch(() => null);
+      if (!res?.ok) {
+        const b = res ? await res.json().catch(() => null) : null;
+        setMsg(b?.error ?? "사진을 넣지 못했어요. 한 번 더 해 주세요.");
+        break;
+      }
+      sent++;
+    }
+    setBusy(null);
+    if (sent) {
+      setNote("");
+      router.refresh();
+    }
+  };
+  return (
+    <div className="k-stack">
+      <input className="k-input" value={note} maxLength={80} placeholder="사진 설명 (안 써도 돼요)" onChange={(e) => setNote(e.target.value)} disabled={Boolean(busy)} />
+      <label className={`k-btn k-primary${busy ? " k-busy" : ""}`}>
+        {busy ?? "📷 사진 넣기"}
+        <input type="file" accept="image/*" multiple hidden disabled={Boolean(busy)} onChange={(e) => { send(e.target.files); e.target.value = ""; }} />
+      </label>
+      {msg && <p className="k-warn">{msg}</p>}
+    </div>
+  );
+}
+
+/**
  * ② one scene's background: [📷 내 사진으로 바꾸기] (or [다른 사진으로]) and, under the customer's photo,
  * [AI 그림으로 되돌리기] (Tim 2026-12-05).
  */

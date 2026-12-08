@@ -47,7 +47,10 @@ export const PARTS_V4: Part[] = [
   },
   { step: 3, title: "완성 · 받아 가기", you: true, statuses: ["delivered"] },
 ];
-export const partsFor = (making?: string) => (making === "v4" ? PARTS_V4 : PARTS);
+/** screen C (C4): no scene pictures — the pictures part prepares the video, the check is "사진 넣기" (photos are optional) */
+const PHOTO_TITLES: Record<string, string> = { "장면 그림 그리기": "영상 준비하기", "그림 보고 확인하기": "사진 넣기" };
+const PARTS_V4_PHOTOS: Part[] = PARTS_V4.map((p) => (PHOTO_TITLES[p.title] ? { ...p, title: PHOTO_TITLES[p.title] } : p));
+export const partsFor = (making?: string, photos = false) => (making === "v4" ? (photos ? PARTS_V4_PHOTOS : PARTS_V4) : PARTS);
 
 /** Which part a story is in. */
 export function partOf(status: string, hasTopic: boolean, making?: string) {
@@ -61,6 +64,9 @@ export const isWaiting = (status: string) => /(_making|polishing|fixing|hearing$
 
 /** DEC-045 (Tim 2026-12-06): the 7-step screen. Steps 1~6 belong to one story; 7 영상 리스트 is the account's one list. */
 export const STEPS7 = ["대본 작성", "대본 수정", "대본 녹음", "영상 준비", "장면 확인", "영상 확인", "영상 리스트"];
+/** screen C (C4): 5 is "사진 넣기" instead of checking scene pictures */
+export const STEPS7_PHOTOS = STEPS7.map((s, i) => (i === 4 ? "사진 넣기" : s));
+export const steps7For = (photos: boolean) => (photos ? STEPS7_PHOTOS : STEPS7);
 
 /**
  * Which of the 7 steps a story is in (0-based) and whether it is finished.

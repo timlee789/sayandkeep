@@ -6,7 +6,8 @@ import { StepMap } from "./StepMap";
 import { CancelStory } from "./Cancel";
 import { isWaiting, partOf } from "./steps";
 import { Icon, iconFor } from "./Icons";
-import { AccBottom, AccTop, isSteps7 } from "./Acc";
+import { AccBottom, AccTop, isSteps7, storyOf } from "./Acc";
+import { LAYOUT_C, screenC } from "@/lib/talking";
 
 export { STEPS } from "./steps";
 import { STEPS } from "./steps";
@@ -37,6 +38,7 @@ export async function Shell({
 }) {
   // DEC-045: a 7-step story shows its steps as rows around the screen instead of the 4-step map
   const acc = map ? await isSteps7(map.token) : false;
+  const story = map && !acc && LAYOUT_C ? await storyOf(map.token) : null; // only screen C changes the map
   return (
     <div className={`k${acc ? " k7" : ""}`} data-k>
       <header>
@@ -56,7 +58,7 @@ export async function Shell({
           <HelpButton phone={helpPhone()} later={step >= 0} />
         </div>
         {acc ? null : map ? (
-          <StepMap token={map.token} at={partOf(map.status, map.hasTopic, map.making)} waiting={isWaiting(map.status)} account={map.account} making={map.making} />
+          <StepMap token={map.token} at={partOf(map.status, map.hasTopic, map.making)} waiting={isWaiting(map.status)} account={map.account} making={map.making} photos={story ? screenC(story) : false} />
         ) : step >= 0 && (
           <div className="k-steps" aria-label={`지금 ${STEPS[step]}`}>
             {STEPS.map((t, i) => (

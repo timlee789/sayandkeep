@@ -17,6 +17,14 @@ export async function GET(request: Request, ctx: RouteContext<"/api/file/[kind]/
   } else if (kind === "video") {
     const pr = await db.project.findUnique({ where: { id } });
     if (pr?.autoVideoPath) file = { projectId: pr.id, path: pr.autoVideoPath, mime: "video/mp4" };
+  } else if (kind === "card") {
+    // screen C (C4): the speaking card picture, for the preview on the photo page
+    const pr = await db.project.findUnique({ where: { id } });
+    if (pr?.talkCardPath) file = { projectId: pr.id, path: pr.talkCardPath, mime: /\.jpe?g$/i.test(pr.talkCardPath) ? "image/jpeg" : "image/png" };
+  } else if (kind === "broll") {
+    // screen C (C4b): an AI B-roll picture, for the customer's 영상 확인 (to take it out)
+    const b = await db.broll.findUnique({ where: { id } });
+    if (b?.filePath) file = { projectId: b.projectId, path: b.filePath, mime: "image/jpeg" };
   } else if (kind === "asset") {
     const a = await db.sceneAsset.findUnique({ where: { id }, include: { scene: { include: { scenario: true } } } });
     if (a) file = { projectId: a.scene.scenario.projectId, path: a.filePath, mime: a.mime, uploader: a.participantId };

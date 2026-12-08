@@ -49,5 +49,15 @@ export async function POST(request: Request, ctx: RouteContext<"/api/p/[token]/s
       await db.scene.update({ where: { id: scene.id }, data: { choice: "customer_media", choiceShowingIds: ids } });
     }
   }
+  // Screen C (C4): a photo sent on "사진 넣기" — Claude picks its sentence right after (the page waits for it)
+  const { screenC } = await import("@/lib/talking");
+  if (up.project.status === "pictures_review" && up.project.making === "v4" && screenC(up.project)) {
+    if (!up.file.type.startsWith("image/")) return NextResponse.json({ error: "사진(그림 파일)을 골라 주세요." }, { status: 400 });
+    // several photos at once: the page sends place=0 with all but the last
+    if (up.form.get("place") !== "0") {
+      const { placePhotos } = await import("@/lib/broll");
+      after(() => placePhotos(up.project.id));
+    }
+  }
   return NextResponse.json({ ok: true });
 }

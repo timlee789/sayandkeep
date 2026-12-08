@@ -34,6 +34,7 @@ import {
  * DEC-009: AI pictures and clips are made on the RTX 5090 ComfyUI by default.
  *
  *   image: wake → ready → t2i (Krea 2) → import
+ *   broll: the same, kept on its Broll row (screen C, C4b: AI pictures where the customer's photos are too few)
  *   video: wake → ready → t2i → copy → i2v (LTX 2.5) → import
  *          (copy_up → upscale with SeedVR2 only when VIDEO_UPSCALE=on — it froze the PC in the first test)
  *   edit:  wake → ready → copy → edit (Qwen Image Edit 2511, fast LoRA, original size) → import (smart paste)
@@ -434,10 +435,14 @@ async function advance(jobId: string): Promise<boolean> {
   // Nothing sent yet for this step: send it.
   if (job.step === "import") {
     if (job.kind === "card") return importCard(job.id, project.code);
+    if (job.kind === "broll") return importBroll(job.id, project.code);
     if (job.kind === "lipsync") return importTalk(job.id, project.code);
     return job.kind === "edit" ? importEdit(job.id, project.code) : importResult(job.id, project.code);
   }
   if (job.step === "lipsync") {
+    // C4b: this story's B-roll pictures (Krea 2) are drawn first, so ComfyUI does not switch between the two big
+    // models take by take
+    if (await db.aiJob.count({ where: { projectId: job.projectId, kind: "broll", step: { in: ["wake", "ready", "t2i"] } } })) return true;
     // T25 (C35): six takes sent at once waited in ComfyUI's line and the last ones passed the 20 minutes.
     // One take on the PC at a time, oldest first; the step's clock starts when it is really sent.
     const sent = await db.aiJob.count({ where: { kind: "lipsync", step: "lipsync", request: { not: null }, id: { not: job.id } } });
@@ -647,7 +652,8 @@ async function writeTalkInputs(job: { id: string; projectId: string; kind: strin
     const reading = await db.sceneAsset.findUniqueOrThrow({ where: { id: t.readingId } });
     await runFile(FFMPEG_BIN, ["-n", "-v", "error", "-ss", String(t.start), "-t", String(t.dur), "-i", await localPath(reading.filePath), "-af", `adelay=${Math.round(lead * 1000)}:all=1,apad=pad_dur=${t.tail ?? 0}`, "-ac", "1", "-ar", "44100", path.join(WORK(), audRel)]);
   }
-  await db.aiJob.update({ where: { id: job.id }, data: { imagePath: imgRel, refPath: audRel } });
+  // the card size this take is made from (screen C: 640), so the edit shows the still card at the same sharpness
+  await db.aiJob.update({ where: { id: job.id }, data: { imagePath: imgRel, refPath: audRel, edit: { ...((job.edit as object) ?? {}), talk: { ...t, cardPx: CARD_PX } } } });
   return { imgRel, audRel };
 }
 
@@ -668,6 +674,21 @@ async function importCard(jobId: string, code: string) {
   for (const name of job.runs.split(",").filter(Boolean)) await archiveRun(code, name).catch(() => null);
   await mark(job.id, { step: "done", request: null, error: null });
   await db.event.create({ data: { projectId: job.projectId, type: "talk_card_done" } });
+  await maybeReady(job.projectId);
+  return false;
+}
+
+/** C4b: an AI B-roll picture is in — kept on its Broll row (it is not a picture of the scene). */
+async function importBroll(jobId: string, code: string) {
+  const job = await db.aiJob.findUniqueOrThrow({ where: { id: jobId } });
+  const brollId = (job.edit as { broll?: string } | null)?.broll;
+  if (!job.imagePath || !brollId) return fail(job.id, "B-roll 그림이 없음");
+  const data = await readWorkFile(job.imagePath, archiveOf(job.imagePath, code));
+  const filePath = await saveFile(job.projectId, "image/jpeg", await sharp(data).jpeg({ quality: 92 }).toBuffer());
+  await db.broll.updateMany({ where: { id: brollId, projectId: job.projectId }, data: { filePath } });
+  for (const name of job.runs.split(",").filter(Boolean)) await archiveRun(code, name).catch(() => null);
+  await mark(job.id, { step: "done", request: null, error: null });
+  await db.event.create({ data: { projectId: job.projectId, type: "broll_ai_done", detail: { brollId } } });
   await maybeReady(job.projectId);
   return false;
 }

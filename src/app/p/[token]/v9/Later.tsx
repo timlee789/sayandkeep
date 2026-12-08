@@ -31,9 +31,12 @@ import {
   redoPicture,
   retryYoutube,
   sceneComment,
+  takeOutBroll,
   useShowingForScene,
   videoComment,
 } from "../v9actions";
+import { brollInVideo } from "@/lib/broll";
+import { screenC } from "@/lib/talking";
 import { WordsSheet } from "./Parts";
 import { SceneFix } from "./SceneFix";
 import { fixRunning } from "@/lib/sceneFix";
@@ -377,11 +380,17 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
     const sent = project.making === "v4" ? await videoSentAt(project.id) : null;
     // DEC-043: the first video fix is free, then $1 each (charged once at the end)
     const videoFixes = project.steps7 ? await db.event.count({ where: { projectId: project.id, type: "video_comment" } }) : 0;
+    // screen C (C4b): the photos and AI pictures in this video — each can be taken out, free (design §4-1)
+    const c = screenC(project);
+    const inVideo = c ? await brollInVideo(project.id) : [];
+    const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+    const thumb = (r: (typeof inVideo)[number]["row"]) =>
+      r.kind === "ai" ? `/api/file/broll/${r.id}?t=${encodeURIComponent(token)}` : `/api/file/showing/${r.showingId}?t=${encodeURIComponent(token)}`;
     return frame(
       <>
         <h1>영상이 나왔어요</h1>
         <p className="k-mute" style={{ margin: 0 }}>끝까지 보시고 괜찮으시면 [좋아요]를 눌러 주세요.</p>
-        {project.steps7 && (
+        {project.steps7 && !c && (
           <ExtraBar rule={videoFixes < FREE_VIDEO_FIXES ? `${FREE_VIDEO_FIXES}번 무료 · 그 뒤 ${dollars(VIDEO_FIX_CENTS)}` : `한 번에 ${dollars(VIDEO_FIX_CENTS)} · 완성 때 받아요`} cents={project.extraCents} />
         )}
         {project.making === "v4" && !project.steps7 && (
@@ -401,9 +410,36 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
             {koDate(autoApproveAt(sent))}까지 말씀이 없으시면 좋다고 보고 마무리해요.
           </p>
         )}
+        {inVideo.length > 0 && (
+          <div className="k-card" style={{ display: "grid", gap: 8, marginTop: 12 }}>
+            <b>영상에 들어간 사진과 그림 {inVideo.length}장</b>
+            <p className="k-mute k-small" style={{ margin: 0 }}>마음에 안 드는 것은 뺄 수 있어요. 돈은 들지 않아요.</p>
+            <SheetButton label="사진·그림 빼기" closeOnSubmit>
+              <h3>뺄 것을 골라 주세요</h3>
+              <form action={takeOutBroll.bind(null, token)} className="k-stack">
+                {inVideo.map(({ row, at }) => (
+                  <label key={row.id} style={{ display: "grid", gridTemplateColumns: "28px 112px 1fr", gap: 10, alignItems: "center" }}>
+                    <input type="checkbox" name="b" value={row.id} style={{ width: 24, height: 24 }} />
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={thumb(row)} alt="" style={{ width: 112, height: 63, objectFit: "cover", borderRadius: 8, background: "#f3f1ee" }} />
+                    <span>
+                      {row.kind === "ai" ? (row.label ?? "그림") : "보내 주신 사진"}
+                      <span className="k-mute k-small"> ({clock(at)})</span>
+                    </span>
+                  </label>
+                ))}
+                <p className="k-mute k-small" style={{ margin: 0 }}>뺀 자리에는 말하는 모습이 나와요. 영상을 다시 붙이는 데 몇 분 걸려요.</p>
+                <Submit>고른 것 빼고 영상 다시 만들기</Submit>
+              </form>
+            </SheetButton>
+          </div>
+        )}
       </>,
       <>
-        <WordsSheet token={token} pid={project.id} label={project.steps7 ? "🎤 고칠 곳" : "고칠 곳 말하기"} title="어디를 어떻게 고칠까요?" hint={project.steps7 ? "여기서는 장면 그림을 고쳐 드려요. 예: 3번 장면 그림을 더 밝게" : "예: 세 번째 장면 그림을 더 밝게"} act={videoComment.bind(null, token)} />
+        {/* screen C (Tim 2026-12-08): no scene pictures to redraw, so no paid fix here — photos and AI pictures are taken out above */}
+        {!c && (
+          <WordsSheet token={token} pid={project.id} label={project.steps7 ? "🎤 고칠 곳" : "고칠 곳 말하기"} title="어디를 어떻게 고칠까요?" hint={project.steps7 ? "여기서는 장면 그림을 고쳐 드려요. 예: 3번 장면 그림을 더 밝게" : "예: 세 번째 장면 그림을 더 밝게"} act={videoComment.bind(null, token)} />
+        )}
         <form action={likeVideo.bind(null, token)}>
           <Submit>좋아요</Submit>
         </form>

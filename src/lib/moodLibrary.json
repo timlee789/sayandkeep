@@ -1,0 +1,186 @@
+{
+ "library": "mood_v01",
+ "note": "Screen C mood clips (Tim's picks, T41 2026-12-08, Pixabay content licence). The video files stay on the Work drive (MOOD_LIBRARY_DIR); this list and public/moods/<id>.jpg travel with the app.",
+ "clips": [
+  {
+   "mood": "dawn",
+   "id": 118774,
+   "file": "soft/dawn_118774_soft_v01.mp4",
+   "duration": 20.73
+  },
+  {
+   "mood": "dawn",
+   "id": 328740,
+   "file": "soft/dawn_328740_soft_v01.mp4",
+   "duration": 46.4
+  },
+  {
+   "mood": "dawn",
+   "id": 221156,
+   "file": "soft/dawn_221156_soft_v01.mp4",
+   "duration": 24.33
+  },
+  {
+   "mood": "morning",
+   "id": 313145,
+   "file": "soft/morning_313145_soft_v01.mp4",
+   "duration": 28.03
+  },
+  {
+   "mood": "morning",
+   "id": 298690,
+   "file": "soft/morning_298690_soft_v01.mp4",
+   "duration": 22.1
+  },
+  {
+   "mood": "morning",
+   "id": 243196,
+   "file": "soft/morning_243196_soft_v01.mp4",
+   "duration": 33.4
+  },
+  {
+   "mood": "clearday",
+   "id": 2099,
+   "file": "soft/clearday_2099_soft_v01.mp4",
+   "duration": 60
+  },
+  {
+   "mood": "clearday",
+   "id": 54837,
+   "file": "soft/clearday_54837_soft_v01.mp4",
+   "duration": 24.8
+  },
+  {
+   "mood": "cloudy",
+   "id": 164360,
+   "file": "soft/cloudy_164360_soft_v01.mp4",
+   "duration": 41.33
+  },
+  {
+   "mood": "cloudy",
+   "id": 9298,
+   "file": "soft/cloudy_9298_soft_v02.mp4",
+   "duration": 33
+  },
+  {
+   "mood": "cloudy",
+   "id": 331030,
+   "file": "soft/cloudy_331030_soft_v01.mp4",
+   "duration": 22.73
+  },
+  {
+   "mood": "rain",
+   "id": 189290,
+   "file": "soft/rain_189290_soft_v01.mp4",
+   "duration": 27.07
+  },
+  {
+   "mood": "rain",
+   "id": 94680,
+   "file": "soft/rain_94680_soft_v01.mp4",
+   "duration": 25.37
+  },
+  {
+   "mood": "rain",
+   "id": 225951,
+   "file": "soft/rain_225951_soft_v01.mp4",
+   "duration": 60
+  },
+  {
+   "mood": "snow",
+   "id": 142579,
+   "file": "soft/snow_142579_soft_v01.mp4",
+   "duration": 45.13
+  },
+  {
+   "mood": "snow",
+   "id": 29314,
+   "file": "soft/snow_29314_soft_v01.mp4",
+   "duration": 50
+  },
+  {
+   "mood": "snow",
+   "id": 154331,
+   "file": "soft/snow_154331_soft_v01.mp4",
+   "duration": 60
+  },
+  {
+   "mood": "sunset",
+   "id": 206272,
+   "file": "soft/sunset_206272_soft_v01.mp4",
+   "duration": 35.83
+  },
+  {
+   "mood": "sunset",
+   "id": 115455,
+   "file": "soft/sunset_115455_soft_v02.mp4",
+   "duration": 20
+  },
+  {
+   "mood": "sunset",
+   "id": 284554,
+   "file": "soft/sunset_284554_soft_v01.mp4",
+   "duration": 19.03
+  },
+  {
+   "mood": "night",
+   "id": 3134,
+   "file": "soft/night_3134_soft_v01.mp4",
+   "duration": 54.07
+  },
+  {
+   "mood": "night",
+   "id": 1373,
+   "file": "soft/night_1373_soft_v01.mp4",
+   "duration": 15.43
+  },
+  {
+   "mood": "night",
+   "id": 14955,
+   "file": "soft/night_14955_soft_v01.mp4",
+   "duration": 16.87
+  },
+  {
+   "mood": "warmroom",
+   "id": 138011,
+   "file": "soft/warmroom_138011_soft_v01.mp4",
+   "duration": 22.17
+  },
+  {
+   "mood": "warmroom",
+   "id": 56285,
+   "file": "soft/warmroom_56285_soft_v01.mp4",
+   "duration": 15.93
+  },
+  {
+   "mood": "warmroom",
+   "id": 141440,
+   "file": "soft/warmroom_141440_soft_v01.mp4",
+   "duration": 44.23
+  },
+  {
+   "mood": "water",
+   "id": 113158,
+   "file": "soft/water_113158_soft_v01.mp4",
+   "duration": 30.77
+  },
+  {
+   "mood": "water",
+   "id": 24216,
+   "file": "soft/water_24216_soft_v01.mp4",
+   "duration": 31
+  },
+  {
+   "mood": "water",
+   "id": 233867,
+   "file": "soft/water_233867_soft_v01.mp4",
+   "duration": 23.87
+  },
+  {
+   "mood": "clearday",
+   "id": 2093,
+   "file": "soft/clearday_2093_soft_v01.mp4",
+   "duration": 30.2
+  }
+ ]
+}

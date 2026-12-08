@@ -7,7 +7,8 @@ import { logEvent } from "./flow";
 import { DEFAULT_VOICE } from "./scenePlan";
 import { MAIN, scenePrompt, writeCharacter, lookOf } from "./look";
 import { queueAllAiScenes, scheduleAiJobs } from "./aiGen";
-import { TALK_PREP_SYSTEM, queueCard, talkPrompt } from "./talking";
+import { TALK_PREP_SYSTEM, queueCard, screenC, talkPrompt } from "./talking";
+import { pickScenarioMood, storyTitle } from "./moodPick";
 
 /**
  * Design v4 ② (DEC-035): after Tim's first check (T1) the scenes are made without asking the
@@ -59,10 +60,18 @@ export async function prepareV4(projectId: string) {
   }
   if (!project.narrationVoice) await db.project.update({ where: { id: projectId }, data: { narrationVoice: DEFAULT_VOICE } });
 
+  // Screen C (DEC-049 3, C4): no scene pictures — every spoken scene shows the story's mood video ("mood")
+  const c = screenC(project);
   // 1. Code: every scene is a picture (DEC-033), within the story's counts (DEC-021).
   let images = 0;
   let videos = 0;
   for (const s of sc.scenes) {
+    if (c) {
+      const choice = s.method === "title_card" ? "title_card" : "mood";
+      await db.scene.update({ where: { id: s.id }, data: { choice, choiceShowingIds: [] } });
+      s.choice = choice;
+      continue;
+    }
     let choice = s.method === "title_card" ? "title_card" : s.method === "ai_video" && !talking ? "ai_video" : "ai_image";
     if (choice === "ai_video" && videos >= project.aiVideoMax) choice = "ai_image";
     if (choice === "ai_image" && images >= project.aiImageMax) choice = "title_card";
@@ -72,9 +81,9 @@ export async function prepareV4(projectId: string) {
     s.choice = choice;
   }
 
-  // 2. Claude: one scene sentence per picture.
+  // 2. Claude: one scene sentence per picture (screen C has none).
   let written = 0;
-  if (hasClaudeCredentials()) {
+  if (hasClaudeCredentials() && !c) {
     const refs = sc.scenes.map((s, i) => ({ ref: `SC${i + 1}`, s }));
     const content = [
       talking ? "<look>사진처럼 보이는 실사 배경 (사람 없음)</look>" : `<look>${lookOf(project).label}</look>`,
@@ -121,9 +130,11 @@ export async function prepareV4(projectId: string) {
       await db.job.create({ data: { projectId, type: "scene_plan", key, status: "failed", model: claudeModel(), error: describeError(error) } });
     }
   }
+  // Screen C (C3, DEC-049 1): the story's mood background and where it changes, chosen from the scenes (one small call)
+  if (c && !sc.mood) await pickScenarioMood(sc, await storyTitle(projectId));
   // Without Claude: the Korean scene line goes to the model as it is (Tim can rewrite it on the admin page).
   for (const s of sc.scenes) {
-    if (s.choice === "title_card") continue;
+    if (s.choice === "title_card" || s.choice === "mood") continue;
     const now = await db.scene.findUniqueOrThrow({ where: { id: s.id } });
     if (!now.aiPrompt) await db.scene.update({ where: { id: s.id }, data: { aiPrompt: talking ? talkPrompt(now.visual) : scenePrompt(project, now.visual, now.depictsPerson ? 1 : 0) } });
   }

@@ -429,8 +429,10 @@ export async function startDraft(accountId: string, kind?: VideoKind) {
   if (await openDraft(accountId)) return null;
   const project = await createStory(accountId, { videoKind: kind ?? "pictures", targetSec: MIN_SCRIPT_SEC });
   // DEC-044: every picture video is animation — no look to choose
-  await db.project.update({ where: { id: project.id }, data: { steps7: true, look: "anime" } });
-  await logEvent(project.id, "story_started", { steps7: true });
+  // screen C (DEC-049): talking stories begun while the switch is on use it from the start; older stories keep theirs
+  const { LAYOUT_C } = await import("./talking");
+  await db.project.update({ where: { id: project.id }, data: { steps7: true, look: "anime", layoutC: LAYOUT_C } });
+  await logEvent(project.id, "story_started", { steps7: true, layoutC: LAYOUT_C });
   return linkFor(accountId, project.id);
 }
 

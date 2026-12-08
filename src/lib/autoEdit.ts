@@ -10,7 +10,9 @@ import { localPath, saveFile } from "./storage";
 import { onVercel } from "./where";
 import { cutAudio } from "./ownVoice";
 import sharp from "sharp";
-import { CARD_BOX, cardMaskPng, cardShadowPng, subtitlePng, subtitleScreens, talkOf, talkTimeline } from "./talking";
+import { CARD_BOX, CARD_PX, LAYOUT_C, cardMaskPng, cardShadowPng, subtitlePng, subtitleScreens, talkOf, talkTimeline } from "./talking";
+import { MOOD_CHANGE_SEC, moodClip, type MoodClip } from "./mood";
+import { scenarioMood } from "./moodPick";
 
 /**
  * DEC-008: by default the site edits the video itself ("AI 자동 편집"); editing
@@ -145,6 +147,8 @@ export async function talkingSegment(a: {
   audio: string | null; audioSec: number; dur: number; words: string; kit: { shadow: string; mask: string; card: string | null };
   /** rendered length: dur + the crossfade overlap into the next scene (Tim 2026-12-04: no black between scenes) */
   len?: number; fadeIn?: boolean; fadeOut?: boolean;
+  /** screen C: `visual` is the whole video's mood background; this scene starts there (seconds), so it flows on across scenes */
+  bgAt?: number;
 }) {
   const { dir, i, seg, visual, isVideo, still, audio, audioSec, dur, words, kit } = a;
   const len = a.len ?? dur;
@@ -208,7 +212,7 @@ export async function talkingSegment(a: {
     `[2:a]aresample=48000,apad,atrim=0:${len.toFixed(2)}[a]`,
   );
   const inputs = [
-    ...(isVideo ? ["-stream_loop", "-1", "-i", visual] : still ? ["-loop", "1", "-i", visual] : ["-i", visual]),
+    ...(a.bgAt !== undefined ? ["-ss", a.bgAt.toFixed(3), "-i", visual] : isVideo ? ["-stream_loop", "-1", "-i", visual] : still ? ["-loop", "1", "-i", visual] : ["-i", visual]),
     "-loop", "1", "-i", kit.shadow,
     ...(audio ? ["-i", audio] : ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]),
     "-loop", "1", "-i", kit.mask,
@@ -222,6 +226,7 @@ export async function talkingSegment(a: {
     "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
     "-c:a", "aac", "-ac", "2", "-ar", "48000", seg,
   ], { maxBuffer: 1 << 24 });
+  return subs.map((file, k) => ({ file, from: screens[k].from, to: screens[k].to }));
 }
 
 /**
@@ -262,6 +267,185 @@ async function overlayPerson(a: {
     "-filter_complex", parts.join(";"), "-map", "[v]", "-map", "0:a",
     "-r", String(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "copy", "-movflags", "+faststart", a.out,
   ], { maxBuffer: 1 << 24 });
+}
+
+/**
+ * Screen C: the mood clip as ONE background for the whole video, `sec` long. The clip is looped with a soft join
+ * (its last seconds dissolve into its start, so the loop has no jump), then each scene takes its own stretch (bgAt).
+ */
+async function moodLoop(clip: MoodClip, sec: number, out: string) {
+  const L = clip.duration;
+  const F = Math.min(2, L / 4);
+  const unit = out.replace(/\.mp4$/, "_unit.mp4");
+  await run(FFMPEG, [
+    "-y", "-v", "error", "-i", clip.file, "-filter_complex",
+    `[0:v]fps=${FPS},scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,split=2[x][y];` +
+      `[x]trim=start=${F},setpts=PTS-STARTPTS[body];[y]trim=end=${F},setpts=PTS-STARTPTS[head];` +
+      `[body][head]xfade=transition=fade:duration=${F}:offset=${(L - 2 * F).toFixed(3)},format=yuv420p[v]`,
+    "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", unit,
+  ], { maxBuffer: 1 << 24 });
+  await run(FFMPEG, ["-y", "-v", "error", "-stream_loop", "-1", "-i", unit, "-t", sec.toFixed(2), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-r", String(FPS), out], { maxBuffer: 1 << 24 });
+}
+
+/** Screen C (C3): the main mood from the start, then each change dissolving in over MOOD_CHANGE_SEC from its time */
+async function moodTrack(parts: { clip: MoodClip; at: number }[], sec: number, out: string) {
+  if (parts.length === 1) return moodLoop(parts[0].clip, sec, out);
+  const X = MOOD_CHANGE_SEC;
+  const files: string[] = [];
+  for (const [k, pt] of parts.entries()) {
+    const f = out.replace(/\.mp4$/, `_part${k}.mp4`);
+    await moodLoop(pt.clip, (k + 1 < parts.length ? parts[k + 1].at + X : sec) - pt.at, f);
+    files.push(f);
+  }
+  const graph: string[] = [];
+  let v = "0:v";
+  for (let k = 1; k < parts.length; k++) {
+    const o = k === parts.length - 1 ? "v" : `m${k}`;
+    graph.push(`[${v}][${k}:v]xfade=transition=fade:duration=${X}:offset=${parts[k].at.toFixed(3)}${o === "v" ? ",format=yuv420p" : ""}[${o}]`);
+    v = o;
+  }
+  await run(FFMPEG, [
+    "-y", "-v", "error", ...files.flatMap((f) => ["-i", f]), "-filter_complex", graph.join(";"), "-map", "[v]",
+    "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-r", String(FPS), out,
+  ], { maxBuffer: 1 << 24 });
+}
+
+/**
+ * Screen C, C4 (design §4, T40 sample C): one B-roll picture as a clip `dur` long — slow zoom (8 %, in or out), the
+ * shape decides the frame: wide → the whole screen; tall or square → in the middle at screen height, the sides the
+ * same photo blurred; small (long side < BROLL.smallPx) → not enlarged, in a white frame with a shadow where the card
+ * stands, on the mood background of those seconds (`mood` from `at`).
+ */
+async function brollClip(a: { file: string; dur: number; zoomIn: boolean; mood: string | null; at: number; out: string }) {
+  const { BROLL } = await import("./broll");
+  const img = sharp(await readFile(a.file)).rotate();
+  const meta = await img.metadata();
+  const flip = (meta.orientation ?? 1) >= 5;
+  const w = (flip ? meta.height : meta.width) ?? W;
+  const h = (flip ? meta.width : meta.height) ?? H;
+  const src = await img.toBuffer();
+  const n = Math.round(a.dur * FPS);
+  const [z0, z1] = a.zoomIn ? [1, 1 + BROLL.zoom] : [1 + BROLL.zoom, 1];
+  const zoom = `zoompan=z='${z0}+(${(z1 - z0).toFixed(3)})*on/${n}':d=${n}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${W}x${H}:fps=${FPS}`;
+  const enc = ["-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", String(FPS), "-t", a.dur.toFixed(3), a.out];
+  const frame = a.out.replace(/\.mp4$/, ".png");
+  if (Math.max(w, h) < BROLL.smallPx) {
+    // small: not enlarged (only made smaller to fit), in a white frame with a soft shadow, where the speaking card
+    // stands — the subtitles on the left stay clear (T44: in the middle they ran across the photo). ×2 for the smooth zoom.
+    const pad = 14;
+    const fit = Math.min(1, (CARD_BOX.size - pad * 2) / Math.max(w, h));
+    const pw = Math.round(w * fit), ph = Math.round(h * fit);
+    const fw = (pw + pad * 2) * 2, fh = (ph + pad * 2) * 2;
+    const cx = (CARD_BOX.x + CARD_BOX.size / 2) * 2, cy = (CARD_BOX.y + CARD_BOX.size / 2) * 2;
+    const left = Math.round(cx - fw / 2), top = Math.round(cy - fh / 2);
+    const framed = await sharp({ create: { width: fw, height: fh, channels: 4, background: "#ffffff" } })
+      .composite([{ input: await sharp(src).resize(pw * 2, ph * 2).toBuffer(), left: pad * 2, top: pad * 2 }])
+      .png()
+      .toBuffer();
+    const shadow = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W * 2}" height="${H * 2}"><filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="28"/></filter><rect x="${left + 12}" y="${top + 24}" width="${fw}" height="${fh}" fill="#000" fill-opacity="0.35" filter="url(#s)"/></svg>`)).png().toBuffer();
+    await sharp({ create: { width: W * 2, height: H * 2, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+      .composite([{ input: shadow }, { input: framed, left, top }])
+      .png()
+      .toFile(frame);
+    // the zoom keeps the photo's middle in place (x = c - c/zoom), so the frame does not drift to the edge
+    const zoomHere = `zoompan=z='${z0}+(${(z1 - z0).toFixed(3)})*on/${n}':d=${n}:x='${cx}-${cx}/zoom':y='${cy}-${cy}/zoom':s=${W}x${H}:fps=${FPS}`;
+    const base = a.mood ? ["-ss", a.at.toFixed(3), "-i", a.mood] : ["-f", "lavfi", "-i", `color=c=0x2b2f36:s=${W}x${H}:r=${FPS}`];
+    await run(FFMPEG, [
+      "-y", "-v", "error", ...base, "-loop", "1", "-i", frame, "-filter_complex",
+      `[1:v]format=rgba,${zoomHere},format=rgba[f];[0:v]scale=${W}:${H},fps=${FPS},setsar=1[m];[m][f]overlay=0:0:shortest=1,format=yuv420p[v]`,
+      "-map", "[v]", ...enc,
+    ], { maxBuffer: 1 << 24 });
+    return "small";
+  }
+  if (w / h >= 1.25) {
+    await writeFile(frame, src);
+    await run(FFMPEG, ["-y", "-v", "error", "-loop", "1", "-i", frame, "-vf", `scale=${W * 2}:${H * 2}:force_original_aspect_ratio=increase,crop=${W * 2}:${H * 2},${zoom},setsar=1`, ...enc], { maxBuffer: 1 << 24 });
+    return "wide";
+  }
+  // tall or square: the photo at screen height in the middle, the same photo blurred behind
+  const bg = await sharp(src).resize(W, H, { fit: "cover" }).blur(40).modulate({ brightness: 0.8 }).toBuffer();
+  const fg = await sharp(src).resize({ height: H, width: W, fit: "inside" }).toBuffer();
+  const fm = await sharp(fg).metadata();
+  await sharp(bg).composite([{ input: fg, left: Math.round((W - (fm.width ?? W)) / 2), top: Math.round((H - (fm.height ?? H)) / 2) }]).png().toFile(frame);
+  await run(FFMPEG, ["-y", "-v", "error", "-loop", "1", "-i", frame, "-vf", `scale=${W * 2}:${H * 2},${zoom},setsar=1`, ...enc], { maxBuffer: 1 << 24 });
+  return "tall";
+}
+
+/**
+ * Screen C, C4: lay the B-roll clips over the finished video (over the person too), each fading in and out over
+ * BROLL.fadeSec at its own time, and draw the subtitles of those seconds again on top (the voice and the words go on).
+ */
+async function brollPass(a: { video: string; out: string; clips: { file: string; at: number; dur: number }[]; subs: { file: string; from: number; to: number }[] }) {
+  const { BROLL } = await import("./broll");
+  const F = BROLL.fadeSec;
+  // the fade-out ends ON the clip's last frame (at dur - 1/FPS), else that frame still shows the photo and the cut jumps (T44)
+  const parts: string[] = [];
+  let last = "0:v";
+  a.clips.forEach((c, k) => {
+    parts.push(
+      `[${1 + k}:v]format=rgba,fade=t=in:st=0:d=${F}:alpha=1,fade=t=out:st=${(c.dur - 1 / FPS - F).toFixed(3)}:d=${F}:alpha=1,setpts=PTS-STARTPTS+${c.at.toFixed(3)}/TB[p${k}]`,
+      `[${last}][p${k}]overlay=0:0:eof_action=pass[b${k}]`,
+    );
+    last = `b${k}`;
+  });
+  // the subtitles shown while a picture is up, again on top (same picture, same place, same fades as underneath)
+  const windows = a.clips.map((c) => [c.at, c.at + c.dur] as const);
+  const subs = a.subs.filter((sb) => windows.some(([x, y]) => sb.from < y && sb.to > x));
+  subs.forEach((sb, k) => {
+    const fi = 1 + a.clips.length + k;
+    const on = windows.filter(([x, y]) => sb.from < y && sb.to > x).map(([x, y]) => `between(t,${x.toFixed(3)},${y.toFixed(3)})`).join("+");
+    parts.push(
+      `[${fi}:v]format=rgba,fade=t=in:st=${sb.from.toFixed(3)}:d=0.25:alpha=1,fade=t=out:st=${Math.max(sb.from + 0.25, sb.to - 0.25).toFixed(3)}:d=0.25:alpha=1[s${k}]`,
+      `[${last}][s${k}]overlay=0:0:eof_action=pass:enable='${on}'[o${k}]`,
+    );
+    last = `o${k}`;
+  });
+  parts.push(`[${last}]format=yuv420p[v]`);
+  await run(FFMPEG, [
+    "-y", "-v", "error", "-i", a.video,
+    ...a.clips.flatMap((c) => ["-i", c.file]),
+    ...subs.flatMap((sb) => ["-loop", "1", "-t", (sb.to + 0.1).toFixed(3), "-i", sb.file]),
+    "-filter_complex", parts.join(";"), "-map", "[v]", "-map", "0:a",
+    "-r", String(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "copy", "-movflags", "+faststart", a.out,
+  ], { maxBuffer: 1 << 24 });
+}
+
+/** Screen C (C4, C4b): the placed photos and AI pictures, laid by the rules on the real timeline, made into clips and laid over the video */
+async function addBroll(a: {
+  projectId: string; scenarioId: string; rows: { scene: { id: string; order: number; choice: string | null; method: string; narration: string; sound: string; originalQuote: string | null; durationSec: number } }[];
+  timeline: Awaited<ReturnType<typeof talkTimeline>>; mood: string | null; video: string; dir: string; subs: { file: string; from: number; to: number }[];
+}) {
+  const { layBroll, sceneWords } = await import("./broll");
+  const rows = await db.broll.findMany({ where: { projectId: a.projectId, scenarioId: a.scenarioId, status: "placed" } });
+  const tl = a.timeline;
+  if (!rows.length || !tl || tl.scenes.length !== a.rows.length) return null;
+  const times = tl.scenes.map((t, i) => ({ sceneId: t.sceneId, start: t.start, dur: t.dur, audioSec: t.audioSec || t.dur, text: sceneWords(a.rows[i].scene), title: t.title }));
+  const { laid, left } = layBroll(rows.map((r) => ({ id: r.id, sceneId: r.sceneId, sentence: r.sentence })), times, tl.total);
+  const clips: { file: string; at: number; dur: number; shape: string; scene: number; brollId: string; kind: string }[] = [];
+  for (const l of laid) {
+    const r = rows.find((x) => x.id === l.id)!;
+    // a photo (not held back by the family), or an AI picture the PC has drawn (C4b; one that failed leaves its place empty)
+    const sh = r.kind === "photo" && r.showingId ? await db.showing.findFirst({ where: { id: r.showingId, projectId: a.projectId, OR: [{ familyOk: null }, { familyOk: true }] } }) : null;
+    const src = sh?.filePath ?? (r.kind === "ai" ? r.filePath : null);
+    if (!src) continue;
+    const file = path.join(a.dir, `broll${clips.length}.mp4`);
+    const shape = await brollClip({ file: await localPath(src), dur: l.dur, zoomIn: clips.length % 2 === 0, mood: a.mood, at: l.at, out: file });
+    clips.push({ file, at: l.at, dur: l.dur, shape, scene: l.sceneNo, brollId: r.id, kind: r.kind });
+  }
+  if (!clips.length) return null;
+  const out = path.join(a.dir, "video_broll.mp4");
+  await brollPass({ video: a.video, out, clips, subs: a.subs });
+  await db.event.create({
+    // the pictures in this video, as the customer's 영상 확인 lists them (to take one out)
+    data: { projectId: a.projectId, type: "broll_rendered", detail: { pictures: clips.map((c) => ({ id: c.brollId, kind: c.kind, scene: c.scene, at: Math.round(c.at * 10) / 10, dur: Math.round(c.dur * 10) / 10, shape: c.shape })), left: left.length } },
+  });
+  return out;
+}
+
+/** the card picture size the takes were made from (talk.cardPx; takes from before screen C: 480) */
+async function takeCardPx(projectId: string) {
+  const job = (await db.aiJob.findMany({ where: { projectId, kind: "lipsync", step: "done" }, orderBy: { updatedAt: "desc" } })).find((j) => talkOf(j)?.take);
+  return job ? (talkOf(job)!.cardPx ?? 480) : CARD_PX;
 }
 
 /** A claim older than this is from a render that died (server restarted): it may be taken again. */
@@ -318,7 +502,9 @@ export async function renderAutoVideo(projectId: string) {
       let card: string | null = null;
       if (cardFile) {
         card = path.join(dir, "card.png");
-        await writeFile(card, await sharp(await readFile(await localPath(cardFile))).rotate().resize(CARD_BOX.size, CARD_BOX.size, { fit: "cover", position: "north" }).flatten({ background: "#ffffff" }).png().toBuffer());
+        // screen C: the still card at the size the takes were made from (scaled to 840 in the edit like them), so a take does not look softer than the photo it starts and ends on
+        const px = LAYOUT_C ? await takeCardPx(projectId) : CARD_BOX.size;
+        await writeFile(card, await sharp(await readFile(await localPath(cardFile))).rotate().resize(px, px, { fit: "cover", position: "north" }).flatten({ background: "#ffffff" }).png().toBuffer());
       }
       talkKit = { shadow, mask, card };
     }
@@ -330,7 +516,31 @@ export async function renderAutoVideo(projectId: string) {
     const takeMode = !!(tl && tl.span && tl.scenes.length === p.rows.length && takeJobs.length);
     const noShadow = path.join(dir, "no_shadow.png");
     if (takeMode) await writeFile(noShadow, png(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"></svg>`));
+    // Screen C (TALK_LAYOUT=c): one mood video behind the whole story instead of a picture per scene — the mood the
+    // scenario chose (C3), changing at most twice with a 2 s dissolve. No library (drive not there) = the scene pictures.
+    let mood: string | null = null;
+    if (talkKit && LAYOUT_C) {
+      const timeline = tl ?? (await talkTimeline(projectId));
+      const total = timeline?.total;
+      const plan = await scenarioMood(p.scenario.id);
+      const main = moodClip(plan.main, projectId);
+      if (main && total) {
+        // a change starts with its scene, on the timeline the scenes are laid on (exact with takes, close without)
+        const starts = timeline && timeline.scenes.length === p.rows.length ? new Map(timeline.scenes.map((x) => [x.sceneId, x.start])) : null;
+        const parts: { clip: MoodClip; at: number; scene?: number }[] = [{ clip: main, at: 0 }];
+        for (const c of plan.changes) {
+          const clip = moodClip(c.mood, projectId);
+          const at = starts?.get(c.sceneId);
+          if (clip && at !== undefined && at > parts[parts.length - 1].at + MOOD_CHANGE_SEC && at < total - MOOD_CHANGE_SEC) parts.push({ clip, at, scene: c.scene });
+        }
+        mood = path.join(dir, "mood.mp4");
+        await moodTrack(parts, total + 10, mood);
+        const changes = parts.slice(1).map((x) => ({ scene: x.scene, mood: x.clip.mood, clip: x.clip.id, at: Math.round(x.at * 10) / 10 }));
+        await db.event.create({ data: { projectId, type: "mood_background", detail: { mood: main.mood, clip: main.id, by: plan.by, changes, seconds: Math.round(total) } } });
+      }
+    }
 
+    const subAbs: { file: string; from: number; to: number }[] = []; // screen C: every subtitle, in video seconds (for the B-roll)
     for (const [i, r] of p.rows.entries()) {
       const s = r.scene;
       const seg = path.join(dir, `seg${String(i).padStart(2, "0")}.mp4`);
@@ -356,6 +566,7 @@ export async function renderAutoVideo(projectId: string) {
       const first = i === 0;
       const lastScene = i === p.rows.length - 1;
       const len = dur + (lastScene ? 0 : CROSSFADE_SEC); // the tail the next scene fades in over
+      const at = durs.reduce((a, b) => a + b, 0); // where this scene starts in the video (joinScenes lays them so)
       durs.push(dur);
 
       // Picture: title card, the customer's photo, or the collected picture/clip.
@@ -372,6 +583,10 @@ export async function renderAutoVideo(projectId: string) {
       } else if (s.choice === "customer_media" && media) {
         visual = await localPath(media.filePath);
         isVideo = media.mime.startsWith("video/");
+      } else if (s.choice === "mood" && !mood) {
+        visual = path.join(dir, `plain${i}.png`);
+        await writeFile(visual, png(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5d7088"/><stop offset="1" stop-color="#c9b9a6"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/></svg>`));
+        still = true;
       } else if (r.latestVisual && r.latestVisual.status === "ok") {
         visual = await localPath(r.latestVisual.filePath);
         isVideo = r.latestVisual.mime.startsWith("video/");
@@ -382,9 +597,13 @@ export async function renderAutoVideo(projectId: string) {
       }
 
       const words = s.sound === "original" ? (s.originalQuote ?? "") : s.sound === "narration" ? s.narration : "";
+      // screen C: the scene shows its stretch of the one mood video (title cards stay as they are)
+      const bg = mood && s.choice !== "title_card" ? { visual: mood, isVideo: true, still: false, bgAt: at } : null;
+      if (bg) ({ visual, isVideo, still } = bg);
       if (takeMode && talkKit && s.choice !== "title_card") {
         // background + subtitles only; the person is laid over the joined video (overlayPerson)
-        await talkingSegment({ dir, i, seg, talks: [], visual, isVideo, still, audio, audioSec, dur, words, kit: { ...talkKit, shadow: noShadow, card: null }, len, fadeIn: first, fadeOut: lastScene });
+        const shown = await talkingSegment({ dir, i, seg, talks: [], visual, isVideo, still, audio, audioSec, dur, words, kit: { ...talkKit, shadow: noShadow, card: null }, len, fadeIn: first, fadeOut: lastScene, bgAt: bg?.bgAt });
+        subAbs.push(...shown.map((x) => ({ file: x.file, from: at + x.from, to: at + x.to })));
         segments.push(seg);
         continue;
       }
@@ -392,17 +611,18 @@ export async function renderAutoVideo(projectId: string) {
         const assets = await db.sceneAsset.findMany({ where: { sceneId: s.id, kind: "talk", status: "ok" }, orderBy: { originalName: "asc" } });
         const jobs = await db.aiJob.findMany({ where: { sceneId: s.id, kind: "lipsync", step: "done" }, orderBy: { updatedAt: "desc" } });
         const talks: { file: string; start: number; dur: number; lead: number; tail: number }[] = [];
-        let at = 0;
+        let pieceAt = 0;
         for (const t of assets) {
           const file = await localPath(t.filePath);
           const part = Number(t.originalName?.match(/talk_p(\d+)/)?.[1] ?? 0);
           const info = jobs.map(talkOf).find((x) => x?.part === part);
-          const start = info?.start ?? at;
+          const start = info?.start ?? pieceAt;
           const piece = info?.dur ?? (await duration(file));
           talks.push({ file, start, dur: piece, lead: info?.lead ?? 0, tail: info?.tail ?? 0 });
-          at = start + piece;
+          pieceAt = start + piece;
         }
-        await talkingSegment({ dir, i, seg, talks, visual, isVideo, still, audio, audioSec, dur, words, kit: talkKit, len, fadeIn: first, fadeOut: lastScene });
+        const shown = await talkingSegment({ dir, i, seg, talks, visual, isVideo, still, audio, audioSec, dur, words, kit: talkKit, len, fadeIn: first, fadeOut: lastScene, bgAt: bg?.bgAt });
+        subAbs.push(...shown.map((x) => ({ file: x.file, from: at + x.from, to: at + x.to })));
         segments.push(seg);
         continue;
       }
@@ -452,6 +672,11 @@ export async function renderAutoVideo(projectId: string) {
       const withPerson = path.join(dir, "video_person.mp4");
       await overlayPerson({ video: out, out: withPerson, shadow: talkKit.shadow, mask: talkKit.mask, card: talkKit.card, span: tl.span, takes });
       out = withPerson;
+    }
+    // Screen C (C4): the customer's photos, full screen for a few seconds on their sentences (over the person)
+    if (talkKit && LAYOUT_C) {
+      const withBroll = await addBroll({ projectId, scenarioId: p.scenario.id, rows: p.rows, timeline: tl ?? (await talkTimeline(projectId)), mood, video: out, dir, subs: subAbs });
+      if (withBroll) out = withBroll;
     }
     const rel = await saveFile(projectId, "video/mp4", await readFile(out));
     const seconds = Math.round(await duration(out));

@@ -44,7 +44,7 @@ export function sceneState(scene: SceneWith, voice: string | null, showingOk: (i
   const visuals = scene.assets.filter((a) => a.kind === "visual" && a.status !== "rejected" && a.status !== "gone"); // gone: a ② background photo deleted after the video
   const latest = visuals[0];
   let visual: Part;
-  if (scene.choice === "title_card") visual = "done";
+  if (scene.choice === "title_card" || scene.choice === "mood") visual = "done"; // mood: screen C, the mood video is the background (no picture to make)
   else if (scene.choice === "customer_media" && ((scene.choiceShowingIds as string[] | null) ?? []).some(showingOk)) visual = "done";
   else if (latest?.status === "ok") visual = "done";
   else if (latest?.status === "review") visual = "review";
@@ -81,6 +81,15 @@ export async function maybeReady(projectId: string) {
     const { ACTIVE } = await import("./aiGen");
     if (await db.aiJob.count({ where: { projectId, step: { in: ACTIVE } } })) return;
     if (!p.project.picturesOkAt) {
+      // Screen C (C4): no scene pictures — once the reading and the person card are in, the customer may add photos
+      const { screenC } = await import("./talking");
+      if (screenC(p.project)) {
+        if (p.allDone) {
+          const { photosIn } = await import("./pictures");
+          await photosIn(projectId);
+        }
+        return;
+      }
       const pictured = p.rows.every((r) => r.visual === "done" || r.visual === "review");
       if (pictured && p.rows.some((r) => r.visual === "review")) {
         const { picturesIn } = await import("./pictures");

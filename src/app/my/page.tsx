@@ -7,10 +7,11 @@ import { db } from "@/lib/db";
 import { currentAccount } from "@/lib/customer";
 import { KIND_NAME, asKind, minutes } from "@/lib/price";
 import { MAKING_STATUSES } from "@/lib/look";
-import { isWaiting, STEPS7, step7Of } from "@/components/v9/steps";
+import { isWaiting, step7Of, steps7For } from "@/components/v9/steps";
 import { Icon } from "@/components/v9/Icons";
 import { KEEP_FILES_DAYS } from "@/lib/texts";
 import { stepOf } from "@/lib/status";
+import { screenC } from "@/lib/talking";
 import { continueStory, logout, newStory } from "../start/actions";
 
 /** "2027년 12월 6일" */
@@ -109,7 +110,7 @@ async function MyInner() {
             <div key={p.id} className="k-card">
               <b style={{ display: "block" }}>{title}</b>
               <span className="k-mute">
-                {p.making === "v4" && !p.picturesOkAt ? "🎨 장면 그림을 그리고 있어요. 다 되면 문자로 알려 드려요." : "🎨 영상을 만들고 있어요. 다 되면 문자로 알려 드려요."}
+                {p.making === "v4" && !p.picturesOkAt && !screenC(p) ? "🎨 장면 그림을 그리고 있어요. 다 되면 문자로 알려 드려요." : "🎨 영상을 만들고 있어요. 다 되면 문자로 알려 드려요."}
               </span>
             </div>
           );
@@ -120,9 +121,11 @@ async function MyInner() {
             : p.status === "reading"
               ? "🎤 장면이 정해졌어요. 대본을 30초씩 읽어 녹음해 주세요."
               : p.status === "pictures_review"
-              ? "🖼 장면 그림이 나왔어요. 보시고 확인해 주세요."
+              ? screenC(p)
+                ? "📷 영상에 넣을 사진이 있으면 넣어 주세요. 안 넣으셔도 돼요."
+                : "🖼 장면 그림이 나왔어요. 보시고 확인해 주세요."
               : `${["①", "②", "③", "④"][step]} ${STEPS[step]} 중이에요`;
-        const label = p.status === "video_customer_review" ? "영상 보기" : p.status === "pictures_review" ? "그림 보기" : p.status === "reading" ? "읽으러 가기" : "이어서 하기";
+        const label = p.status === "video_customer_review" ? "영상 보기" : p.status === "pictures_review" ? (screenC(p) ? "사진 넣기" : "그림 보기") : p.status === "reading" ? "읽으러 가기" : "이어서 하기";
         return (
           <div key={p.id} className="k-card">
             <b style={{ display: "block" }}>{title}</b>
@@ -148,7 +151,7 @@ export default function My() {
   );
 }
 
-type P = { id: string; topic: string | null; status: string; paidAt: Date | null; canceledAt: Date | null; stoppedAt: Date | null; narrationVoice: string | null; deliveredAt: Date | null; updatedAt: Date };
+type P = { id: string; topic: string | null; status: string; videoKind: string | null; layoutC: boolean; paidAt: Date | null; canceledAt: Date | null; stoppedAt: Date | null; narrationVoice: string | null; deliveredAt: Date | null; updatedAt: Date };
 
 /** One 7-step story in 영상 리스트: a mark, the name, where it is, one button. */
 function Row7({ p }: { p: P }) {
@@ -168,11 +171,11 @@ function Row7({ p }: { p: P }) {
     const until = new Date((p.deliveredAt ?? p.updatedAt).getTime() + KEEP_FILES_DAYS * 24 * 3600 * 1000);
     line = `완성 · ${day(until)}까지 보관`;
     action = btn(<><Icon name="download" /> 받기</>);
-  } else if (p.status === "pictures_review") [line, action] = ["장면 그림이 나왔어요 · 확인해 주세요", btn("열기")];
+  } else if (p.status === "pictures_review") [line, action] = [screenC(p) ? "영상에 넣을 사진을 골라 주세요 (안 넣으셔도 돼요)" : "장면 그림이 나왔어요 · 확인해 주세요", btn("열기")];
   else if (p.status === "video_customer_review") [line, action] = ["영상이 나왔어요 · 확인해 주세요", btn("열기")];
   else if (p.status === "reading") [line, action] = ["대본을 읽어 녹음해 주세요", btn("열기")];
-  else if (!p.paidAt) [line, action] = [`쓰는 중 · ${at + 1} ${STEPS7[at]}`, btn("이어서")];
-  else [line, action] = [`만드는 중 · ${at + 1} ${STEPS7[at]}`, btn("열기", true)];
+  else if (!p.paidAt) [line, action] = [`쓰는 중 · ${at + 1} ${steps7For(screenC(p))[at]}`, btn("이어서")];
+  else [line, action] = [`만드는 중 · ${at + 1} ${steps7For(screenC(p))[at]}`, btn("열기", true)];
   return (
     <div className={`k-vrow${dim ? " dim" : ""}`}>
       <span className="k-vmark" aria-hidden>

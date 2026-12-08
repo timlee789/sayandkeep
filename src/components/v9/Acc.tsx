@@ -8,7 +8,8 @@ import { readSeconds, showMinutes } from "@/lib/story";
 import { voiceOf } from "@/lib/voices";
 import { scriptReadDone } from "@/lib/scriptRead";
 import { dollars } from "@/lib/customer";
-import { isWaiting, STEPS7, step7Of } from "./steps";
+import { isWaiting, STEPS7, step7Of, steps7For } from "./steps";
+import { screenC } from "@/lib/talking";
 
 /** One lookup per request, shared by the parts of the frame. */
 export const storyOf = cache(async (token: string) => (await resolveToken(token))?.project ?? null);
@@ -32,12 +33,12 @@ async function where(p: Story, at7?: number) {
   return { at, complete, done };
 }
 
-function Row({ i, state, sub, href, end }: { i: number; state: "done" | "now" | "next"; sub?: ReactNode; href?: string; end?: ReactNode }) {
+function Row({ i, state, sub, href, end, names = STEPS7 }: { i: number; state: "done" | "now" | "next"; sub?: ReactNode; href?: string; end?: ReactNode; names?: string[] }) {
   const body = (
     <>
       <span className="k-acc-n" aria-hidden>{state === "done" ? <Icon name="check" /> : i + 1}</span>
       <span className="k-acc-t">
-        <b>{STEPS7[i]}</b>
+        <b>{names[i]}</b>
         {sub && <small>{sub}</small>}
       </span>
       {href && <span className="k-acc-go" aria-hidden><Icon name="chev" /></span>}
@@ -100,14 +101,16 @@ export async function AccTop({ token, at7 }: { token: string; at7?: number }) {
   if (!p?.steps7) return null;
   const { at, complete, done } = await where(p, at7);
   const extra = await doneExtras(p, token, at);
+  const names = steps7For(screenC(p));
   return (
     <div className="k-acc k-acc-top">
       <p className="k-acc-name">{p.topic ?? "새 이야기"}</p>
       {STEPS7.slice(0, at).map((_, i) => (
-        <Row key={i} i={i} state={done[i] ? "done" : "next"} {...(done[i] ? extra[i] : {})} />
+        <Row key={i} i={i} names={names} state={done[i] ? "done" : "next"} {...(done[i] ? extra[i] : {})} />
       ))}
       <Row
         i={at}
+        names={names}
         state={complete ? "done" : "now"}
         sub={
           <>
@@ -126,11 +129,12 @@ export async function AccBottom({ token, at7 }: { token: string; at7?: number })
   const p = await storyOf(token);
   if (!p?.steps7) return null;
   const { at, done } = await where(p, at7);
+  const names = steps7For(screenC(p));
   return (
     <div className="k-acc k-acc-bottom">
       {STEPS7.slice(at + 1, 6).map((_, k) => {
         const i = at + 1 + k;
-        return <Row key={i} i={i} state={done[i] ? "done" : "next"} />;
+        return <Row key={i} i={i} names={names} state={done[i] ? "done" : "next"} />;
       })}
       <Row i={6} state="next" sub="모든 이야기 · 받기" href="/my" />
     </div>

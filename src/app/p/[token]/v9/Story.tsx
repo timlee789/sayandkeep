@@ -14,6 +14,8 @@ import { ScenesStage, VideoStage } from "./Later";
 import { LookStage, MakingWait } from "./Look";
 import { ReadingStage } from "./Reading";
 import { DeliveredStage, PicturesStage } from "./Pictures";
+import { PhotosStage } from "./Photos";
+import { screenC } from "@/lib/talking";
 import { EditText } from "./EditText";
 import { LOOK_STATUSES, MAKING_STATUSES } from "@/lib/look";
 import { asKind, scriptPrice, type VideoKind } from "@/lib/price";
@@ -240,7 +242,11 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
   // ③ 그림 (design v4): 그림체 · 사진 한 장 · 마지막 확인 → then one waiting screen until the video
   if (project.making === "v4" && LOOK_STATUSES.includes(status)) return <LookStage token={token} found={found} who={who} sp={sp} exit={exit} />;
   if (project.making === "v4" && status === "reading") return <ReadingStage token={token} found={found} who={who} exit={exit} />;
-  if (project.making === "v4" && status === "pictures_review") return <PicturesStage token={token} found={found} who={who} sp={sp} exit={exit} />;
+  if (project.making === "v4" && status === "pictures_review") {
+    // screen C (C4): no scene pictures to check — the customer's photos and the mood instead
+    if (screenC(project)) return <PhotosStage token={token} found={found} who={who} sp={sp} exit={exit} />;
+    return <PicturesStage token={token} found={found} who={who} sp={sp} exit={exit} />;
+  }
   if (project.making === "v4" && status === "delivered") return <DeliveredStage token={token} found={found} who={who} exit={exit} />;
   if (project.making === "v4" && MAKING_STATUSES.includes(status)) return <MakingWait token={token} found={found} who={who} exit={exit} />;
 

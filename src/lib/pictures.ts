@@ -56,6 +56,23 @@ export async function picturesIn(projectId: string) {
 }
 
 /**
+ * Screen C (DEC-049 2·3, C4): the reading and the person card are in → "사진 넣기" (the same status and 48 hours as
+ * the scene pictures, its own page). Claude first places the photos the customer already gave while telling.
+ */
+export async function photosIn(projectId: string) {
+  const moved = await db.project.updateMany({ where: { id: projectId, status: "collecting_assets", picturesOkAt: null }, data: { status: "pictures_review" } });
+  if (!moved.count) return;
+  // the readings are cut by now: measure them once here (the worker) for the page's times and the photo rules
+  const { measuredTimes, placePhotos, planAiBroll } = await import("./broll");
+  const times = await measuredTimes(projectId);
+  await logEvent(projectId, "photos_ready", times ? { times } : undefined);
+  await addText(projectId, "pictures_ready");
+  await placePhotos(projectId);
+  // C4b: the sentences an AI picture could show where photos are too few (the page tells the customer)
+  await planAiBroll(projectId);
+}
+
+/**
  * Tim 2026-12-07: "3분 이내의 짧은 영상은 한 페이지에 다 보여주는 것이 가능한데 10분 정도 영상이면 엄청 긴 화면이
  * 될 것 같습니다." → then (2): "컷이 10개가 넘어갈 경우 10개씩 보여주고 다음 화면에서 나머지 화면이 나오도록".
  * Up to 10 scenes (title cards counted, as they are shown): one page. More: pages of 10, the rest on the last
@@ -101,7 +118,15 @@ export async function approvePictures(projectId: string, by: "customer" | "auto"
     if (pic && (await queueClip(s.id, pic.id))) clips++;
   }
   // DEC-038 ②: the approved readings are lip-synced to the person card (the PC), piece by piece
-  const project = await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { videoKind: true } });
+  const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  // Screen C (C4b): the AI pictures that go in with the customer's photos — drawn first, before the lip-sync
+  const { screenC } = await import("./talking");
+  if (screenC(project)) {
+    const { aiBrollNow, planAiBroll, queueAiBroll } = await import("./broll");
+    await planAiBroll(projectId); // only when it was not done when the photo page opened
+    await aiBrollNow(projectId, { fix: true });
+    clips += await queueAiBroll(projectId);
+  }
   if (project.videoKind === "talking") {
     const { queueLipsync } = await import("./talking");
     clips += await queueLipsync(projectId);
