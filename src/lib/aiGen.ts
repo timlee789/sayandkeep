@@ -195,7 +195,11 @@ async function refPhoto(
   const picked = (scene.choiceShowingIds as string[] | null) ?? [];
   const ids = picked.length ? picked : ((scene.showingIds as string[] | null) ?? []);
   if (!ids.length) return null;
-  const photos = await db.showing.findMany({ where: { id: { in: ids }, projectId: project.id, familyOk: { not: false }, mime: { startsWith: "image/" } } });
+  // familyOk null = the customer has not said yet; only an explicit "넣지 않음" (false) keeps a photo out, as in
+  // scenePlan.ts, which asks the consent question for these photos. Prisma's `{ not: false }` would also drop null.
+  const photos = await db.showing.findMany({
+    where: { id: { in: ids }, projectId: project.id, OR: [{ familyOk: null }, { familyOk: true }], mime: { startsWith: "image/" } },
+  });
   return ids.map((id) => photos.find((x) => x.id === id)).find(Boolean) ?? null;
 }
 
