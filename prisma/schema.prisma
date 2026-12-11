@@ -657,6 +657,7 @@ model WorkerBeat {
   id        String   @id // "mac"
   at        DateTime // last beat from the worker
   relayOk   Boolean // relay heartbeat was fresh at that beat
+  typecastOk Boolean @default(false) // the worker has TYPECAST_API_KEY (v4 성우 narration is made automatically)
   updatedAt DateTime @updatedAt
 }
 

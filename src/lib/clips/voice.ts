@@ -6,7 +6,7 @@ import { db } from "../db";
 import { claudeModel } from "../ai";
 import { logClaude } from "../cost";
 import { localPath, saveFile } from "../storage";
-import { voiceOf } from "../voices";
+import { typecastReady, typecastSpeak } from "../typecast";
 import { asAsk, moodName, type Plan } from "./common";
 import { cleanSpeech, type Look } from "./look";
 import { ff, probe, workDir } from "./media";
@@ -95,24 +95,13 @@ export async function chapterVoices(projectId: string, plan: Plan): Promise<Map<
 
 /** 성우: Typecast through its API (only when the worker has TYPECAST_API_KEY). Returns false without a key. */
 export async function typecastAll(projectId: string, voiceKey: string | null) {
-  const key = process.env.TYPECAST_API_KEY;
-  if (!key) return false;
-  const v = voiceOf(voiceKey) ?? voiceOf("f05")!;
-  const voiceId = v.typecast.split(" ").pop()!;
+  if (!typecastReady()) return false;
   const row = await db.editPlan.findFirstOrThrow({ where: { projectId, status: "approved" }, orderBy: { version: "desc" } });
   const plan = row.json as Plan;
   for (const { i, c } of await voicesMissing(projectId, plan)) {
-    const res = await fetch("https://api.typecast.ai/v1/text-to-speech", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-API-KEY": key },
-      body: JSON.stringify({ voice_id: voiceId, text: c.voice!.text, model: "ssfm-v30", language: "kor", prompt: { emotion_type: "preset", emotion_preset: "normal", emotion_intensity: 1 }, output: { audio_format: "mp3", target_lufs: -16 } }),
-    });
-    if (!res.ok) throw new Error(`typecast ${res.status}: ${(await res.text()).slice(0, 200)}`);
-    const buf = Buffer.from(await res.arrayBuffer());
+    const buf = (await typecastSpeak(c.voice!.text, voiceKey))!;
     const audioPath = await saveFile(projectId, "audio/mpeg", buf);
     await db.scriptRead.create({ data: { projectId, no: i + 1, text: c.voice!.text, audioPath, audioMime: "audio/mpeg" } });
   }
   return true;
 }
-
-

@@ -9,6 +9,7 @@ import { collectProgress } from "./collect";
  * The Mac worker shows a macOS notification (with a sound) once for each:
  *   - a text to send (TextTodo due)                          → admin "📱 문자 보낼 차례"
  *   - the pictures were approved and the narration is missing → Typecast, with the voice the customer picked
+ *     (with TYPECAST_API_KEY: only when the one automatic recording could not make it all)
  *   - a finished video waiting for Tim's check               → admin [고객에게 보내기]
  *   - the customer said the video came out different (3 days) → read it and fix
  * Email is not sent yet (it needs a mail account on this Mac or a mail service — Tim decides).
@@ -42,10 +43,21 @@ export async function timAlertTick() {
   for (const p of making) {
     const prog = await collectProgress(p.id);
     if (!prog?.rows.some((r) => r.narration === "waiting_tim")) continue;
+    // Tim 2026-12-11: the first recording is made by the Typecast API (narrationAuto); Tim hears only when it
+    // could not be made, or when there is no key
+    const { typecastReady } = await import("./typecast");
+    const { autoNarrationTried } = await import("./narrationAuto");
+    const auto = typecastReady();
+    if (auto && !(await autoNarrationTried(p.id))) continue;
     if (await once(p.id, "tim_alert_narration", p.picturesOkAt)) {
       const { voiceOf } = await import("./voices");
       const v = voiceOf(p.voicePick);
-      await notifyMac(`🎙 내레이션 만들 차례 · ${p.code}`, `그림이 확인됐어요. Typecast로 내레이션을 만들어 올려 주세요${v ? ` (목소리: ${v.name} · ${v.typecast})` : ""}.`);
+      await notifyMac(
+        `🎙 내레이션 ${auto ? "다시 녹음 승인" : "만들 차례"} · ${p.code}`,
+        auto
+          ? "자동 녹음이 다 되지 않았어요. 관리 화면에서 [Typecast로 녹음하기]를 눌러 주세요."
+          : `그림이 확인됐어요. Typecast로 내레이션을 만들어 올려 주세요${v ? ` (목소리: ${v.name} · ${v.typecast})` : ""}.`,
+      );
       shown.push(`narration:${p.code}`);
     }
   }

@@ -14,6 +14,7 @@ import { timAlertTick } from "../src/lib/timAlert";
 import { cutVoice } from "../src/lib/ownVoice";
 import { prepareV4 } from "../src/lib/makeV4";
 import { clipsTick } from "../src/lib/clips/tick";
+import { autoNarrationTick } from "../src/lib/narrationAuto";
 
 /**
  * Mac worker (사이트 올리기 계획 v1, 방법 A). The site runs on Vercel; this runs on the Mac
@@ -28,6 +29,7 @@ import { clipsTick } from "../src/lib/clips/tick";
  *   - "photo_copies_wanted" (v4 photo deleted on Vercel)    → delete its copies on Work and the PC
  *   - v4 videos the customer has not answered for 7 days   → approved (once a minute)
  *   - v4 pictures not answered for 24 hours → approved; fixes not looked at → "고친 그림" text (once a minute)
+ *   - v4 성우 narration: the first recording by the Typecast API (with TYPECAST_API_KEY; again only with Tim)
  *   - Tim's to-dos (texts to send, narration, video check) → a macOS notification (every 10 s)
  *   - DEC-050 ③ 영상 편집 (videoKind "clips")            → clipsTick: look, plan, drafts, voices, final, originals after 30 days
  * Run with the production settings (DATABASE_URL of Neon, BLOB_READ_WRITE_TOKEN):
@@ -182,6 +184,11 @@ async function main() {
           if (expired.length) log(`쓰던 이야기 30일 지나 정리: ${expired.join(", ")}`);
         })
         .catch((e) => log(`쓰던 이야기 정리 오류: ${e instanceof Error ? e.message : e}`));
+    if (beat % 5 === 0)
+      // Tim 2026-12-11: v4 성우 내레이션, the first recording by the Typecast API (before the alert to Tim)
+      await autoNarrationTick()
+        .then((made) => made.length && log(`성우 내레이션 자동 녹음: ${made.join(", ")}`))
+        .catch((e) => log(`성우 내레이션 자동 녹음 오류: ${e instanceof Error ? e.message : e}`));
     if (beat % 5 === 0)
       await timAlertTick()
         .then((shown) => shown.length && log(`Tim 알림: ${shown.join(", ")}`))

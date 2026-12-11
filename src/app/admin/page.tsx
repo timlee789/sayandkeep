@@ -70,37 +70,18 @@ async function Board() {
   const old = rows.filter((r) => r.kind === "old");
   const test = rows.filter((r) => r.kind === "test");
   const count = (n: Next) => now.filter((r) => r.next === n).length;
+  const TURN: Record<Next, number> = { tim: 0, customer: 1, ai: 2, end: 3 };
+  const going = now.filter((r) => r.next !== "end").sort((a, b) => TURN[a.next] - TURN[b.next] || a.since.getTime() - b.since.getTime());
+  const ended = now.filter((r) => r.next === "end");
   const todoCount = texts.length + timTodo.length;
 
   return (
     <div className="space-y-8">
-      {/* 1. 한눈에 */}
-      <section>
-        <h1 className="text-2xl font-bold">이야기 한눈에</h1>
-        <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
-          <a href="#todo" className={`rounded-2xl p-4 ring-1 ${todoCount ? "bg-amber-50 ring-amber-300" : "bg-white ring-stone-200"}`}>
-            <p className="text-sm text-stone-600">✋ Tim이 할 일</p>
-            <p className="text-3xl font-bold">{todoCount}</p>
-          </a>
-          <div className="rounded-2xl bg-white p-4 ring-1 ring-stone-200">
-            <p className="text-sm text-stone-600">고객 차례</p>
-            <p className="text-3xl font-bold">{count("customer")}</p>
-          </div>
-          <div className="rounded-2xl bg-white p-4 ring-1 ring-stone-200">
-            <p className="text-sm text-stone-600">AI가 하는 중</p>
-            <p className="text-3xl font-bold">{count("ai")}</p>
-          </div>
-          <div className="rounded-2xl bg-white p-4 ring-1 ring-stone-200">
-            <p className="text-sm text-stone-600">끝</p>
-            <p className="text-3xl font-bold">{count("end")}</p>
-          </div>
-        </div>
-      </section>
-
-      {/* 2. Tim이 할 일 */}
+      {/* Tim 2026-12-11: "관리자 페이지가 너무 복잡해요 … 해야 할 일이 바로 보이도록" — the to-do list first,
+          then one list of the stories going on (Tim's turn first), the rest folded */}
       <section id="todo" className="space-y-3">
-        <h2 className="text-xl font-bold">✋ Tim이 할 일 {todoCount ? `${todoCount}개` : ""}</h2>
-        {todoCount === 0 && <p className="rounded-2xl bg-white p-4 text-stone-500 ring-1 ring-stone-200">지금은 할 일이 없어요.</p>}
+        <h1 className="text-2xl font-bold">✋ 지금 할 일 {todoCount ? `${todoCount}개` : ""}</h1>
+        {todoCount === 0 && <p className="rounded-2xl bg-emerald-50 p-4 text-lg font-semibold text-emerald-900 ring-1 ring-emerald-200">지금은 할 일이 없어요 👍</p>}
         <TextTodos inBoard />
         {timTodo.length > 0 && (
           <ol className="space-y-2">
@@ -108,22 +89,16 @@ async function Board() {
               <li key={r.id}>
                 <Link
                   href={`/admin/projects/${r.id}`}
-                  className={`flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl p-4 ring-1 hover:bg-amber-50 ${r.todo ? "bg-white ring-amber-300" : "bg-stone-50 ring-stone-300"}`}
+                  className={`flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl p-4 ring-2 hover:bg-amber-50 ${r.todo ? "bg-white ring-amber-300" : "bg-stone-50 ring-stone-300"}`}
                 >
                   <span className="w-full text-lg font-bold md:w-auto md:flex-1">
                     {r.todo ?? `⚠️ AI 작업이 ${agoText(r.since).replace("째", "")} 넘게 그대로예요 — 열어서 확인`}
                   </span>
                   <span className="font-mono font-bold">{r.code}</span>
                   <Customer r={r} />
-                  <span className="text-sm text-stone-500">{PHASES[r.phase]?.label}</span>
                   <span className="text-sm font-semibold text-amber-800">{agoText(r.since)}</span>
                   <span className="rounded-lg bg-teal-700 px-3 py-1 text-sm font-semibold text-white">열기 →</span>
-                  {(r.note || r.topic) && (
-                    <span className="w-full text-sm text-stone-600">
-                      {r.topic && <>이야기: {r.topic}</>}
-                      {r.note && <b className="ml-2 font-semibold text-stone-800">{r.note}</b>}
-                    </span>
-                  )}
+                  {r.note && <span className="w-full text-sm font-semibold text-stone-800">{r.note}</span>}
                 </Link>
               </li>
             ))}
@@ -131,39 +106,22 @@ async function Board() {
         )}
       </section>
 
-      {/* 3. 단계별 */}
       <section>
-        <h2 className="mb-3 text-xl font-bold">단계별 이야기 {now.length}개</h2>
-        <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
-          {PHASES.map((ph, i) => {
-            const n = now.filter((r) => r.phase === i).length;
-            const tim = now.filter((r) => r.phase === i && r.next === "tim").length;
-            return (
-              <a key={ph.key} href={`#phase-${ph.key}`} className={`rounded-xl p-3 ring-1 ${n ? "bg-white ring-stone-300" : "bg-stone-50 text-stone-400 ring-stone-200"}`}>
-                <p className="text-xs text-stone-500">{i + 1}단계</p>
-                <p className="font-semibold leading-tight">{ph.label}</p>
-                <p className="mt-1 text-2xl font-bold">{n}</p>
-                {tim > 0 && <p className="text-xs font-semibold text-amber-800">Tim 차례 {tim}</p>}
-              </a>
-            );
-          })}
-        </div>
-        <div className="space-y-5">
-          {PHASES.map((ph, i) => {
-            const list = now.filter((r) => r.phase === i);
-            if (!list.length) return null;
-            return (
-              <div key={ph.key} id={`phase-${ph.key}`}>
-                <h3 className="mb-1 font-bold">
-                  {i + 1}. {ph.label} <span className="font-normal text-stone-500">· {ph.hint} · {list.length}개</span>
-                </h3>
-                <StoryTable list={list} />
-              </div>
-            );
-          })}
-          {now.length === 0 && <p className="text-stone-500">아직 없어요.</p>}
-        </div>
+        <h2 className="mb-1 text-xl font-bold">진행 중인 이야기 {going.length}개</h2>
+        <p className="mb-3 text-sm text-stone-500">
+          고객 차례 {count("customer")} · AI가 하는 중 {count("ai")} — Tim이 할 것은 위 목록에만 나와요.
+        </p>
+        {going.length ? <StoryTable list={going} /> : <p className="text-stone-500">아직 없어요.</p>}
       </section>
+
+      {ended.length > 0 && (
+        <details className="rounded-2xl bg-white p-4 ring-1 ring-stone-200">
+          <summary className="cursor-pointer font-semibold">끝난 이야기 {ended.length}개</summary>
+          <div className="mt-3">
+            <StoryTable list={ended} />
+          </div>
+        </details>
+      )}
 
       {/* 4. 접어 둔 것 */}
       {old.length > 0 && (

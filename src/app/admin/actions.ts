@@ -762,6 +762,18 @@ export async function resumeAiJobs(projectId: string) {
 }
 
 /**
+ * Tim 2026-12-11: the first 성우 recording is automatic (Mac worker, Typecast API); any recording after it is
+ * Tim's approval: this button. The key is only on the Mac, so the worker makes it (event "narration_wanted").
+ * With a sceneId: that scene is read again (the new file replaces the old one); without: every missing scene.
+ */
+export async function askNarrationAdmin(projectId: string, formData: FormData) {
+  await requireAdmin();
+  const sceneId = String(formData.get("sceneId") ?? "") || null;
+  await db.event.create({ data: { projectId, type: "narration_wanted", detail: { sceneIds: sceneId ? [sceneId] : null } } });
+  refresh();
+}
+
+/**
  * Tim 2026-12-04: "영상을 만들라고 꾸러미 보내기를 했는데 영상이 만들어지지 않습니다." The video starts by
  * itself once every scene has its picture and narration; the missing part was the Typecast narration.
  * Uploading it one scene at a time was slow, so: several files at once, matched by the scene number in

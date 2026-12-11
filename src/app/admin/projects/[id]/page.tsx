@@ -16,6 +16,8 @@ import { OpenAsCustomerButton, ReissueLinkButton } from "@/components/AdminForms
 import { SCOPE_KEYS, SCOPE_LABEL } from "@/lib/scope";
 import { openAsCustomer, reissueLink, retryTranscript, savePilot, saveProjectGuide, saveTranscript, setGates } from "../../actions";
 import { configuredProvider } from "@/lib/transcribe";
+import { agoText, boardRow, NEXT_LABEL, PHASES } from "@/lib/adminBoard";
+import Link from "next/link";
 
 export default function ProjectPage({ params }: PageProps<"/admin/projects/[id]">) {
   return (
@@ -46,6 +48,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
     },
   });
   if (!project) notFound();
+  const row = await boardRow(project.id);
   const subject = project.participants.find((p) => p.role === "subject");
   const sttReady = Boolean(configuredProvider());
   const sttFailures = project.jobs.filter((j) => j.type === "transcribe" && j.status !== "done");
@@ -69,13 +72,17 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
               <OpenAsCustomerButton action={openAsCustomer.bind(null, subject.id)} />
               <ReissueLinkButton action={reissueLink.bind(null, subject.id)} />
             </div>
-            <p className="text-sm text-stone-500">
+            <details className="text-sm text-stone-500">
+              <summary className="cursor-pointer">이 두 버튼은?</summary>
               “고객 화면 열어 보기”는 12시간 동안 쓸 수 있는 링크로 엽니다. 고객의 링크는 그대로이고,
               거기서 누른 것은 실제로 저장됩니다. “새 링크 만들기”는 고객 링크를 바꿀 때만 쓰세요.
-            </p>
+            </details>
           </div>
         )}
       </header>
+
+      {/* Tim 2026-12-11: "관리자가 해야 할 일이 바로 보이도록" — one box: whose turn, and Tim's one thing to do */}
+      {row && <NowBox row={row} />}
 
       {/* The newest stage first: what Tim has to do now is at the top. */}
       <ClipsPanel projectId={project.id} />
@@ -94,6 +101,11 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
 
       <PlanEditor projectId={project.id} />
 
+      <details className="rounded-2xl bg-stone-50 p-4 ring-1 ring-stone-200">
+        <summary className="cursor-pointer text-lg font-bold">
+          기록 · 설정 <span className="text-sm font-normal text-stone-500">— 들려준 이야기, 범위, 확인 스위치, 안내, 시범 기록, 지난 일 (평소엔 안 열어도 돼요)</span>
+        </summary>
+        <div className="mt-4 space-y-8">
       <section className="card">
         <h2 className="mb-2 text-lg font-bold">범위 (AI가 잡아 주는 다섯 가지)</h2>
         <table className="w-full text-left">
@@ -287,6 +299,37 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
           ))}
         </ul>
       </section>
+        </div>
+      </details>
     </div>
+  );
+}
+
+const TURN_STYLE: Record<string, string> = {
+  tim: "bg-amber-50 ring-amber-400",
+  customer: "bg-sky-50 ring-sky-200",
+  ai: "bg-stone-50 ring-stone-200",
+  end: "bg-emerald-50 ring-emerald-200",
+};
+
+/** What happens now in this story: Tim's to-do in big letters, or whose turn it is. */
+function NowBox({ row }: { row: NonNullable<Awaited<ReturnType<typeof boardRow>>> }) {
+  const where = row.phase >= 0 ? `${row.phase + 1}/7 ${PHASES[row.phase]?.label ?? ""}` : "예전 방식";
+  return (
+    <section className={`rounded-2xl p-5 ring-2 ${TURN_STYLE[row.next]}`}>
+      <p className="text-sm font-semibold text-stone-600">
+        지금 · {NEXT_LABEL[row.next]} · {where} · {agoText(row.since)}
+      </p>
+      {row.todo ? (
+        <p className="mt-1 text-2xl font-bold">✋ {row.todo}</p>
+      ) : row.stuck ? (
+        <p className="mt-1 text-2xl font-bold">⚠️ AI 작업이 오래 그대로예요 — 아래 진행 상태를 확인해 주세요</p>
+      ) : (
+        <p className="mt-1 text-xl font-bold">Tim이 할 일 없어요</p>
+      )}
+      <p className="mt-1 text-stone-700">{row.label}</p>
+      {row.note && <p className="mt-1 font-semibold text-stone-800">{row.note}</p>}
+      <Link href="/admin" className="mt-3 inline-block text-sm underline">← 할 일 목록으로</Link>
+    </section>
   );
 }

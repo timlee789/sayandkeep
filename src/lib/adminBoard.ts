@@ -4,6 +4,8 @@ import { showPhone } from "./customer";
 import { collectProgress } from "./collect";
 import { voiceOf } from "./voices";
 import { DIFFERENT_DAYS, PICTURE_HOURS, REMIND_HOURS, UNSEEN_FREE_SCENES } from "./texts";
+import { macState } from "./workerBeat";
+import { AUTO_EVENTS } from "./narrationAuto";
 
 /**
  * Tim 2026-12-04: "어떤 고객의 어떤 이야기가 어떤 단계에 있는지 모르겠어요 … 내가 뭘 승인해야 하는지도
@@ -88,9 +90,10 @@ export const agoText = (d: Date) => {
   return `${Math.floor(h / 24)}일째`;
 };
 
-export async function adminBoard() {
-  const [projects, lastEvents] = await Promise.all([
+export async function adminBoard(only?: string) {
+  const [projects, lastEvents, mac] = await Promise.all([
     db.project.findMany({
+      where: only ? { id: only } : undefined,
       orderBy: { createdAt: "desc" },
       include: {
         participants: { where: { role: "subject" }, select: { name: true } },
@@ -102,8 +105,9 @@ export async function adminBoard() {
     db.event.groupBy({
       by: ["projectId"],
       _max: { createdAt: true },
-      where: { NOT: [{ type: { startsWith: "tim_alert" } }, { type: { startsWith: "text_" } }, { type: "pictures_viewed" }] },
+      where: { ...(only ? { projectId: only } : {}), NOT: [{ type: { startsWith: "tim_alert" } }, { type: { startsWith: "text_" } }, { type: "pictures_viewed" }] },
     }),
+    macState(),
   ]);
   const moved = new Map(lastEvents.map((e) => [e.projectId, e._max.createdAt]));
 
@@ -124,11 +128,21 @@ export async function adminBoard() {
           const prog = await collectProgress(p.id);
           const missing = prog?.rows.filter((r) => r.narration === "waiting_tim").length ?? 0;
           if (missing) {
-            next = "tim";
-            label = "그림 확인됨 · Tim 내레이션 기다림";
-            todo = `내레이션 만들어 올리기 (${missing}장면)`;
+            // Tim 2026-12-11: with the key on the worker the first recording is automatic; after it, Tim approves
+            const [tried, asked] = await Promise.all([
+              db.event.count({ where: { projectId: p.id, type: { in: AUTO_EVENTS } } }),
+              db.event.findMany({ where: { projectId: p.id, type: "narration_wanted" }, select: { detail: true } }),
+            ]);
+            const waiting = asked.some((a) => !(a.detail as { doneAt?: string } | null)?.doneAt);
             const v = voiceOf(p.voicePick);
-            note = v ? `고객이 고른 목소리: ${v.name} · Typecast ${v.typecast}` : null;
+            if (mac.typecast && (!tried || waiting)) {
+              label = waiting ? "Tim 승인 · 성우 내레이션 녹음 중" : "그림 확인됨 · 성우 내레이션 자동 녹음 중";
+            } else {
+              next = "tim";
+              label = "그림 확인됨 · 내레이션 기다림";
+              todo = mac.typecast ? `내레이션 다시 녹음 승인하기 (${missing}장면)` : `내레이션 만들어 올리기 (${missing}장면)`;
+              note = v ? `고객이 고른 목소리: ${v.name}${mac.typecast ? "" : ` · Typecast ${v.typecast}`}` : null;
+            }
           }
         }
       }
@@ -206,4 +220,9 @@ export async function adminBoard() {
   // Tim's list: the oldest first
   const timTodo = rows.filter((r) => r.kind === "now" && (r.todo || r.stuck)).sort((a, b) => a.since.getTime() - b.since.getTime());
   return { rows, timTodo };
+}
+
+/** One story's row (the admin story page shows its "지금 할 일" on top). */
+export async function boardRow(projectId: string) {
+  return (await adminBoard(projectId)).rows[0] ?? null;
 }

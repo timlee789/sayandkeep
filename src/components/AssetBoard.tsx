@@ -1,7 +1,7 @@
 import { collectProgress, exportRoot } from "@/lib/collect";
 import { PICTURE_HOURS } from "@/lib/hours";
 import { CHOICE_LABEL, type Choice } from "@/lib/scenePlan";
-import { canTestVoice, exportProjectPackage, fillTestNarration, makeSceneWithComfy, rejectAsset, renderVideo, resumeAiJobs, sendVideoToCustomer, setAiProvider, setEditMode, setSceneDuration, uploadNarrationsAdmin, uploadSceneAssetAdmin } from "@/app/admin/actions";
+import { askNarrationAdmin, canTestVoice, exportProjectPackage, fillTestNarration, makeSceneWithComfy, rejectAsset, renderVideo, resumeAiJobs, sendVideoToCustomer, setAiProvider, setEditMode, setSceneDuration, uploadNarrationsAdmin, uploadSceneAssetAdmin } from "@/app/admin/actions";
 import { voiceOf } from "@/lib/voices";
 import { CopyButton } from "./v9/Client";
 import { db } from "@/lib/db";
@@ -29,6 +29,12 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
     macState(),
   ]);
   const relayOn = mac.relay;
+  // Tim 2026-12-11: v4 성우 — the first recording is automatic on the worker; after it, Tim's approval
+  const narrEvents = await db.event.findMany({ where: { projectId, type: { in: ["narration_auto", "narration_auto_failed", "narration_wanted", "narration_remade_by_tim"] } }, orderBy: { createdAt: "desc" } });
+  const autoTry = narrEvents.find((e) => e.type === "narration_auto" || e.type === "narration_auto_failed");
+  const lastRun = narrEvents.find((e) => e.type !== "narration_wanted");
+  const asking = narrEvents.some((e) => e.type === "narration_wanted" && !(e.detail as { doneAt?: string } | null)?.doneAt);
+  const runError = (lastRun?.detail as { error?: string } | null)?.error;
   const activeJobs = jobs.filter((j) => !["done", "failed"].includes(j.step));
   const testVoice = await canTestVoice();
   const narrMissing = rows.map((r, i) => ({ r, n: i + 1 })).filter(({ r }) => r.narration === "waiting_tim");
@@ -64,8 +70,28 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
               <li>🎙 내레이션 다 있음</li>
             )}
           </ul>
-          {narrMissing.length > 0 && (
+          {narrMissing.length > 0 && mac.typecast && (
             <div className="space-y-2 rounded-lg bg-white p-3 ring-1 ring-amber-200">
+              {asking || (!autoTry && project.picturesOkAt) ? (
+                <p className="font-semibold">⏳ Typecast로 녹음하는 중이에요{voice ? ` (목소리: ${voice.name})` : ""}. 1~2분 뒤 새로 고쳐 보세요.</p>
+              ) : (
+                <>
+                  <p className="font-semibold">
+                    {autoTry ? "자동 녹음이 다 되지 않았어요." : "아직 녹음 전이에요."} 다시 녹음은 Tim이 승인해야 해요 (Typecast 크레딧 사용).
+                  </p>
+                  {runError && <p className="text-sm text-red-700">멈춘 이유: {runError}</p>}
+                  <form action={askNarrationAdmin.bind(null, projectId)}>
+                    <button className="rounded-lg bg-teal-700 px-4 py-2 font-bold text-white">
+                      ✓ 승인: Typecast로 녹음하기 ({narrMissing.map((x) => x.n).join(", ")}번 장면{voice ? ` · ${voice.name}` : ""})
+                    </button>
+                  </form>
+                </>
+              )}
+            </div>
+          )}
+          {narrMissing.length > 0 && (
+            <details open={!mac.typecast} className="space-y-2 rounded-lg bg-white p-3 ring-1 ring-amber-200">
+              <summary className="cursor-pointer font-semibold">{mac.typecast ? "직접 만들어 올리기 (Typecast 웹에서)" : "Typecast에서 직접 만들어 올리기"}</summary>
               <p className="font-semibold">
                 1) Typecast에서 아래 글로 내레이션 만들기{voice ? ` — 고객이 고른 목소리: ${voice.name} (${voice.typecast})` : ""}
               </p>
@@ -83,7 +109,7 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
                   <span className="ml-2 text-xs text-stone-500">이 Mac에서 시험할 때만 보여요. 고객 영상에는 쓰지 마세요.</span>
                 </form>
               )}
-            </div>
+            </details>
           )}
           <p className="text-sm text-stone-600">‘제작 꾸러미 내보내기’는 Resolve로 편집할 파일을 Work 폴더에 내보내기만 해요. 영상은 만들지 않아요.</p>
         </div>
@@ -199,6 +225,14 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
                   </li>
                 ))}
               </ul>
+              {r.narrationBy === "tim" && r.narration === "done" && mac.typecast && project.making === "v4" && (
+                <form action={askNarrationAdmin.bind(null, projectId)} className="mt-2">
+                  <input type="hidden" name="sceneId" value={s.id} />
+                  <button className="rounded-lg bg-white px-3 py-1 text-sm font-semibold ring-1 ring-stone-300">
+                    🎙 이 장면 다시 녹음 (Tim 승인 · Typecast)
+                  </button>
+                </form>
+              )}
               {(s.choice !== "title_card" || r.narrationBy === "tim") && (
                 <form action={uploadSceneAssetAdmin.bind(null, projectId, s.id)} className="mt-2 flex flex-wrap items-center gap-2 text-sm">
                   <select name="kind" defaultValue={r.narration === "waiting_tim" && r.visual !== "waiting_tim" ? "narration" : "visual"} className="rounded border p-1">
