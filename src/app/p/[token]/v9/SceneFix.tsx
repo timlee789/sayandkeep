@@ -133,6 +133,7 @@ export function SceneFix({
   limit,
   okHref,
   extraNote,
+  opening,
 }: {
   token: string;
   pid: string;
@@ -146,9 +147,14 @@ export function SceneFix({
   limit: ReactNode; // shown instead of "고칠 곳이 있어요" when the redos are used up
   okHref?: string; // v4 (all pictures on one page): [좋아요] goes back to the list instead of approving one picture
   extraNote?: string; // DEC-043 (7-step stories): free fixes left, or the price of one more — instead of "n번 더"
+  // Tim 2026-12-11: [고치기 · $0.50] on the picture list already means "something is wrong" — no A1
+  // [좋아요]/[고칠 곳이 있어요] step: straight to saying or writing how the picture should change
+  opening?: "whole";
 }) {
   const router = useRouter();
-  const [step, setStep] = useState<Step>("a1");
+  const direct = opening === "whole" && redosLeft > 0;
+  const home: Step = direct ? "whole" : "a1";
+  const [step, setStep] = useState<Step>(home);
   const [mark, setMark] = useState<Mark | null>(null);
   const [plan, setPlan] = useState<{ plan: string; question?: string; found?: Mark | null; redosLeft: number } | null>(null);
   const [show, setShow] = useState<"after" | "before">("after");
@@ -160,6 +166,13 @@ export function SceneFix({
     const t = setTimeout(() => setFlash(false), 2200);
     return () => clearTimeout(t);
   }, []);
+  // what A1 [고칠 곳이 있어요] did: wake the PC while the customer talks or writes
+  const warmed = useRef(false);
+  useEffect(() => {
+    if (!direct || warmed.current) return;
+    warmed.current = true;
+    void warmUpForFix(token).catch(() => {});
+  }, [direct, token]);
   const run = (f: () => Promise<void>) =>
     start(async () => {
       setErr(null);
@@ -181,9 +194,9 @@ export function SceneFix({
         <button type="button" className="k-btn k-primary" disabled={!mark} onClick={() => setStep("a3")}>다음</button>
         <div className="k-row">
           <button type="button" className="k-btn k-white" onClick={() => setMark(null)} disabled={!mark}>지우기</button>
-          <button type="button" className="k-btn k-white" onClick={() => setStep("a1")}>돌아가기</button>
+          <button type="button" className="k-btn k-white" onClick={() => setStep(home)}>돌아가기</button>
         </div>
-        <button type="button" className="k-link" onClick={() => setStep("whole")}>그림 전체를 바꿀래요</button>
+        {home !== "whole" && <button type="button" className="k-link" onClick={() => setStep("whole")}>그림 전체를 바꿀래요</button>}
       </div>
     );
   }
@@ -216,14 +229,30 @@ export function SceneFix({
     );
   }
   if (step === "whole") {
+    // straight from the list: a fixed picture keeps its 전/후 and [전 그림이 나아요] (A6 is not shown first any more)
+    const compare = direct && Boolean(before);
     return (
       <div className="k-stack">
-        <div className="k-fix-small"><Pic src={src} alt={alt} /></div>
-        <p style={{ fontWeight: 700, margin: 0 }}>그림 전체를 어떻게 바꿀까요?</p>
-        <p className="k-mute" style={{ margin: 0 }}>예: “더 밝게” · “가게 앞이 보이게”. 그림을 새로 만들어요.</p>
+        <p style={{ fontWeight: 700, margin: 0 }}>{direct ? `장면 ${sceneNo} 그림을 어떻게 고칠까요?` : "그림 전체를 어떻게 바꿀까요?"}</p>
+        {compare && (
+          <div className="k-seg" role="group" aria-label="고치기 전과 후">
+            <button type="button" className={show === "before" ? "on" : ""} onClick={() => setShow("before")}>전</button>
+            <button type="button" className={show === "after" ? "on" : ""} onClick={() => setShow("after")}>후</button>
+          </div>
+        )}
+        <div className="k-fix-small">
+          <Pic src={compare && show === "before" ? before! : src} alt={compare && show === "before" ? `${alt} (고치기 전)` : alt} />
+        </div>
+        <p className="k-mute" style={{ margin: 0 }}>예: “더 밝게” · “가게 앞이 보이게”. 말씀대로 그림을 새로 만들어요.</p>
         <SayOrWrite token={token} k={`${pid}:whole:${assetId}`} busy={pending} onWords={(w) => run(async () => { const r = await redoPicture(token, assetId, w); if (r.refused) return setErr(r.refused); router.refresh(); })} />
+        {direct && <p className="k-mute k-small" style={{ margin: 0 }}>{left}</p>}
         {warn}
         <button type="button" className="k-link" onClick={() => setStep("a2")}>한 곳만 고칠래요</button>
+        {compare && (
+          <button type="button" className="k-link" disabled={pending} onClick={() => run(async () => { await keepBeforeFix(token, assetId); router.refresh(); })}>
+            전 그림이 나아요
+          </button>
+        )}
       </div>
     );
   }

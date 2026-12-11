@@ -106,6 +106,8 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
         before={v.parentAssetId ? url(v.parentAssetId) : undefined}
         fixed={v.parentAssetId ? { plan: v.editPlan, mark: v.mark as { cx: number; cy: number; rx: number; ry: number } | null } : undefined}
         okHref={backTo(n)}
+        // Tim 2026-12-11: [고치기 · $0.50] → straight to "어떻게 고칠까요?" (말로 하기 / 글로 쓰기), no [좋아요] step
+        opening={project.steps7 ? "whole" : undefined}
         limit={
           <WordsSheet token={token} pid={project.id} label="마음에 안 들어요" title="어떤 점이 마음에 안 드세요?" hint="담당자가 보고 연락드릴게요." act={redoPicture.bind(null, token, v.id)} />
         }
