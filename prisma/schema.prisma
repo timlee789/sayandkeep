@@ -421,6 +421,8 @@ model Scenario {
   timNote    String?
   // screen C (DEC-049, C3): the background mood — { main, changes: [{ sceneId, scene, mood }] (at most 2), by: ai | default | customer, why }
   mood       Json?
+  // scene picture rules v1.2 (T51/T52): story bible + continuity table — { v, eras, places[{id,name_ko,en,anchor_en}], people, objects, world, never, scenes[{ref,era,place,who,time_en,light,link,beat_ko,show_ko}] }
+  bible      Json?
   approvedAt DateTime?
   createdAt  DateTime          @default(now())
   updatedAt  DateTime          @updatedAt

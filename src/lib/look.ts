@@ -29,7 +29,17 @@ type Look = {
   motion: string; // put in front of every LTX prompt
   keep: string; // face-fix: "Keep his body, clothes, pose, the background, the light and {keep} exactly the same{keepMore}."
   keepMore: string;
+  /** Rules v1.2 (T51 E1, T52 F1): a night, dawn or dusk scene — the paint sentence takes the place of the fixed colors. */
+  darken: (style: string, paint: string) => string;
 };
+
+/** The fixed colors in the watercolor sentence keep every scene bright (T51); a dark scene swaps them for its paint sentence. */
+const A_PALETTE = "generous white space, muted palette of warm ochre, sage green, dusty blue and soft rose.";
+const darkWatercolor = (style: string, paint: string) =>
+  style.replace(A_PALETTE, `${paint} Dark watercolor paper, little white space.`).replace(" Gentle natural light.", "");
+/** Animation (T52 F1): no cinematic lighting, low-key grading, the paint sentence right after the style sentence. */
+const darkAnime = (style: string, paint: string) =>
+  `${style.replace(" and cinematic lighting", "").replace("warm nostalgic color grading", "low-key color grading")} ${paint}`;
 
 const A_PERSON =
   "Hand-painted watercolor illustration in the style of a premium literary picture book. Loose transparent watercolor washes with soft blooms and visible cold-press paper texture, delicate thin warm-brown ink outlines, generous white space, muted palette of warm ochre, sage green, dusty blue and soft rose. Gentle natural light. Simple, slightly stylized human figures with small features.";
@@ -46,6 +56,7 @@ export const LOOKS: Record<LookKey, Look> = {
       "This is a moving hand-painted watercolor illustration, not a photograph: keep the loose watercolor washes, the paper texture, the thin brown ink outlines and the soft muted colors exactly the same in every frame. Only small, slow, gentle movement.",
     keep: "the hand-painted watercolor picture-book style of image 1",
     keepMore: ": loose watercolor washes, paper texture, thin warm-brown ink outlines",
+    darken: darkWatercolor,
   },
   anime: {
     label: "애니메이션 방식",
@@ -56,6 +67,7 @@ export const LOOKS: Record<LookKey, Look> = {
       "This is a moving hand-painted 2D animated film scene, not a photograph and not 3D: keep the painterly gouache background, the clean cel-shaded character with fine dark outlines and flat soft shading, and the warm colors exactly the same in every frame. Only small, slow, gentle movement.",
     keep: "the hand-painted 2D animated film style of image 1",
     keepMore: "",
+    darken: darkAnime,
   },
 };
 
@@ -91,14 +103,28 @@ export const MAKING_STATUSES = [
 
 export type CharacterMeta = { age: number | null; gender: "man" | "woman"; hair: string };
 
-/** One scene's picture prompt: style sentence + Claude's scene sentence with the card in it + no text. */
-export function scenePrompt(project: { look: string | null; character: string | null }, text: string, people: number) {
+/**
+ * One scene's picture prompt: style sentence + Claude's scene sentence with the card in it + no text.
+ * Rules v1.2 (02_기획 RULES-장면그림-이야기일관성규칙-v1.2): `paint` (night, dawn, dusk) replaces the style's fixed colors;
+ * `anchor` (the place's 2-3 markers from the story bible) goes at the end. Without them the prompt is as before.
+ */
+export function scenePrompt(
+  project: { look: string | null; character: string | null },
+  text: string,
+  people: number,
+  opts: { paint?: string | null; anchor?: string | null } = {},
+) {
   const look = lookOf(project);
   const hasMain = text.includes(MAIN);
   const card = project.character?.trim() || "an older Korean person in plain everyday clothes";
   const body = text.replaceAll(MAIN, card).trim().replace(/\s*No text[^.]*\.\s*$/i, "");
   const one = hasMain && people === 1 && !/only one person/i.test(body) ? " Only one person in the picture." : "";
-  return `${people > 0 || hasMain ? look.person : look.place} ${body}${one} ${NO_TEXT}`;
+  const plain = people > 0 || hasMain ? look.person : look.place;
+  const paint = opts.paint?.trim();
+  const style = paint ? look.darken(plain, /[.!]$/.test(paint) ? paint : `${paint}.`) : plain;
+  const anchor = opts.anchor?.trim().replace(/\.$/, "");
+  const where = anchor ? ` In the background: ${anchor}.` : "";
+  return `${style} ${body}${where}${one} ${NO_TEXT}`;
 }
 
 /** The face-fix instruction (T17c · T17d): only face and hair change, toward the photo. Fast mode only. */

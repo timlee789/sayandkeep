@@ -9,6 +9,7 @@ import { MAIN, scenePrompt, writeCharacter, lookOf } from "./look";
 import { queueAllAiScenes, scheduleAiJobs } from "./aiGen";
 import { TALK_PREP_SYSTEM, queueCard, screenC, talkPrompt } from "./talking";
 import { pickScenarioMood, storyTitle } from "./moodPick";
+import { RULES_V12, bibleBlocks, sceneExtras, writeBible, type Bible } from "./sceneBible";
 
 /**
  * Design v4 ② (DEC-035): after Tim's first check (T1) the scenes are made without asking the
@@ -24,6 +25,8 @@ const PrepSchema = z.object({
       aiPrompt: z.string().nullable(),
       people: z.number(),
       motion: z.string().nullable(),
+      // rules v1.2: night, dawn, dusk — the colors as paint (null for day or without a bible)
+      paint: z.string().nullable(),
     }),
   ),
 });
@@ -40,6 +43,8 @@ aiPrompt — 영어 한 단락
 - 글자·간판 글씨를 그리지 않습니다. 화면 아래 1/4(자막 자리)에는 바닥·길·풀·식탁처럼 무늬가 적은 것이 오게 합니다.
 
 people — 그림 속 사람 수(주인공 포함). 사람이 없으면 0.
+
+paint — 아래에 "장면 그림 규칙 v1.2"가 없으면 null.
 
 motion — 방법이 ai_video인 장면만. 영어 한 문장: 조용히 움직이는 것(커튼, 잎, 풀, 빛, 물결, 아주 느린 카메라 밀기). 인물에게 동작을 시키지 않고 "the person keeps the same pose"를 붙입니다. 다른 장면은 null.`;
 
@@ -85,8 +90,11 @@ export async function prepareV4(projectId: string) {
   let written = 0;
   if (hasClaudeCredentials() && !c) {
     const refs = sc.scenes.map((s, i) => ({ ref: `SC${i + 1}`, s }));
+    // Rules v1.2: the story bible and continuity table first (picture stories only); without it, as before.
+    const bible: Bible | null = talking ? null : ((sc.bible as Bible | null) ?? (await writeBible(projectId, sc.id, project, sc.scenes)));
     const content = [
       talking ? "<look>사진처럼 보이는 실사 배경 (사람 없음)</look>" : `<look>${lookOf(project).label}</look>`,
+      ...(bible ? bibleBlocks(bible) : []),
       `<scenes>\n${refs
         .map(({ ref, s }) => `[${ref}] 방법: ${s.choice} / face: ${s.face ?? "none"} / 보일 것: ${s.visual} / 들릴 말: ${s.sound === "original" ? s.originalQuote : s.narration || "(없음)"}`)
         .join("\n")}\n</scenes>`,
@@ -99,7 +107,7 @@ export async function prepareV4(projectId: string) {
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
         output_config: { effort: "medium", format: betaZodOutputFormat(PrepSchema) },
-        system: talking ? TALK_PREP_SYSTEM : SYSTEM,
+        system: talking ? TALK_PREP_SYSTEM : bible ? SYSTEM + RULES_V12 : SYSTEM,
         messages: [{ role: "user", content }],
       });
       await db.job.create({
@@ -118,7 +126,7 @@ export async function prepareV4(projectId: string) {
         await db.scene.update({
           where: { id: s.id },
           data: {
-            aiPrompt: scenePrompt(project, it.aiPrompt, people),
+            aiPrompt: scenePrompt(project, it.aiPrompt, people, sceneExtras(bible, it.sceneRef, s.face, it.paint)),
             depictsPerson: people > 0 || it.aiPrompt.includes(MAIN),
             personNote: it.aiPrompt.includes(MAIN) ? "주인공 (캐릭터 카드)" : null,
             motion: s.choice === "ai_video" ? it.motion?.trim() || null : null,

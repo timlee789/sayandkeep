@@ -57,7 +57,9 @@ const WF = {
   // T10: the stock edit workflow without the FluxKontextImageScale node, so the result keeps the original size
   edit: "30_Workflows/ComfyUI/Workflow-API/I2I-image_qwen_image_edit_2511_int8_noscale - API.json",
   // T10/T17d: the same with a second picture (image 2 = the customer's photo)
-  edit2: "30_Workflows/ComfyUI/Workflow-API/I2I-image_qwen_image_edit_2511_int8_noscale_2ref - API.json",
+  // T53: the scene is made 1 MP for the edit and put back to its own size after (node 202); at the scene's
+  // full 2 MP the 4-step edit covered the whole picture in sandy grain
+  edit2: "30_Workflows/ComfyUI/Workflow-API/I2I-image_qwen_image_edit_2511_int8_1mp_2ref - API.json",
   // DEC-038 ② (T20~T22): one picture + one voice → a talking clip (544×544, 24 fps, 8n+3 frames)
   // Tim 2026-12-04: the card photo is both the first and the last frame, so every piece starts and ends
   // on the same face and the pieces join without a jump (node 7 last_frame = node 6)
@@ -387,7 +389,7 @@ async function advance(jobId: string): Promise<boolean> {
       // Then the drawn picture (right style, card face) is used and Tim is told.
       const info = (job.edit as { drawn?: string; faceTries?: number } | null) ?? {};
       const drawn = info.drawn;
-      const drift = drawn ? await colorDrift(await readWorkFile(drawn), await readWorkFile(img)).catch(() => null) : null;
+      const drift = drawn ? await colorDrift(await readWorkFile(drawn, archiveOf(drawn, project.code)), await readWorkFile(img)).catch(() => null) : null;
       if (drawn && drift?.bad && (info.faceTries ?? 0) < 1) {
         // T18: it was the seed (7 more runs of the same scene were all fine) → once more with another seed.
         await db.event.create({ data: { projectId: job.projectId, type: "face_fix_color_drift", detail: { sceneId: job.sceneId, ...drift, retry: true } } });
@@ -487,10 +489,13 @@ async function advance(jobId: string): Promise<boolean> {
     await sendJob(name, [copyToComfyInputScript(job.imagePath!, inp.scene), copyToComfyInputScript(photo, inp.photo)].join("\r\n"));
   } else if (job.step === "face") {
     const inp = faceInputs(job, tag);
+    const size = await sharp(await readWorkFile(job.imagePath!, archiveOf(job.imagePath!, project.code))).metadata();
     await sendRequest(name, {
       action: "comfy",
       workflow: WF.edit2,
       set: {
+        "202.inputs.width": size.width ?? 1928, // T53: back to the scene's own size
+        "202.inputs.height": size.height ?? 1088,
         "41.inputs.image": inp.scene,
         "42.inputs.image": inp.photo,
         "170:151.inputs.prompt": faceFixPrompt(project),
@@ -906,7 +911,7 @@ export async function revisePrompt(prompt: string, note: string, v4 = false, pro
       max_tokens: 2000,
       // v4: the prompt holds the style sentence and the main character's card (the customer is drawn on purpose)
       system: v4
-        ? "You rewrite an English prompt for an image model. Apply the customer's request (written in Korean) to the scene and keep everything else: keep the art-style sentence at the start, the description of the main character and the last sentence about no text exactly as they are. Reply with the new prompt only."
+        ? "You rewrite an English prompt for an image model. Apply the customer's request (written in Korean) to the scene and keep everything else: keep the art-style sentence at the start, the description of the main character and the last sentence about no text exactly as they are. A color sentence that starts with \"Painted\" and the \"In the background:\" sentence also stay as they are, unless the customer asks to change the time of day, the colors or the place; then rewrite only those to match. Reply with the new prompt only."
         : "You rewrite an English prompt for an image model. Apply the customer's request (written in Korean) and keep everything else. Never show recognizable faces of real people; keep people seen from behind, as hands or distant silhouettes. No text or letters in the image. Reply with the new prompt only.",
       messages: [{ role: "user", content: `<prompt>\n${prompt.replace(`\n\nAvoid: ${AI_GUARD}.`, "")}\n</prompt>\n<customer_request>\n${note}\n</customer_request>` }],
     });
