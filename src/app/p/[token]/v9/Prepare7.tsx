@@ -17,13 +17,15 @@ import { TalkVoice } from "./TalkVoice";
  *   내 목소리) and a short consent box. The button reads the price: "$15 · 대본 3분 기준".
  * The voice and the script are no longer here: they stay in sight on the finished 3 대본 녹음 and 2 대본 수정 rows.
  */
-export function Prepare7(props: { token: string; kind: VideoKind; sec: number; photoSrc: string | null; reader: Reader; narrator: string | null; paid: boolean }) {
+export function Prepare7(props: { token: string; kind: VideoKind; sec: number; photoSrc: string | null; reader: Reader; narrator: string | null; paid: boolean; fixed?: boolean }) {
   const { token, kind, sec, paid } = props;
   const KINDS: { k: VideoKind; name: string; line: string; img: string; video: string }[] = [
-    { k: "pictures", name: "애니메이션 영상", line: "장면마다 그림으로 이야기를 보여 드려요", img: "/samples/pictures.jpg", video: "/samples/pictures.mp4" },
-    { k: "talking", name: "내가 들어가는 영상", line: "내 사진이 내 목소리로 이야기해요", img: "/samples/talking.jpg", video: "/samples/talking.mp4" },
+    { k: "pictures", name: "이야기 그림 영상", line: "장면마다 그림으로 이야기를 보여 드려요", img: "/samples/pictures.jpg", video: "/samples/pictures.mp4" },
+    { k: "talking", name: "내가 말하는 영상", line: "내 사진이 내 목소리로 이야기해요", img: "/samples/talking.jpg", video: "/samples/talking.mp4" },
   ];
-  const shown = paid ? KINDS.filter((x) => x.k === kind) : KINDS; // paid already (older stories): the kind is fixed
+  // paid already (older stories), or picked on the main page (Tim 2026-12-11: the steps follow the service): the kind is fixed
+  const one = paid || props.fixed;
+  const shown = one ? KINDS.filter((x) => x.k === kind) : KINDS;
 
   const body = (x: (typeof KINDS)[number]) => {
     const price = scriptPrice(x.k, sec);
@@ -77,7 +79,7 @@ export function Prepare7(props: { token: string; kind: VideoKind; sec: number; p
 
   return (
     <>
-      <h1>어떤 영상으로 할까요?</h1>
+      <h1>{one ? "이대로 만들까요?" : "어떤 영상으로 할까요?"}</h1>
       {shown.map((x) => (
         <SheetButton
           key={x.k}

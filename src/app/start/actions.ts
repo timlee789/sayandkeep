@@ -6,6 +6,7 @@ import { after } from "next/server";
 import { afterLongPaid, startScenario } from "@/lib/story";
 import { db } from "@/lib/db";
 import { asKind, CHOICE_COOKIE } from "@/lib/price";
+import { serviceOf } from "@/lib/services";
 import {
   applyAddon,
   couponCents,
@@ -66,8 +67,8 @@ async function afterLogin(phone: string, back: boolean) {
   const choice = c.get(CHOICE_COOKIE)?.value;
   if (choice && !back) {
     c.delete(CHOICE_COOKIE);
-    const [kind] = choice.split(":");
-    return (await startDraft(account.id, asKind(kind))) ?? "/new";
+    const [kind, , svc] = choice.split(":"); // kind:sec[:service:voice] (Tim 2026-12-11: the main page's menu)
+    return (await startDraft(account.id, asKind(kind), serviceOf(svc)?.id)) ?? "/new";
   }
   // DEC-045: the first [시작하기] (or 🎤) → straight into a new story; coming back → where they have something to do
   const stories = await db.project.count({ where: { accountId: account.id } });

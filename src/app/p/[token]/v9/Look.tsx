@@ -144,7 +144,13 @@ export async function LookStage({ token, found, who, exit, sp }: { token: string
     const reader = readerOf(project, possible);
     const size = readingSize(sec || project.targetSec); // the text as it will be read, not the paid length
     // Tim 2026-12-06 (7-step): 내가 들어가는 영상 also reads in the [내 목소리] popup, so 3 대본 녹음 always has a choice to show
-    const options: Reader[] = talking
+    // Tim 2026-12-11: 2 내가 말하는 영상 picked on the main page — the customer's own voice only, no 성우
+    const ownOnly = project.service === "talk";
+    const options: Reader[] = ownOnly
+      ? possible
+        ? ["self_original", "self_read"]
+        : ["self_read"]
+      : talking
       ? project.steps7
         ? possible
           ? ["typecast", "self_original", "self_read"]
@@ -187,6 +193,7 @@ export async function LookStage({ token, found, who, exit, sp }: { token: string
             reader={reader}
             narrator={reader === "typecast" ? (voiceOf(project.voicePick)?.name ?? null) : null}
             paid={Boolean(project.paidAt)}
+            fixed={Boolean(project.service)}
           />
         </Shell>
       );

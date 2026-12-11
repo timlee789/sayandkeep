@@ -68,6 +68,7 @@ model Project {
   talkCardPath    String? // ② the customer on a white background (upper body, color): the lip-sync start picture
   // DEC-045 (Tim 2026-12-06): the 7-step screen — each story has its own steps 1~6, 영상 리스트 is one for the account
   steps7          Boolean   @default(false) // made with the 7-step screen (new stories); older ones keep their screens
+  service         String? // Tim 2026-12-11: the service picked on the main page (story | talk | clips, lib/services.ts) — the steps follow it: the kind is not asked again, talk has no 성우
   layoutC         Boolean   @default(false) // screen C (DEC-049): started while TALK_LAYOUT=c — only these talking stories use it; older ones keep their screens
   paidSec         Int? // DEC-043: the script length the first payment was for (seconds)
   extraCents      Int       @default(0) // DEC-043: fixes past the free ones and a longer script, charged once at the end

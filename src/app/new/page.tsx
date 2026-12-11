@@ -3,7 +3,9 @@ import { redirect } from "next/navigation";
 import { Opening, Shell } from "@/components/v9/Shell";
 import { ConfirmButton, Submit } from "@/components/v9/Client";
 import { currentAccount, openDraft } from "@/lib/customer";
-import { continueStory, newClips, newStory, stopAndStart } from "@/app/start/actions";
+import { continueStory, stopAndStart } from "@/app/start/actions";
+import { SERVICES } from "@/lib/services";
+import { Icon } from "@/components/v9/Icons";
 
 /**
  * DEC-045 (Tim 2026-12-06): one story being written at a time. [+ 새 이야기] with one still being written
@@ -37,14 +39,22 @@ async function NewInner() {
         </>
       ) : (
         <>
-          <h1>새 이야기</h1>
-          <form action={newStory} style={{ marginTop: 18 }}>
-            <Submit>시작하기</Submit>
-          </form>
-          {/* DEC-050 ③ 영상 편집 */}
-          <form action={newClips} style={{ marginTop: 12 }}>
-            <Submit className="k-btn k-white">찍어 둔 영상 편집하기</Submit>
-          </form>
+          <h1>어떤 영상을 만들까요?</h1>
+          {/* Tim 2026-12-11: the same three services as the main page; the steps follow the one picked */}
+          {SERVICES.map((s) => (
+            <a key={s.id} className="k-opt" href={`/api/choose?service=${s.id}`} style={{ marginTop: 12 }}>
+              <span className="k-opt-ic">
+                <Icon name={s.gets[0].icon} />
+              </span>
+              <span className="k-opt-t">
+                <b>{s.name}</b>
+                <span>{s.line}</span>
+              </span>
+              <span className="k-opt-end">
+                <Icon name="chev" />
+              </span>
+            </a>
+          ))}
         </>
       )}
     </Shell>

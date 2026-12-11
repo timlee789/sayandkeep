@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { currentAccount, startDraft } from "@/lib/customer";
 import { asKind, CHOICE_COOKIE } from "@/lib/price";
+import { serviceOf, voiceFor } from "@/lib/services";
 
 /**
  * DEC-039: a service button on the first screen. DEC-042 D4: the kind only — no sec means the 3-minute length
@@ -9,12 +10,15 @@ import { asKind, CHOICE_COOKIE } from "@/lib/price";
  * start/actions.ts reads it and does the same.
  */
 export async function GET(req: NextRequest) {
-  const kind = asKind(req.nextUrl.searchParams.get("kind"));
+  // Tim 2026-12-11: the main page's menu sends ?service=…&voice=… (the old cards sent ?kind=…)
+  const service = serviceOf(req.nextUrl.searchParams.get("service"));
+  const kind = asKind(service?.kind ?? req.nextUrl.searchParams.get("kind"));
+  const voice = service ? voiceFor(service, req.nextUrl.searchParams.get("voice")) : null; // no narrator in 2 말하는 영상
   const sec = 180;
   // DEC-045: a new story opens at 1 대본 작성 (no payment first); one is still being written → /new asks first
   const account = await currentAccount();
-  if (account) return NextResponse.redirect(new URL((await startDraft(account.id, kind)) ?? "/new", req.url), 303);
+  if (account) return NextResponse.redirect(new URL((await startDraft(account.id, kind, service?.id)) ?? "/new", req.url), 303);
   const res = NextResponse.redirect(new URL("/start", req.url), 303);
-  res.cookies.set(CHOICE_COOKIE, `${kind}:${sec}`, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 24 * 3600 });
+  res.cookies.set(CHOICE_COOKIE, [kind, sec, service?.id ?? "", voice ?? ""].join(":"), { httpOnly: true, sameSite: "lax", path: "/", maxAge: 24 * 3600 });
   return res;
 }

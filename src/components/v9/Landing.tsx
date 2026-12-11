@@ -2,8 +2,7 @@ import Link from "next/link";
 import { helpPhone } from "@/lib/customer";
 import { HelpButton } from "./Client";
 import { LandingFoot } from "./Promise";
-import { Icon } from "./Icons";
-import { STEPS7 } from "./steps";
+import { ServiceMenu } from "./ServiceMenu";
 import { dollars } from "@/lib/customer";
 import { MAX_SCRIPT_SEC, MIN_SCRIPT_SEC, scriptPrice } from "@/lib/price";
 import { SCENES_PER_FREE_FIX, FREE_VIDEO_FIXES, PICTURE_FIX_CENTS, VIDEO_FIX_CENTS } from "@/lib/extras";
@@ -19,21 +18,14 @@ import { SCENES_PER_FREE_FIX, FREE_VIDEO_FIXES, PICTURE_FIX_CENTS, VIDEO_FIX_CEN
  * Tim 2026-12-06 (after the deploy): the logo goes home; no sample picture, no voice clip, no promise box;
  * the title is just "말씀, 글을 영상으로". Then: both buttons say [시작하기], and no line under the title.
  * Then: no line above the steps or under the button, no maker card; "우리의 약속 보기" lives in [도움].
+ * Tim 2026-12-11: the main page is the service menu (three services), picked here and started at once.
+ * Then: no [시작하기] in the top bar (each card has one), nothing under the cards but the footer.
  */
 
 
-/** DEC-045 (견본 v09): the seven steps a story goes through, as the signed-out home shows them. */
+/** The prices said in [도움]. */
 const P15 = dollars(scriptPrice("pictures", MIN_SCRIPT_SEC).cents);
 const P35 = dollars(scriptPrice("talking", MIN_SCRIPT_SEC).cents);
-const STEPS7_HOME: [string, string][] = [
-  ["말로 들려주세요", "휴대폰에 대고 이야기하세요. 몇 번에 나눠 하셔도 되고, 글로 쓰셔도 돼요."],
-  ["글을 보고 고쳐요", "말씀이 글이 돼요. AI가 다듬은 글과 말씀 그대로 중에 고르고, 직접 고치세요. 대본 고치기는 무료예요."],
-  ["누가 읽을지 정해요", "성우가 읽거나, 직접 30초씩 나눠 읽으세요."],
-  ["영상을 고르고 결제해요", `그림 영상(애니메이션) 또는 말하는 영상(내 사진). 값은 대본 길이로 정해요: 3분까지 ${P15} · ${P35}, 가장 긴 영상은 ${MAX_SCRIPT_SEC / 60}분이에요.`],
-  ["그림을 보고 고쳐요", `장면 그림을 먼저 보여 드려요. ${SCENES_PER_FREE_FIX}장면마다 1번 무료로 고치고, 내 사진으로 바꿀 수도 있어요.`],
-  ["영상을 보고 확인해요", `그림을 영상으로 엮어 보여 드려요. ${FREE_VIDEO_FIXES}번 무료로 고쳐요.`],
-  ["만든 영상을 언제든 받아요", "완성 뒤 1년 동안 언제든 받아요. YouTube에 올리는 법도 알려 드려요."],
-];
 
 /** [도움]: the rules in one line each (견본 v09). */
 const RULES: [string, string][] = [
@@ -73,37 +65,14 @@ export async function Landing() {
             <span className="k" style={{ display: "contents" }}>
               <HelpButton phone={helpPhone()} more={<More />} />
             </span>
-            <Link className="inb" href="/start">
-              시작하기
-            </Link>
           </span>
         </div>
       </header>
 
       <main>
-        <div className="wrap hero2">
-          <h1>말씀, 글을 영상으로</h1>
-        </div>
-        {/* DEC-045 (견본 v09): before 시작하기 the page shows the whole way — the seven steps, each opens to one line */}
-        <div className="wrap k land7">
-          {STEPS7.map((name, i) => (
-            <details key={name} className="land7-step">
-              <summary className="k-acc-row next">
-                <span className="k-acc-n" aria-hidden>{i + 1}</span>
-                <span className="k-acc-t">
-                  <b>{name}</b>
-                  <small>{STEPS7_HOME[i][0]}</small>
-                </span>
-                <span className="k-acc-go" aria-hidden>
-                  <Icon name="chev" />
-                </span>
-              </summary>
-              <p>{STEPS7_HOME[i][1]}</p>
-            </details>
-          ))}
-          <Link className="k-btn k-primary" href="/start" style={{ marginTop: 20 }}>
-            시작하기
-          </Link>
+        {/* Tim 2026-12-11: no title above — the menu starts the page */}
+        <div className="wrap svm-top">
+          <ServiceMenu />
         </div>
         <div className="wrap">
           <LandingFoot />

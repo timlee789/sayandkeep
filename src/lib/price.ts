@@ -1,4 +1,5 @@
 import { db } from "./db";
+import { SERVICES, servicePrice } from "./services";
 
 /**
  * DEC-038/039 (Tim 2026-12-04): two services, three lengths, paid first.
@@ -100,18 +101,19 @@ export const aiLimits = (sec: number) => {
  */
 export const MIN_SCRIPT_SEC = 180;
 export const MAX_SCRIPT_SEC = 600;
-const SCRIPT_RATE: Record<VideoKind, { base: number; step: number }> = { pictures: { base: 1500, step: 500 }, talking: { base: 3500, step: 1000 }, clips: { base: 2500, step: 500 } };
 const envCents = (name: string, fallback: number) => {
   const n = Number(process.env[name]);
   return process.env[name] && Number.isFinite(n) && n >= 0 ? Math.round(n) : fallback;
 };
+/**
+ * Tim 2026-12-11: the price is the main page's table (lib/services.ts) — up to 3 minutes the base, then each minute
+ * (rounded) adds the per-minute price: 이야기 그림 영상 $15 + $2, 내가 말하는 영상 $35 + $3. 3 to 10 minutes as before.
+ * (It was $5 / $10 per 3 more minutes, DEC-043; PRICE_PICTURES_* / PRICE_TALKING_* are no longer read: PRICE_STORY_* / PRICE_TALK_*.)
+ */
+const serviceOfKind = (kind: VideoKind) => SERVICES.find((x) => x.kind === kind) ?? SERVICES[0];
 export function scriptPrice(kind: VideoKind, sec: number) {
-  const k = kind.toUpperCase();
-  const base = envCents(`PRICE_${k}_BASE`, SCRIPT_RATE[kind].base);
-  const step = envCents(`PRICE_${k}_STEP`, SCRIPT_RATE[kind].step);
   const s = Math.min(MAX_SCRIPT_SEC, Math.max(MIN_SCRIPT_SEC, Math.round(sec)));
-  const cents = Math.round((base + (step * (s - MIN_SCRIPT_SEC)) / MIN_SCRIPT_SEC) / 50) * 50;
-  return { cents, sec: s, over: sec > MAX_SCRIPT_SEC + 20 };
+  return { cents: servicePrice(serviceOfKind(kind), s / 60), sec: s, over: sec > MAX_SCRIPT_SEC + 20 };
 }
 
 /**
@@ -126,10 +128,9 @@ export const CLIPS_MAX_SEC = envCents("CLIPS_MAX_SEC", 1200);
 export const CLIP_PRICE_LENGTHS = [180, 300, 600, 1200] as const; // the first screen's "값 보기" (DEC-054)
 export const clipsMinutes = (sec: number) => Math.min(Math.round(CLIPS_MAX_SEC / 60), Math.max(CLIPS_FREE_MIN, Math.round(sec / 60)));
 export function clipsPrice(sec: number) {
-  const base = envCents("PRICE_CLIPS_BASE", 2500);
-  const perMin = envCents("PRICE_CLIPS_PER_MIN", 200);
+  // Tim 2026-12-11: from the main page's table (lib/services.ts, the same PRICE_CLIPS_BASE / PRICE_CLIPS_PER_MIN)
   const min = clipsMinutes(sec);
-  return { cents: base + perMin * (min - CLIPS_FREE_MIN), sec: min * 60, min };
+  return { cents: servicePrice(serviceOfKind("clips"), min), sec: min * 60, min };
 }
 /** What is paid at the start: the price up to 3 minutes. */
 export const clipsBaseCents = () => clipsPrice(0).cents;

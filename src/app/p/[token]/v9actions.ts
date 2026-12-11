@@ -270,7 +270,7 @@ export async function lockLook(token: string, formData: FormData) {
  */
 export async function pickReader(token: string, who: string, then?: string) {
   const { project } = await ctx(token, "look_confirm");
-  if (!isReader(who) || (who === "typecast" && project.videoKind === "talking" && !project.steps7)) throw new Error("다시 골라 주세요.");
+  if (!isReader(who) || (who === "typecast" && ((project.videoKind === "talking" && !project.steps7) || project.service === "talk"))) throw new Error("다시 골라 주세요.");
   if (who === "self_original" && !(await ownVoicePossible(project))) throw new Error("처음 녹음 그대로는 ‘말씀 그대로’ 글을 녹음으로 말씀하신 경우에만 쓸 수 있어요.");
   await db.project.update({ where: { id: project.id }, data: { narrationVoice: who } });
   await logEvent(project.id, "reader_picked", { who });
@@ -299,6 +299,8 @@ export async function pickKind(token: string, kind: string) {
 export async function startVideo(token: string, kind: string, formData: FormData) {
   const { project } = await ctx(token, "look_confirm");
   if (!project.steps7 || (kind !== "pictures" && kind !== "talking")) throw new Error("다시 골라 주세요.");
+  // Tim 2026-12-11: a service picked on the main page fixes the kind
+  if (project.service && kind !== project.videoKind) throw new Error("다시 골라 주세요.");
   if (project.videoKind !== kind && !project.paidAt) {
     await db.project.update({ where: { id: project.id }, data: { videoKind: kind } });
     await logEvent(project.id, "kind_picked", { kind });
@@ -328,7 +330,7 @@ export async function pickVoice(token: string, key: string, then?: string) {
 /** Tim 2026-12-06: 3 대본 녹음 — [성우 목소리] opens a popup of voices; a pick sets 성우 and the voice, then 4 영상 준비. */
 export async function pickTypecastVoice(token: string, key: string) {
   const { project } = await ctx(token, "look_confirm");
-  if ((project.videoKind === "talking" && !project.steps7) || !voiceOf(key)) throw new Error("목소리를 다시 골라 주세요.");
+  if ((project.videoKind === "talking" && !project.steps7) || project.service === "talk" || !voiceOf(key)) throw new Error("목소리를 다시 골라 주세요.");
   await db.project.update({ where: { id: project.id }, data: { narrationVoice: "typecast", voicePick: key } });
   await logEvent(project.id, "reader_picked", { who: "typecast" });
   await logEvent(project.id, "voice_picked", { key });
