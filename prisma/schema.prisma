@@ -72,6 +72,12 @@ model Project {
   paidSec         Int? // DEC-043: the script length the first payment was for (seconds)
   extraCents      Int       @default(0) // DEC-043: fixes past the free ones and a longer script, charged once at the end
   stoppedAt       DateTime? // DEC-045: the customer put this unpaid story aside to start a new one (not deleted)
+  // DEC-050 ③ 영상 편집 (videoKind "clips"): the customer's own clips, edited in shooting-time order; the voice comes after the edit
+  clipAsk         Json? // the answers on 몇 가지 물음: { where, who, whoNote, lengthSec, mood, must, avoid, order, orderNote, faces, tz }
+  editAt          DateTime? // the latest draft was shown (the 48 h edit check starts)
+  editOkAt        DateTime? // the edit was approved (by the customer, or after 48 h) — locked from here
+  editFixes       Int       @default(0) // re-made drafts (2 free, then $1 each, DEC-043)
+  clipsGoneAt     DateTime? // the original clips were deleted (30 days after the video was delivered)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -96,6 +102,8 @@ model Project {
   youtube      YoutubePack?
   texts        TextTodo[]
   scriptReads  ScriptRead[]
+  clips        Clip[]
+  editPlans    EditPlan[]
 }
 
 /// Tim 2026-12-04: texts to the customer. There is no SMS service yet: Tim sends them by hand
@@ -691,4 +699,52 @@ model Broll {
   updatedAt  DateTime @updatedAt
 
   @@index([projectId])
+}
+
+/// DEC-050 ③ 영상 편집: one file the customer uploaded (a video or a photo).
+model Clip {
+  id         String    @id @default(cuid())
+  projectId  String
+  project    Project   @relation(fields: [projectId], references: [id])
+  key        String // storage key of the original (Blob or disk)
+  name       String // the file name on the customer's phone (shown only to them)
+  mime       String
+  size       BigInt    @default(0)
+  kind       String // video | photo
+  status     String    @default("uploading") // uploading | uploaded | ready (looked at) | failed | removed | gone (deleted after delivery)
+  upload     Json? // resumable upload state on the server side (disk: parts received)
+  durationSec Float? // videos (from the browser first, then ffprobe)
+  width      Int?
+  height     Int?
+  rotation   Int? // degrees, phone videos
+  shotAt     DateTime? // DEC-050: when it was shot — the edit order
+  timeSource String? // file_name | creation_time | exif | file_date | upload_order
+  place      String? // what the AI saw (only with a visible reason)
+  order      Int       @default(0) // upload order (also the fallback time order)
+  pick       Json? // DEC-053: what the customer marked while uploading: { hearts: [seconds] } (빼기 = status removed)
+  look       Json? // the AI's notes: { summary, place, frames[], moments[], skip[] } and speech segments
+  error      String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([projectId, status])
+}
+
+/// DEC-050 ③ 영상 편집: the edit plan (chapters, shots, spare shots). Every change is a new version; old ones stay.
+model EditPlan {
+  id         String    @id @default(cuid())
+  projectId  String
+  project    Project   @relation(fields: [projectId], references: [id])
+  version    Int
+  json       Json // { title, chapters: [{ label, shots: [...], spare: [...], voice?: { text, on } }], order, ask, totalSec }
+  status     String    @default("draft") // draft (being made / changed) | shown (the customer is looking at its video) | approved | replaced
+  why        String? // what changed from the version before (the customer's request, or "빼기" etc.)
+  draftKey   String? // 720p draft video, no voice
+  finalKey   String? // 1080p finished video
+  thumbs     Json? // [{ chapter, shot, key }] small pictures of each shot, for the edit check screen
+  error      String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@unique([projectId, version])
 }

@@ -1,5 +1,5 @@
 import { dollars } from "@/lib/customer";
-import { KIND_NAME, LENGTHS, VIDEO_KINDS, minutes, priceTable } from "@/lib/price";
+import { CLIP_PRICE_LENGTHS, KIND_NAME, LENGTHS, VIDEO_KINDS, clipsPrice, minutes, priceTable } from "@/lib/price";
 
 /**
  * DEC-038/039 (Tim 2026-12-04): the two services side by side on the first screen, each with its sample video
@@ -14,6 +14,9 @@ import { KIND_NAME, LENGTHS, VIDEO_KINDS, minutes, priceTable } from "@/lib/pric
 const SAMPLES: Record<(typeof VIDEO_KINDS)[number], { src: string; poster: string; says: string }> = {
   pictures: { src: "/samples/pictures.mp4", poster: "/samples/pictures.jpg", says: "견본 · 팀(Tim)의 새벽 이야기 · 50초" },
   talking: { src: "/samples/talking.mp4", poster: "/samples/talking.jpg", says: "견본 · 팀(Tim)이 직접 말해요 · 34초" },
+  // DEC-050 ③: the Florida trip test edit (T49) — the file goes in public/samples only once Tim approves it
+  // empty until then: the card shows "견본 준비 중" instead of a player
+  clips: { src: "", poster: "", says: "견본 준비 중" },
 };
 /**
  * UI 새 옷 (Tim 2026-12-05 "A 옷 + B 뼈대"): each card is the sample, a name, one short line and one button.
@@ -23,7 +26,9 @@ const SAMPLES: Record<(typeof VIDEO_KINDS)[number], { src: string; poster: strin
 const SHORT: Record<(typeof VIDEO_KINDS)[number], string> = {
   pictures: "이야기를 그림으로 그려요",
   talking: "내 사진이 내 목소리로 말해요",
+  clips: "찍어 둔 여행·행사 영상에서 좋은 장면만 골라 배경 음악과 한 편으로",
 };
+const clipsRow = CLIP_PRICE_LENGTHS.map((sec) => ({ sec, cents: clipsPrice(sec).cents }));
 export async function ServiceChooser({ id = "choose" }: { id?: string }) {
   const { table, left } = await priceTable();
   return (
@@ -33,16 +38,28 @@ export async function ServiceChooser({ id = "choose" }: { id?: string }) {
       <div className="svc-grid">
         {VIDEO_KINDS.map((k) => (
           <article key={k} className="svc-card">
-            <video className="svc-video svc-sample" controls playsInline preload="none" poster={SAMPLES[k].poster} aria-label={`${KIND_NAME[k]} 견본 영상`}>
-              <source src={SAMPLES[k].src} type="video/mp4" />
-            </video>
+            {SAMPLES[k].src ? (
+              <video className="svc-video svc-sample" controls playsInline preload="none" poster={SAMPLES[k].poster} aria-label={`${KIND_NAME[k]} 견본 영상`}>
+                <source src={SAMPLES[k].src} type="video/mp4" />
+              </video>
+            ) : (
+              <div className="svc-video svc-sample" style={{ display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", aspectRatio: "16 / 9" }}>
+                찍어 둔 영상 → 한 편의 영상
+              </div>
+            )}
             <p className="svc-says">{SAMPLES[k].says}</p>
             <h3>{KIND_NAME[k]}</h3>
             <p className="svc-line">{SHORT[k]}</p>
             <details className="svc-more">
               <summary>값 보기</summary>
               <p className="svc-prices">
-                {LENGTHS.map((sec, i) => {
+                {k === "clips" && clipsRow.map((r, i) => (
+                  <span key={r.sec}>
+                    {i > 0 && " · "}
+                    {minutes(r.sec)}분 {i === 0 ? <b>{dollars(r.cents)}</b> : dollars(r.cents)}
+                  </span>
+                ))}
+                {k !== "clips" && LENGTHS.map((sec, i) => {
                   const p = table[k][i];
                   return (
                     <span key={sec}>
@@ -53,11 +70,11 @@ export async function ServiceChooser({ id = "choose" }: { id?: string }) {
                   );
                 })}
               </p>
-              <p className="svc-note">길이는 이야기를 다 하신 뒤 알려 드려요.</p>
+              <p className="svc-note">{k === "clips" ? "길이는 영상을 올리신 뒤 고르세요." : "길이는 이야기를 다 하신 뒤 알려 드려요."}</p>
             </details>
             <a className="svc-btn svc-go" href={`/api/choose?kind=${k}`}>
               <b>{KIND_NAME[k]}으로 시작</b>
-              <span>{dollars(table[k][0].cents)}부터</span>
+              <span>{dollars(k === "clips" ? clipsRow[0].cents : table[k][0].cents)}부터</span>
             </a>
           </article>
         ))}

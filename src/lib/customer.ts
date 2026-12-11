@@ -4,7 +4,7 @@ import { randomInt } from "node:crypto";
 import { db } from "./db";
 import { hashToken, newToken, safeEqual, sign } from "./tokens";
 import { logEvent } from "./flow";
-import { aiLimits, asKind, launchLeft as launchLeftNow, lengthFor, MIN_SCRIPT_SEC, priceNow, priceOf, scriptPrice, type VideoKind } from "./price";
+import { aiLimits, asKind, clipsPrice, launchLeft as launchLeftNow, lengthFor, MIN_SCRIPT_SEC, priceNow, priceOf, scriptPrice, type VideoKind } from "./price";
 
 /**
  * Customer login and payment (DEC-017/018).
@@ -170,7 +170,13 @@ export async function openPayment(accountId: string, kind: "one" | "bundle" = "o
 export async function openStoryPayment(accountId: string, projectId: string) {
   const p = await db.project.findFirstOrThrow({ where: { id: projectId, accountId } });
   let amount: number;
-  if (p.steps7) {
+  if (p.videoKind === "clips") {
+    // DEC-050 ③: the finished length picked on 몇 가지 물음
+    const ask = p.clipAsk as { lengthSec?: number } | null;
+    const price = clipsPrice(ask?.lengthSec ?? p.targetSec);
+    amount = price.cents;
+    await db.project.update({ where: { id: p.id }, data: { paidSec: price.sec } });
+  } else if (p.steps7) {
     // DEC-043: the 7-step stories pay by the script length (3 to 10 minutes)
     const price = scriptPrice(asKind(p.videoKind), await scriptSecOf(p.id));
     amount = price.cents;
@@ -210,6 +216,9 @@ const MAKING = new Set([
   "scene_preparing", "collecting_assets", "reading", "voice_cutting", "pictures_review", "assets_ready", "video_rendering", "video_failed",
   "video_tim_review", "video_customer_review", "video_approved", "youtube_preparing", "youtube_review", "youtube_failed",
   "delivered", "video_comment", "done", "canceled",
+  // DEC-050 ③: once paid the clips are looked at right away (Claude and whisper cost money)
+  "clips_looking", "edit_making", "edit_review", "voice_pick", "voice_script", "voice_reading", "voice_typecast", "final_making",
+  "clips_final_review", "clips_comment", "clips_failed",
 ]);
 export const canCancel = (p: { paidAt: Date | null; canceledAt: Date | null; status: string }) =>
   !!p.paidAt && !p.canceledAt && !MAKING.has(p.status);
@@ -267,6 +276,8 @@ export async function markPaid(paymentId: string, method: string, extra: { coupo
       const { lockAndStart } = await import("./look");
       await lockAndStart(pay.projectId);
     }
+    // DEC-050 ③: paid after 몇 가지 물음 → the worker starts looking at the clips
+    if (p.videoKind === "clips" && p.status === "clips_questions") await db.project.update({ where: { id: p.id }, data: { status: "clips_looking" } });
     return linkFor(pay.accountId, pay.projectId);
   }
   await db.payment.update({
@@ -431,7 +442,8 @@ export async function startDraft(accountId: string, kind?: VideoKind) {
   // DEC-044: every picture video is animation — no look to choose
   // screen C (DEC-049): talking stories begun while the switch is on use it from the start; older stories keep theirs
   const { LAYOUT_C } = await import("./talking");
-  await db.project.update({ where: { id: project.id }, data: { steps7: true, look: "anime", layoutC: LAYOUT_C } });
+  const clips = kind === "clips"; // DEC-050 ③: starts at 영상 올리기, no look, no talking layout
+  await db.project.update({ where: { id: project.id }, data: clips ? { steps7: true, status: "clips_upload" } : { steps7: true, look: "anime", layoutC: LAYOUT_C } });
   await logEvent(project.id, "story_started", { steps7: true, layoutC: LAYOUT_C });
   return linkFor(accountId, project.id);
 }

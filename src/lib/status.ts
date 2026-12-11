@@ -62,6 +62,20 @@ export const STATUS: Record<string, { label: string; next: "customer" | "tim" | 
   // DEC-038/039
   reading: { label: "고객이 대본을 30초씩 읽어 녹음하는 중", next: "customer" }, // ②, and ① 제가 다시 읽을게요 (DEC-042 D2)
   canceled: { label: "취소 · 전액 환불", next: "wait" },
+  // DEC-050 ③ 영상 편집
+  clips_upload: { label: "고객이 영상 올리는 중", next: "customer" },
+  clips_questions: { label: "고객이 물음에 답하는 중", next: "customer" },
+  clips_looking: { label: "영상 보는 중 (AI)", next: "wait" },
+  edit_making: { label: "편집본 만드는 중", next: "wait" },
+  edit_review: { label: "고객이 편집본 보는 중 (48시간)", next: "customer" },
+  voice_pick: { label: "고객이 목소리 고르는 중", next: "customer" },
+  voice_script: { label: "고객이 목소리 글 보는 중", next: "customer" },
+  voice_reading: { label: "고객이 장마다 녹음하는 중", next: "customer" },
+  voice_typecast: { label: "성우 내레이션 만들 차례 (Tim)", next: "tim" },
+  final_making: { label: "완성본 만드는 중", next: "wait" },
+  clips_final_review: { label: "고객이 완성본 보는 중", next: "customer" },
+  clips_comment: { label: "고객 말씀 확인 (Tim)", next: "tim" },
+  clips_failed: { label: "영상 편집 실패 (Tim 확인)", next: "tim" },
 };
 
 export const statusLabel = (s: string) => STATUS[s]?.label ?? s;

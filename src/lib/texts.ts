@@ -16,8 +16,8 @@ import { PICTURE_HOURS_WORD } from "./hours";
  * them from his phone and presses [보냈어요]; the Mac worker shows an alert when one comes due.
  */
 
-export type TextKind = "pictures_ready" | "pictures_fixed" | "video_ready" | "reading_ready" | "pictures_remind" | "extras_due" | "draft_remind" | "video_check";
-export const TEXT_KINDS: TextKind[] = ["pictures_ready", "pictures_fixed", "video_ready", "reading_ready", "pictures_remind", "extras_due", "draft_remind", "video_check"];
+export type TextKind = "pictures_ready" | "pictures_fixed" | "video_ready" | "reading_ready" | "pictures_remind" | "extras_due" | "draft_remind" | "video_check" | "edit_ready" | "clips_reading" | "clips_delete_soon";
+export const TEXT_KINDS: TextKind[] = ["pictures_ready", "pictures_fixed", "video_ready", "reading_ready", "pictures_remind", "extras_due", "draft_remind", "video_check", "edit_ready", "clips_reading", "clips_delete_soon"];
 export const TEXT_LABEL: Record<TextKind, string> = {
   pictures_ready: "그림 확인 부탁",
   pictures_fixed: "고친 그림 확인 부탁",
@@ -27,9 +27,12 @@ export const TEXT_LABEL: Record<TextKind, string> = {
   extras_due: "추가 고치기 금액 알림 (보내면 카드 청구)",
   draft_remind: "쓰던 이야기 · 1주일 뒤 쉬게 함",
   video_check: "영상 확인 부탁",
+  edit_ready: "③ 편집본 확인 부탁 (48시간)",
+  clips_reading: "③ 목소리 녹음 부탁",
+  clips_delete_soon: "③ 올리신 원본 7일 뒤 지움",
 };
 /** DEC-043/045: texts with no picture clock attached. */
-const NO_CLOCK: TextKind[] = ["reading_ready", "pictures_remind", "extras_due", "draft_remind", "video_check"];
+const NO_CLOCK: TextKind[] = ["reading_ready", "pictures_remind", "extras_due", "draft_remind", "video_check", "edit_ready", "clips_reading", "clips_delete_soon"];
 export { PICTURE_HOURS, PICTURE_HOURS_WORD, REMIND_HOURS, UNSEEN_FREE_SCENES } from "./hours";
 
 /** "12월 7일 (월) 오후 3시" in Tim's time (the customers are in the U.S. East). */
@@ -65,6 +68,12 @@ export function textBody(kind: string, link: string, until?: Date | null, cents?
   if (k === "reading_ready") return `[SayAndKeep] 영상 장면이 정해졌어요. 대본을 30초씩 소리 내어 읽어 녹음해 주세요. 조용한 곳에서 해 주시면 좋아요.\n${link}`;
   if (k === "video_check")
     return `[SayAndKeep] 영상이 나왔어요. 끝까지 보시고 괜찮으시면 [좋아요]를 눌러 주세요. 고칠 곳이 있으면 그 화면에서 말씀해 주세요. 7일 안에 말씀이 없으시면 좋다고 보고 마무리해요.\n${link}`;
+  // DEC-050 ③ 영상 편집
+  if (k === "edit_ready")
+    return `[SayAndKeep] 올려 주신 영상으로 편집본을 만들었어요(배경 음악만). 48시간 안에 보시고 빼거나 고칠 곳을 말씀해 주세요. 말씀이 없으시면 이대로 영상을 완성해 드릴게요.\n${link}`;
+  if (k === "clips_reading") return `[SayAndKeep] 장마다 넣을 말을 정하셨어요. 영상을 보시면서 편하게 읽어 녹음해 주세요.\n${link}`;
+  if (k === "clips_delete_soon")
+    return `[SayAndKeep] 올려 주신 원본 영상·사진은 7일 뒤 지워요. 완성된 영상은 영상 리스트에 그대로 남아요. 원본이 더 필요하시면 [도움]을 눌러 주세요.\n${link}`;
   if (k === "pictures_fixed") return `[SayAndKeep] 고친 그림이 나왔어요. ${PICTURE_HOURS_WORD} 안에 보시고 확인해 주세요.\n${link}`;
   return `[SayAndKeep] 영상이 완성됐어요. 고객님 YouTube에 올리는 법과 제목·설명을 준비했어요. 올리신 뒤 가족에게 링크를 보내실 수 있어요.\n${link}`;
 }

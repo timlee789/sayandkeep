@@ -68,5 +68,18 @@ export async function timAlertTick() {
       shown.push(`different:${p.code}`);
     }
   }
+  // 5. DEC-050 ③ 영상 편집: something broke, or the customer wrote about the finished video
+  const clips = await db.project.findMany({ where: { videoKind: "clips", status: { in: ["clips_failed", "clips_comment"] } }, select: { id: true, code: true, status: true } });
+  for (const p of clips) {
+    const failed = p.status === "clips_failed";
+    const at = await db.event.findFirst({ where: { projectId: p.id, type: failed ? "clips_failed" : "clips_final_comment" }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+    if (await once(p.id, failed ? "tim_alert_clips_failed" : "tim_alert_clips_comment", at?.createdAt ?? null)) {
+      await notifyMac(
+        failed ? `⚠️ 영상 편집이 멈췄어요 · ${p.code}` : `💬 영상 편집 고객 말씀 · ${p.code}`,
+        failed ? "관리 화면에서 오류를 보시고 [다시 하기]를 눌러 주세요." : "완성본에 대해 말씀하셨어요. 관리 화면에서 읽어 봐 주세요.",
+      );
+      shown.push(`clips:${p.code}`);
+    }
+  }
   return shown;
 }

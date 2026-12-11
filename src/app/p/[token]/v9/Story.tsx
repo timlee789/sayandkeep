@@ -17,6 +17,7 @@ import { DeliveredStage, PicturesStage } from "./Pictures";
 import { PhotosStage } from "./Photos";
 import { screenC } from "@/lib/talking";
 import { EditText } from "./EditText";
+import { V9Clips } from "./Clips";
 import { LOOK_STATUSES, MAKING_STATUSES } from "@/lib/look";
 import { asKind, scriptPrice, type VideoKind } from "@/lib/price";
 import { dollars } from "@/lib/customer";
@@ -113,6 +114,9 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
       </Shell>
     );
   }
+
+  // DEC-050 ③ 영상 편집: its own screens; paid after 몇 가지 물음, so before the pay-first check below
+  if (project.videoKind === "clips") return <V9Clips token={token} found={found} />;
 
   // DEC-039: a story chosen on the first screen (or split off a long one) is paid before it goes on → back to the payment
   if (!project.paidAt && project.accountId) {

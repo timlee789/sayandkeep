@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { Opening } from "@/components/v9/Shell";
 import { PICTURE_HOURS_WORD } from "@/lib/hours";
+import { EDIT_FIX_CENTS, EDIT_HOURS, FREE_EDIT_FIXES } from "@/lib/clips/common";
 import { SCENES_PER_FREE_FIX, FREE_VIDEO_FIXES, PICTURE_FIX_CENTS, VIDEO_FIX_CENTS } from "@/lib/extras";
 import { redirect } from "next/navigation";
 import { Shell } from "@/components/v9/Shell";
@@ -9,7 +10,7 @@ import { db } from "@/lib/db";
 import { KIND_NAME, KIND_POINTS, asKind, minutes, priceOf } from "@/lib/price";
 
 // the names on 4 영상 준비 (7-step stories)
-const STEP4_NAME = { pictures: "애니메이션 영상", talking: "내가 들어가는 영상" } as const;
+const STEP4_NAME = { pictures: "애니메이션 영상", talking: "내가 들어가는 영상", clips: "영상 편집" } as const;
 import { showMinutes } from "@/lib/story";
 import { goCheckout } from "../start/actions";
 
@@ -35,11 +36,11 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
   const back = atEnd ? await linkFor(a.id, project.id) : "/new";
   return (
     <Shell who="결제" back={back}>
-      <h1>{atEnd ? "이제 영상을 만들어 드릴게요" : "결제하고 이야기를 시작해요"}</h1>
+      <h1>{kind === "clips" ? "결제하고 편집을 시작해요" : atEnd ? "이제 영상을 만들어 드릴게요" : "결제하고 이야기를 시작해요"}</h1>
       <div className="k-price">
         <div className="amt">
           <span>
-            {project.steps7 ? STEP4_NAME[kind] : KIND_NAME[kind]} 한 편 · {project.steps7 ? `대본 ${showMinutes(project.paidSec ?? project.targetSec)}` : `${minutes(project.targetSec)}분까지`}
+            {project.steps7 ? STEP4_NAME[kind] : KIND_NAME[kind]} 한 편 · {kind === "clips" ? `${minutes(project.paidSec ?? project.targetSec)}분` : project.steps7 ? `대본 ${showMinutes(project.paidSec ?? project.targetSec)}` : `${minutes(project.targetSec)}분까지`}
           </span>
           <span>
             {!project.steps7 && pay.amountCents < price.list && <s className="k-mute" style={{ fontSize: "calc(var(--fs) * .7)", marginRight: 6 }}>{dollars(price.list)}</s>}
@@ -50,7 +51,17 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
         {!project.steps7 && price.launch && !pay.couponCode && <p className="k-note" style={{ marginBottom: 0 }}>시작 기념가예요. 앞으로 {price.left}명까지 이 값이에요.</p>}
         {!project.steps7 && <p className="k-mute" style={{ margin: "6px 0 0" }}>{KIND_POINTS[kind].join(" · ")} · YouTube 올릴 준비</p>}
       </div>
-      {project.steps7 ? (
+      {kind === "clips" ? (
+        // DEC-050 ③ 영상 편집
+        <ol className="k-points">
+          <li>올리신 영상과 사진에서 좋은 장면만 골라, 찍은 순서대로 이어요. 좋은 장면이 모자라면 고르신 길이보다 짧아질 수 있어요.</li>
+          <li>배경 음악만 넣은 편집본을 먼저 보내 드려요. {EDIT_HOURS}시간 안에 봐 주세요.</li>
+          <li>편집본은 {FREE_EDIT_FIXES}번까지 무료로 다시 만들어요. 그 뒤로는 한 번에 {dollars(EDIT_FIX_CENTS)}씩 더해지고, 완성 때 한 번에 받아요.</li>
+          <li>완성 영상은 배경 음악만 들어가요. 원하시면 내 목소리나 성우 목소리를 넣을 수 있어요(넣을 말은 직접 정하세요). 값은 같아요.</li>
+          <li>결제하면 바로 영상을 보기 시작해서, 취소는 할 수 없어요.</li>
+          <li>영상을 받으신 뒤 30일이 지나면 올리신 원본은 지워요.</li>
+        </ol>
+      ) : project.steps7 ? (
         // Tim 2026-12-06: "말이 너무 많아요 … 1. , 2. , 3. 이런식으로 Point by Point 로 간략하게"
         <ol className="k-points">
           <li>말씀과 글에 있는 내용으로만 만들어요.</li>

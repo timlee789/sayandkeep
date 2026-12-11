@@ -60,7 +60,7 @@ export function partOf(status: string, hasTopic: boolean, making?: string) {
 }
 
 /** Statuses where we (the site or Tim) are working and the customer only waits. */
-export const isWaiting = (status: string) => /(_making|polishing|fixing|hearing$|_generating|_revising|_preparing|_rendering|_tim_review|_revision_tim|_tim$|_failed|scenario_approved|collecting_assets|assets_ready|voice_cutting)/.test(status);
+export const isWaiting = (status: string) => /(_making|polishing|fixing|hearing$|_generating|_revising|_preparing|_rendering|_tim_review|_revision_tim|_tim$|_failed|scenario_approved|collecting_assets|assets_ready|voice_cutting|clips_looking|voice_typecast|clips_comment)/.test(status);
 
 /** DEC-045 (Tim 2026-12-06): the 7-step screen. Steps 1~6 belong to one story; 7 영상 리스트 is the account's one list. */
 export const STEPS7 = ["대본 작성", "대본 수정", "대본 녹음", "영상 준비", "장면 확인", "영상 확인", "영상 리스트"];

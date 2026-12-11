@@ -7,26 +7,30 @@ import { db } from "./db";
  * Every price is an environment variable in cents, "3분,6분,9분", so it changes without code.
  */
 
-export type VideoKind = "pictures" | "talking";
-export const VIDEO_KINDS: VideoKind[] = ["pictures", "talking"];
+export type VideoKind = "pictures" | "talking" | "clips";
+/** DEC-050: ③ 영상 편집 (clips) — the customer's own clips edited by us; priced by the finished length (clipsPrice). */
+export const VIDEO_KINDS: VideoKind[] = ["pictures", "talking", "clips"];
 export const LENGTHS = [180, 360, 540] as const; // seconds: 3, 6, 9 minutes
 export const MAX_SEC = LENGTHS[LENGTHS.length - 1];
 /** The first screen's choice, kept through the login (api/choose → start/actions). */
 export const CHOICE_COOKIE = "sk_choice";
 
-export const KIND_NAME: Record<VideoKind, string> = { pictures: "그림 영상", talking: "말하는 영상" };
+export const KIND_NAME: Record<VideoKind, string> = { pictures: "그림 영상", talking: "말하는 영상", clips: "영상 편집" };
 export const KIND_LINE: Record<VideoKind, string> = {
   pictures: "이야기를 그림으로 그리고, 성우나 고객님 목소리로 읽어요.",
   talking: "고객님 사진이 직접 말하는 모습으로 나오고, 고객님 목소리로 읽어요.",
+  clips: "여행·가족 행사에서 찍어 오신 영상과 사진을 찍은 순서대로 보기 좋게 편집해요. 원하시면 목소리도 넣어요.",
 };
 export const KIND_POINTS: Record<VideoKind, string[]> = {
   pictures: ["장면마다 애니메이션 그림", "목소리: 성우(샘플 듣고 고르기) 또는 고객님 목소리", "사진은 있으면 그림에 참고"],
   talking: ["장면마다 사진 같은 배경 그림", "고객님 사진이 고객님 목소리로 말해요 (화면 오른쪽 아래)", "글은 화면에 큰 자막으로", "사진 한 장과 목소리가 필요해요 (대본을 30초씩 읽거나, 처음 녹음 그대로)"],
+  clips: ["찍은 날짜·시각 순서대로 이어 붙여요", "흔들리거나 어두운 곳은 빼고 좋은 순간만", "편집을 먼저 보시고 고칠 곳을 말씀하세요", "원하시면 고객님 목소리나 성우 목소리를 넣어요"],
 };
 
 const DEFAULTS: Record<VideoKind, { launch: number[]; list: number[] }> = {
   pictures: { launch: [1000, 1500, 2000], list: [1500, 2000, 2500] },
   talking: { launch: [3500, 4500, 5500], list: [3500, 4500, 5500] },
+  clips: { launch: [2500, 3000, 3500], list: [2500, 3000, 3500] }, // not used for the price (clipsPrice); kept so every kind has a row
 };
 
 function envList(name: string, fallback: number[]) {
@@ -41,7 +45,7 @@ const lists = (kind: VideoKind) => ({
   list: envList(`PRICE_${kind.toUpperCase()}_LIST`, DEFAULTS[kind].list),
 });
 
-export const asKind = (x: unknown): VideoKind => (x === "talking" ? "talking" : "pictures");
+export const asKind = (x: unknown): VideoKind => (x === "talking" ? "talking" : x === "clips" ? "clips" : "pictures");
 /** The paid length that holds `sec` (3, 6 or 9 minutes); null when it is longer than 9 minutes. */
 export const lengthFor = (sec: number) => LENGTHS.find((l) => sec <= l) ?? null;
 export const asLength = (x: unknown) => {
@@ -96,7 +100,7 @@ export const aiLimits = (sec: number) => {
  */
 export const MIN_SCRIPT_SEC = 180;
 export const MAX_SCRIPT_SEC = 600;
-const SCRIPT_RATE: Record<VideoKind, { base: number; step: number }> = { pictures: { base: 1500, step: 500 }, talking: { base: 3500, step: 1000 } };
+const SCRIPT_RATE: Record<VideoKind, { base: number; step: number }> = { pictures: { base: 1500, step: 500 }, talking: { base: 3500, step: 1000 }, clips: { base: 2500, step: 500 } };
 const envCents = (name: string, fallback: number) => {
   const n = Number(process.env[name]);
   return process.env[name] && Number.isFinite(n) && n >= 0 ? Math.round(n) : fallback;
@@ -108,4 +112,15 @@ export function scriptPrice(kind: VideoKind, sec: number) {
   const s = Math.min(MAX_SCRIPT_SEC, Math.max(MIN_SCRIPT_SEC, Math.round(sec)));
   const cents = Math.round((base + (step * (s - MIN_SCRIPT_SEC)) / MIN_SCRIPT_SEC) / 50) * 50;
   return { cents, sec: s, over: sec > MAX_SCRIPT_SEC + 20 };
+}
+
+/**
+ * DEC-050 (Tim 2026-12-09): ③ 영상 편집 is priced by the finished length the customer picks — 3 min $25, 6 min $30,
+ * 10 min about $37 (the DEC-043 line: +$5 per 3 more minutes, rounded to 50 cents → $36.50). The same price with no
+ * voice, the customer's voice or a narrator. PRICE_CLIPS_BASE / PRICE_CLIPS_STEP (cents) change it without code.
+ */
+export const CLIP_LENGTHS = [180, 300, 600] as const; // the choices on 몇 가지 물음: 3, 5, 10 minutes
+export const CLIP_PRICE_LENGTHS = [180, 360, 600] as const; // the first screen's "값 보기": 3, 6, 10 minutes (DEC-050)
+export function clipsPrice(sec: number) {
+  return scriptPrice("clips", sec);
 }

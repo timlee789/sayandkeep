@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { Opening, Shell } from "@/components/v9/Shell";
 import { ConfirmButton, Submit } from "@/components/v9/Client";
 import { currentAccount, openDraft } from "@/lib/customer";
-import { continueStory, newStory, stopAndStart } from "@/app/start/actions";
+import { continueStory, newClips, newStory, stopAndStart } from "@/app/start/actions";
 
 /**
  * DEC-045 (Tim 2026-12-06): one story being written at a time. [+ 새 이야기] with one still being written
@@ -40,6 +40,10 @@ async function NewInner() {
           <h1>새 이야기</h1>
           <form action={newStory} style={{ marginTop: 18 }}>
             <Submit>시작하기</Submit>
+          </form>
+          {/* DEC-050 ③ 영상 편집 */}
+          <form action={newClips} style={{ marginTop: 12 }}>
+            <Submit className="k-btn k-white">찍어 둔 영상 편집하기</Submit>
           </form>
         </>
       )}

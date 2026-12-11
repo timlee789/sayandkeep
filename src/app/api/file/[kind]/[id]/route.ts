@@ -38,6 +38,16 @@ export async function GET(request: Request, ctx: RouteContext<"/api/file/[kind]/
     // Tim 2026-12-06: 3 대본 녹음 · [내 목소리] — one part of the decided script, read by the customer
     const r = await db.scriptRead.findUnique({ where: { id } });
     if (r) file = { projectId: r.projectId, path: r.audioPath, mime: r.audioMime };
+  } else if (kind === "editdraft") {
+    // ③ 영상 편집 · 편집 확인: the draft of one edit plan
+    const e = await db.editPlan.findUnique({ where: { id } });
+    if (e?.draftKey) file = { projectId: e.projectId, path: e.draftKey, mime: "video/mp4" };
+  } else if (kind === "editthumb") {
+    // /api/file/editthumb/<planId>~<shotId>: one shot's picture in the draft
+    const [pid, shot] = id.split("~");
+    const e = await db.editPlan.findUnique({ where: { id: pid } });
+    const path = Array.isArray(e?.thumbs) ? (e.thumbs as { shot: string; key: string }[]).find((t) => t.shot === shot)?.key : undefined;
+    if (e && path) file = { projectId: e.projectId, path, mime: "image/jpeg" };
   } else if (kind === "voice") {
     const t = await db.telling.findUnique({ where: { id } });
     if (t?.audioPath) file = { projectId: t.projectId, path: t.audioPath, mime: t.audioMime ?? "audio/webm" };

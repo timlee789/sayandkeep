@@ -13,6 +13,7 @@ import { draftsTick } from "../src/lib/drafts";
 import { timAlertTick } from "../src/lib/timAlert";
 import { cutVoice } from "../src/lib/ownVoice";
 import { prepareV4 } from "../src/lib/makeV4";
+import { clipsTick } from "../src/lib/clips/tick";
 
 /**
  * Mac worker (사이트 올리기 계획 v1, 방법 A). The site runs on Vercel; this runs on the Mac
@@ -28,6 +29,7 @@ import { prepareV4 } from "../src/lib/makeV4";
  *   - v4 videos the customer has not answered for 7 days   → approved (once a minute)
  *   - v4 pictures not answered for 24 hours → approved; fixes not looked at → "고친 그림" text (once a minute)
  *   - Tim's to-dos (texts to send, narration, video check) → a macOS notification (every 10 s)
+ *   - DEC-050 ③ 영상 편집 (videoKind "clips")            → clipsTick: look, plan, drafts, voices, final, originals after 30 days
  * Run with the production settings (DATABASE_URL of Neon, BLOB_READ_WRITE_TOKEN):
  *   npm run worker
  * Do not run it against the development DB while `npm run dev` is doing the same work.
@@ -102,6 +104,9 @@ async function tick() {
       .catch((e) => log(`장면 준비 오류 ${p.code}: ${e instanceof Error ? e.message : e} (30분 뒤 다시)`))
       .finally(() => preparing.set(p.id, Date.now()));
   }
+
+  // 2d. DEC-050 ③ 영상 편집
+  await clipsTick(log);
 
   // 3. The customer's photo was deleted on Vercel: its copies on the Work drive and the PC go too.
   for (const projectId of await photoCopiesWanted()) {

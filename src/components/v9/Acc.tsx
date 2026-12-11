@@ -10,6 +10,7 @@ import { scriptReadDone } from "@/lib/scriptRead";
 import { dollars } from "@/lib/customer";
 import { isWaiting, STEPS7, step7Of, steps7For } from "./steps";
 import { screenC } from "@/lib/talking";
+import { STEPS7_CLIPS, step7OfClips } from "@/lib/clips/common";
 
 /** One lookup per request, shared by the parts of the frame. */
 export const storyOf = cache(async (token: string) => (await resolveToken(token))?.project ?? null);
@@ -24,12 +25,13 @@ export async function isSteps7(token: string) {
 async function where(p: Story, at7?: number) {
   // Tim 2026-12-06: every 7-step story picks at 3 대본 녹음 (내가 들어가는 영상 too: [내 목소리] reads in a popup);
   // a story already paid with no pick (older) counts as picked
-  const found = step7Of(p.status, Boolean(p.narrationVoice) || Boolean(p.paidAt));
+  const clips = p.videoKind === "clips"; // DEC-050 ③ has its own 6 steps
+  const found = clips ? step7OfClips(p.status) : step7Of(p.status, Boolean(p.narrationVoice) || Boolean(p.paidAt));
   // a screen that belongs to an earlier step than the status says (3 대본 녹음 again from [바꾸기])
   const at = at7 ?? found.at;
   const complete = found.complete;
   const paid = Boolean(p.paidAt);
-  const done = STEPS7.map((_, i) => complete || i < at || (paid && i <= 3 && i !== at));
+  const done = STEPS7.map((_, i) => complete || i < at || (!clips && paid && i <= 3 && i !== at));
   return { at, complete, done };
 }
 
@@ -100,11 +102,11 @@ export async function AccTop({ token, at7 }: { token: string; at7?: number }) {
   const p = await storyOf(token);
   if (!p?.steps7) return null;
   const { at, complete, done } = await where(p, at7);
-  const extra = await doneExtras(p, token, at);
-  const names = steps7For(screenC(p));
+  const extra = p.videoKind === "clips" ? {} : await doneExtras(p, token, at);
+  const names = p.videoKind === "clips" ? STEPS7_CLIPS : steps7For(screenC(p));
   return (
     <div className="k-acc k-acc-top">
-      <p className="k-acc-name">{p.topic ?? "새 이야기"}</p>
+      <p className="k-acc-name">{p.topic ?? (p.videoKind === "clips" ? "새 영상" : "새 이야기")}</p>
       {STEPS7.slice(0, at).map((_, i) => (
         <Row key={i} i={i} names={names} state={done[i] ? "done" : "next"} {...(done[i] ? extra[i] : {})} />
       ))}
@@ -129,7 +131,7 @@ export async function AccBottom({ token, at7 }: { token: string; at7?: number })
   const p = await storyOf(token);
   if (!p?.steps7) return null;
   const { at, done } = await where(p, at7);
-  const names = steps7For(screenC(p));
+  const names = p.videoKind === "clips" ? STEPS7_CLIPS : steps7For(screenC(p));
   return (
     <div className="k-acc k-acc-bottom">
       {STEPS7.slice(at + 1, 6).map((_, k) => {

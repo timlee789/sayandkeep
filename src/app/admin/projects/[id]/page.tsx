@@ -10,6 +10,7 @@ import ScenarioEditor from "@/components/ScenarioEditor";
 import LookPanel from "@/components/LookPanel";
 import ScenePlanEditor from "@/components/ScenePlanEditor";
 import AssetBoard from "@/components/AssetBoard";
+import ClipsPanel from "@/components/ClipsPanel";
 import { statusLabel } from "@/lib/status";
 import { OpenAsCustomerButton, ReissueLinkButton } from "@/components/AdminForms";
 import { SCOPE_KEYS, SCOPE_LABEL } from "@/lib/scope";
@@ -77,6 +78,8 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
       </header>
 
       {/* The newest stage first: what Tim has to do now is at the top. */}
+      <ClipsPanel projectId={project.id} />
+
       <AssetBoard projectId={project.id} />
 
       <ScenePlanEditor projectId={project.id} />

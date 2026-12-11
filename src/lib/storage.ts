@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { del, get, head, issueSignedToken, presignUrl, put } from "@vercel/blob";
+import { isR2Key, r2Download, r2Info, r2Load, r2Remove, r2SignedGet } from "./r2";
 
 /**
  * Private file storage. Files are never public: they are served only through
@@ -12,6 +13,8 @@ import { del, get, head, issueSignedToken, presignUrl, put } from "@vercel/blob"
  * Either way a file is known by the same key, "<projectId>/<time>-<random>.<ext>".
  */
 const root = () => path.resolve(process.env.UPLOAD_DIR || ".data/uploads");
+/** Development (no Blob): where files live on this disk. Used by the resumable clip upload (DEC-050). */
+export const diskRoot = root;
 export const usesBlob = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
 
 const EXT: Record<string, string> = {
@@ -36,6 +39,9 @@ export function allowedMime(mime: string): boolean {
 export const allowedMimes = () => Object.keys(EXT);
 
 /** A new key for a project's file. */
+/** Keys are checked before any disk or Blob use. */
+export const isKey = (key: string) => /^[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+$/.test(key) && !key.includes("..");
+
 export function newKey(projectId: string, mime: string): string {
   const ext = EXT[mime.split(";")[0]] ?? "bin";
   return `${projectId}/${Date.now()}-${randomBytes(6).toString("hex")}.${ext}`;
@@ -61,6 +67,7 @@ export async function saveFile(projectId: string, mime: string, data: Buffer): P
 
 export async function loadFile(key: string): Promise<Buffer> {
   checkKey(key);
+  if (isR2Key(key)) return r2Load(key); // DEC-050 ③ originals
   if (usesBlob()) {
     const res = await get(key, { access: "private" });
     if (!res || res.statusCode !== 200) throw new Error("file not found");
@@ -72,6 +79,7 @@ export async function loadFile(key: string): Promise<Buffer> {
 /** Size and type of a stored file, or null when it is not there (used after a direct upload). */
 export async function fileInfo(key: string): Promise<{ size: number; contentType: string } | null> {
   checkKey(key);
+  if (isR2Key(key)) return r2Info(key);
   try {
     if (usesBlob()) {
       const h = await head(key);
@@ -93,7 +101,8 @@ export async function removeCachedCopy(key: string): Promise<void> {
 /** Delete a stored file for good (Blob or disk), and this machine's cached copy if there is one. */
 export async function removeFile(key: string): Promise<void> {
   checkKey(key);
-  if (usesBlob()) await del(key);
+  if (isR2Key(key)) await r2Remove(key);
+  else if (usesBlob()) await del(key);
   else await rm(path.join(root(), key), { force: true });
   await rm(path.join(process.env.FILE_CACHE_DIR || path.join(os.tmpdir(), "sayandkeep-files"), key), { force: true });
 }
@@ -104,11 +113,15 @@ export async function removeFile(key: string): Promise<void> {
  */
 export async function localPath(key: string): Promise<string> {
   checkKey(key);
-  if (!usesBlob()) return path.join(root(), key);
+  if (!usesBlob() && !isR2Key(key)) return path.join(root(), key);
   const abs = path.join(process.env.FILE_CACHE_DIR || path.join(os.tmpdir(), "sayandkeep-files"), key);
   try {
     await access(abs);
   } catch {
+    if (isR2Key(key)) {
+      await r2Download(key, abs); // streamed to disk: a clip can be 4 GB
+      return abs;
+    }
     await mkdir(path.dirname(abs), { recursive: true });
     await writeFile(abs, await loadFile(key));
   }
@@ -121,6 +134,7 @@ export async function localPath(key: string): Promise<string> {
  */
 export async function signedUrl(key: string, minutes = 60): Promise<string> {
   checkKey(key);
+  if (isR2Key(key)) return r2SignedGet(key, minutes);
   const validUntil = Date.now() + minutes * 60 * 1000;
   const t = await issueSignedToken({ pathname: key, operations: ["get"], validUntil });
   const { presignedUrl } = await presignUrl(t, { operation: "get", pathname: key, access: "private", validUntil });
