@@ -55,7 +55,18 @@ async function retry<T>(fn: () => Promise<T>, times = 4): Promise<T> {
   throw last;
 }
 
-export function ClipUpload({ token, unfinished }: { token: string; unfinished: { name: string; size: number }[] }) {
+export function ClipUpload({
+  token,
+  unfinished,
+  finish,
+  keepDays,
+}: {
+  token: string;
+  unfinished: { name: string; size: number }[];
+  /** uploadsDone (consent "on") — Tim 2026-12-10: the 고르기 summary finishes in one tap */
+  finish: (formData: FormData) => Promise<void>;
+  keepDays: number;
+}) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<Row[]>([]);
@@ -70,6 +81,10 @@ export function ClipUpload({ token, unfinished }: { token: string; unfinished: {
   const itemsRef = useRef<PickItem[]>([]);
   const running = useRef(false);
   const rowsRef = useRef<Row[]>([]);
+  // [이대로 편집 맡기기] pressed: go on to the questions as soon as the uploads (and the saved parts) are done
+  const want = useRef(false);
+  const [finishing, setFinishing] = useState("");
+  const saving = useRef(new Set<Promise<unknown>>());
   useEffect(() => {
     itemsRef.current = items;
   }, [items]);
@@ -80,7 +95,10 @@ export function ClipUpload({ token, unfinished }: { token: string; unfinished: {
   const savePick = (key: string) => {
     const id = ids.current.get(key);
     const it = itemsRef.current.find((x) => x.key === key);
-    if (id && it) void retry(() => post({ action: "pick", id, pieces: it.parts.map((p) => ({ in: p.in, out: p.out })) }).then((r) => (r.ok ? r : Promise.reject(new Error("pick")))), 3).catch(() => {});
+    if (!id || !it) return;
+    const p = retry(() => post({ action: "pick", id, pieces: it.parts.map((x) => ({ in: x.in, out: x.out })) }).then((r) => (r.ok ? r : Promise.reject(new Error("pick")))), 3).catch(() => {});
+    saving.current.add(p);
+    void p.finally(() => saving.current.delete(p));
   };
   const dropped = (key: string) => !!itemsRef.current.find((x) => x.key === key)?.dropped;
 
@@ -242,7 +260,35 @@ export function ClipUpload({ token, unfinished }: { token: string; unfinished: {
       running.current = false;
       setBusy(false);
       if (input.current) input.current.value = "";
+      if (want.current) void tryFinish();
+      else router.refresh();
+    }
+  }
+
+  /** After [이대로 편집 맡기기]: waits for the uploads, then the questions page (uploadsDone with the consent). */
+  async function tryFinish() {
+    if (!want.current) return;
+    const left = rowsRef.current.filter((r) => !dropped(r.key) && (r.state === "wait" || r.state === "send"));
+    if (left.length || running.current) {
+      setFinishing("다 올라가면 바로 다음으로 넘어가요. 이 화면을 켜 두세요.");
+      return;
+    }
+    if (rowsRef.current.some((r) => !dropped(r.key) && (r.state === "stop" || r.state === "error"))) {
+      want.current = false;
+      setFinishing("");
+      setPicking(false); // the list shows which file stopped and how to go on
+      return;
+    }
+    setFinishing("다음으로 넘어가는 중…");
+    await Promise.all([...saving.current]);
+    const fd = new FormData();
+    fd.set("consent", "on");
+    try {
+      await finish(fd);
       router.refresh();
+    } catch (e) {
+      want.current = false;
+      setFinishing(e instanceof Error && e.message ? e.message : "잠시 뒤에 다시 눌러 주세요.");
     }
   }
 
@@ -299,7 +345,21 @@ export function ClipUpload({ token, unfinished }: { token: string; unfinished: {
   if (picking)
     return (
       <div className="k-clipup">
-        <ClipPick items={items} at={at} setAt={setAt} onParts={onParts} onDrop={onDrop} onClose={() => setPicking(false)} progress={progress} />
+        <ClipPick
+          items={items}
+          at={at}
+          setAt={setAt}
+          onParts={onParts}
+          onDrop={onDrop}
+          onClose={() => setPicking(false)}
+          onFinish={() => {
+            want.current = true;
+            void tryFinish();
+          }}
+          finishing={finishing}
+          keepDays={keepDays}
+          progress={progress}
+        />
       </div>
     );
 

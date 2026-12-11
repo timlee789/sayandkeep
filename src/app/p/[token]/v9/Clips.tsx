@@ -109,7 +109,7 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
             <li>올리다 멈춰도 다시 고르시면 이어서 올라가요.</li>
           </ul>
         </div>
-        <ClipUpload token={token} unfinished={unfinished} />
+        <ClipUpload token={token} unfinished={unfinished} finish={uploadsDone.bind(null, token)} keepDays={CLIP_KEEP_DAYS} />
         {done.length > 0 && (
           <>
             <p className="k-label">
@@ -179,11 +179,22 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
         <p className="k-label">3. 값</p>
         <p className="k-mute k-small" style={{ margin: 0 }}>
           {CLIPS_FREE_MIN}분까지 {dollars(clipsBaseCents())}, 1분 늘 때마다 {dollars(clipsPrice(240).cents - clipsBaseCents())}. 길이는 편집본에서 정해져요.
-          {t.target > 0 && ` 올리신 것으로 보면 ${minutes(Math.max(60, Math.round(t.target / 60) * 60))}쯤 될 거예요.`}
         </p>
-        {videos.length > 0 && videoSec < EDIT_RULES.thinUploadSec && (
-          <p className="k-note">올리신 영상이 적어서 1~2분 영상이 될 수 있어요. 더 올리시려면 [‹ 이전]을 눌러 주세요.</p>
-        )}
+        {(() => {
+          // Tim 2026-12-10: the length it will likely be (not the least price length) — one sentence
+          const thin = videoSec < EDIT_RULES.thinUploadSec;
+          const ai = thin ? (videos.length ? 60 : Math.min(t.base, 60)) : EDIT_RULES.fillShare * t.base;
+          const est = Math.min(CLIPS_MAX_SEC, t.picked + ai);
+          if (!est || t.over) return null;
+          const say = thin && !t.picked ? "1~2분쯤" : est < 60 ? "1분 안쪽" : `${Math.round(est / 60)}분쯤`;
+          return (
+            <p className="k-note">
+              올리신 것으로 보면 {say} 될 거예요.{" "}
+              {clipsPrice(est).cents <= clipsBaseCents() ? `${CLIPS_FREE_MIN}분까지는 ${dollars(clipsBaseCents())}예요.` : `그러면 ${dollars(clipsPrice(est).cents)}예요.`}
+              {thin && " 더 올리시려면 [‹ 이전]을 눌러 주세요."}
+            </p>
+          );
+        })()}
         {t.picked > 0 && (
           <p className="k-note" style={t.over ? { color: "#b42318", borderColor: "#f3b3ac" } : undefined}>
             고르신 곳이 {t.marked === files.length ? "" : `${t.marked}개 파일에 `}모두 {t.picked < 60 ? `${Math.round(t.picked)}초예요` : `약 ${minutes(Math.round(t.picked / 30) * 30)}이에요`}.{" "}

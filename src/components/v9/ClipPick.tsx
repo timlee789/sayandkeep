@@ -71,6 +71,9 @@ export function ClipPick({
   onParts,
   onDrop,
   onClose,
+  onFinish,
+  finishing,
+  keepDays,
   progress,
 }: {
   items: PickItem[];
@@ -78,9 +81,14 @@ export function ClipPick({
   setAt: (n: number) => void;
   onParts: (key: string, parts: Part[]) => void;
   onDrop: (key: string, dropped: boolean) => void;
-  onClose: () => void;
+  onClose: () => void; // back to the file list (only when an upload stopped)
+  /** Tim 2026-12-10: one button to finish — the consent is here, and the questions page comes right after the uploads. */
+  onFinish: () => void;
+  finishing: string; // "" or what the customer waits for (the uploads still going, or a problem)
+  keepDays: number;
   progress: string;
 }) {
+  const [agree, setAgree] = useState(false);
   const it = items[at];
   const video = useRef<HTMLVideoElement>(null);
   const file = it?.file;
@@ -150,10 +158,7 @@ export function ClipPick({
           <button
             type="button"
             className="k-pick-rest"
-            onClick={() => {
-              closeOpen();
-              onClose();
-            }}
+            onClick={() => go(items.length)}
           >
             나머지는 맡길게요
           </button>
@@ -167,8 +172,19 @@ export function ClipPick({
             고르신 곳 {partCount}곳{pickedSec >= 60 ? ` (약 ${Math.round(pickedSec / 60)}분)` : ""} · 뺀 {droppedN ? `영상 ${droppedN}개` : "것 없음"} · 나머지 {leftN}개는 저희가 골라요
           </p>
           {overMax && <p className="k-note">{Math.round(MARK.maxSec / 60)}분까지 만들 수 있어요. [← 이전]으로 가서 고른 곳을 줄여 주세요.</p>}
-          <button type="button" className="k-btn k-primary" onClick={onClose}>
-            이대로 편집 맡기기
+          <label className="k-checkrow" style={{ marginTop: 12 }}>
+            <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} disabled={!!finishing} />
+            <span className="k-small">
+              올린 영상과 사진은 이 영상을 만드는 데만 써요. 영상을 받으신 뒤 {keepDays}일이 지나면 원본은 지워요(7일 전에 문자로 알려 드려요). 이렇게 하는 데 동의해요.
+            </span>
+          </label>
+          <button type="button" className="k-btn k-primary" onClick={onFinish} disabled={!agree || overMax || !!finishing}>
+            {finishing ? "잠시만요…" : "이대로 편집 맡기기"}
+          </button>
+          {finishing && <p className="k-mute k-small">{finishing}</p>}
+          {!agree && !finishing && <p className="k-mute k-small">동의에 표시하시면 눌러져요.</p>}
+          <button type="button" className="k-pick-prev" onClick={onClose}>
+            올린 파일 목록 보기
           </button>
           {items.length > 0 && (
             <button type="button" className="k-pick-prev" onClick={() => go(items.length - 1)}>
