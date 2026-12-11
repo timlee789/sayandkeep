@@ -63,7 +63,7 @@ export default async function ClipsPanel({ projectId }: { projectId: string }) {
           </dd>
           <dt className="text-stone-500">길이 · 느낌</dt>
           <dd>
-            {mmss(ask.lengthSec)} · {moodName(ask.mood)}
+            목표 {mmss(ask.lengthSec)} · {moodName(ask.mood)}
           </dd>
           {ask.must && (
             <>

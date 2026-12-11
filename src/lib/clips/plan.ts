@@ -7,6 +7,7 @@ import { logClaude } from "../cost";
 import { asAsk, moodName, planSec, timeOrder, type ClipAsk, type Plan, type Shot } from "./common";
 import { cleanSpeech, type Look } from "./look";
 import { asPick, piecesOf } from "./hearts";
+import { CLIPS_MAX_SEC } from "../price";
 import { breaks, candidates, candSec, choose, EDIT_RULES, shareBase, KIND_NAME, statsOf, type Cand, type ClipIn, type Segment } from "./rules";
 
 /**
@@ -53,7 +54,7 @@ function segmentsOf(l: Look, c: ClipRow): Segment[] {
 }
 
 /** Every clip with its time (clips without one: the one before + 1 s) and day number, in the customer's time zone. */
-function clipsIn(clips: ClipRow[], tz: string): ClipIn[] {
+export function clipsIn(clips: ClipRow[], tz: string): ClipIn[] {
   const ordered = inTimeOrder(clips);
   const at = new Map<string, number>();
   let last = ordered.find((c) => c.shotAt)?.shotAt?.getTime() ?? Date.UTC(2000, 0, 1);
@@ -329,11 +330,13 @@ export async function revisePlan(projectId: string, fromVersion: number, request
   const user =
     `고객 답:\n${askText(m.ask)}\n\n지금 편집표 (장마다 shots / spare, 번호 s…):\n` +
     cur.chapters.map((c) => `## ${c.label}\n${c.shots.map(shotLine).join("\n")}\n예비: ${c.spare.map((s) => s.id).join(", ") || "없음"}`).join("\n") +
-    `\n\n고객이 편집본을 보고 한 요청:\n"${request}"\n\n요청한 것만 바꾸고 나머지는 그대로 두세요. 지금 토막은 s 번호로, 새로 넣을 토막은 아래 c 번호로. 고객이 요청하면 점수가 낮은 토막도 쓸 수 있습니다. 길이는 고객이 말하지 않으면 지금 길이(${Math.round(planSec(cur))}초) 근처, 최대 ${maxSec}초.\n\n` +
+    `\n\n고객이 편집본을 보고 한 요청:\n"${request}"\n\n요청한 것만 바꾸고 나머지는 그대로 두세요. 지금 토막은 s 번호로, 새로 넣을 토막은 아래 c 번호로. 고객이 요청하면 점수가 낮은 토막도 쓸 수 있습니다. 길이는 고객이 말하지 않으면 지금 길이(${Math.round(planSec(cur))}초) 근처. 고객이 더 길게 원하면 늘려도 됩니다(값은 완성 길이로 받음), 최대 ${CLIPS_MAX_SEC}초.\n\n` +
     `쓸 수 있는 다른 토막:\n${pool.map((c) => line(c, m.tz)).join("\n")}`;
   const raw = await callClaude(projectId, "clips_revise", ReviseSchema, user);
   const ask = { ...m.ask, order: raw.chapterOrder === "customer" ? ("customer" as const) : m.ask.order, orderNote: raw.chapterOrder === "customer" ? request : m.ask.orderNote };
-  const plan = finish(settle(raw, byKey, old, ask, cur.title, maxSec), maxSec, m.clipSec);
+  // DEC-054: the customer may ask for a longer video (it is priced by the length), up to CLIPS_MAX_SEC
+  const settled = settle(raw, byKey, old, ask, cur.title, maxSec);
+  const plan = finish(settled, Math.min(CLIPS_MAX_SEC, Math.max(maxSec, planSec(settled))), m.clipSec);
   plan.voice = cur.voice;
   const last = await db.editPlan.findFirst({ where: { projectId }, orderBy: { version: "desc" } });
   return { row: await db.editPlan.create({ data: { projectId, version: (last?.version ?? 0) + 1, json: plan as object, status: "draft", why: `요청: ${request.slice(0, 200)} → ${raw.changes.slice(0, 300)}` } }), changes: raw.changes };

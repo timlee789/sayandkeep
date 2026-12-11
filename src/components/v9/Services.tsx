@@ -70,7 +70,7 @@ export async function ServiceChooser({ id = "choose" }: { id?: string }) {
                   );
                 })}
               </p>
-              <p className="svc-note">{k === "clips" ? "길이는 영상을 올리신 뒤 고르세요." : "길이는 이야기를 다 하신 뒤 알려 드려요."}</p>
+              <p className="svc-note">{k === "clips" ? "3분까지 $25, 1분 늘 때마다 $2 · 최대 20분. 길이는 편집본에서 정해지고, 늘어난 분은 완성 때 받아요." : "길이는 이야기를 다 하신 뒤 알려 드려요."}</p>
             </details>
             <a className="svc-btn svc-go" href={`/api/choose?kind=${k}`}>
               <b>{KIND_NAME[k]}으로 시작</b>

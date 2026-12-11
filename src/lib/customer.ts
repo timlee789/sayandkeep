@@ -171,9 +171,8 @@ export async function openStoryPayment(accountId: string, projectId: string) {
   const p = await db.project.findFirstOrThrow({ where: { id: projectId, accountId } });
   let amount: number;
   if (p.videoKind === "clips") {
-    // DEC-050 ③: the finished length picked on 몇 가지 물음
-    const ask = p.clipAsk as { lengthSec?: number } | null;
-    const price = clipsPrice(ask?.lengthSec ?? p.targetSec);
+    // DEC-054 ③: $25 (up to 3 minutes) now; the minutes past it when the edit is approved (approveEdit)
+    const price = clipsPrice(0);
     amount = price.cents;
     await db.project.update({ where: { id: p.id }, data: { paidSec: price.sec } });
   } else if (p.steps7) {

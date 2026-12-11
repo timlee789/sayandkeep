@@ -40,7 +40,7 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
       <div className="k-price">
         <div className="amt">
           <span>
-            {project.steps7 ? STEP4_NAME[kind] : KIND_NAME[kind]} 한 편 · {kind === "clips" ? `${minutes(project.paidSec ?? project.targetSec)}분` : project.steps7 ? `대본 ${showMinutes(project.paidSec ?? project.targetSec)}` : `${minutes(project.targetSec)}분까지`}
+            {project.steps7 ? STEP4_NAME[kind] : KIND_NAME[kind]} 한 편 · {kind === "clips" ? "3분까지" : project.steps7 ? `대본 ${showMinutes(project.paidSec ?? project.targetSec)}` : `${minutes(project.targetSec)}분까지`}
           </span>
           <span>
             {!project.steps7 && pay.amountCents < price.list && <s className="k-mute" style={{ fontSize: "calc(var(--fs) * .7)", marginRight: 6 }}>{dollars(price.list)}</s>}
@@ -54,7 +54,8 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
       {kind === "clips" ? (
         // DEC-050 ③ 영상 편집
         <ol className="k-points">
-          <li>올리신 영상과 사진에서 좋은 장면만 골라, 찍은 순서대로 이어요. 좋은 장면이 모자라면 고르신 길이보다 짧아질 수 있어요.</li>
+          <li>올리신 영상과 사진에서 좋은 장면만 골라, 찍은 순서대로 이어요. 고르신 곳은 모두 넣어요.</li>
+          <li>값은 완성 길이로 정해요. 3분까지는 지금 내시는 {dollars(pay.amountCents)}, 1분 늘 때마다 $2(최대 20분). 늘어난 분은 편집본을 확정할 때 정해지고, 완성 때 저장된 카드로 받아요. 3분보다 짧아도 값은 같아요.</li>
           <li>배경 음악만 넣은 편집본을 먼저 보내 드려요. {EDIT_HOURS}시간 안에 봐 주세요.</li>
           <li>편집본은 {FREE_EDIT_FIXES}번까지 무료로 다시 만들어요. 그 뒤로는 한 번에 {dollars(EDIT_FIX_CENTS)}씩 더해지고, 완성 때 한 번에 받아요.</li>
           <li>완성 영상은 배경 음악만 들어가요. 원하시면 내 목소리나 성우 목소리를 넣을 수 있어요(넣을 말은 직접 정하세요). 값은 같아요.</li>

@@ -1,6 +1,8 @@
 import { db } from "../db";
 import { logEvent } from "../flow";
-import { latestPlan } from "./common";
+import { latestPlan, planSec, type Plan } from "./common";
+import { clipsPrice } from "../price";
+import { addExtra } from "../extras";
 
 /**
  * The edit is approved (the customer's [이대로 좋아요], or 48 h without an answer) → the music-only video is made
@@ -18,5 +20,13 @@ export async function approveEdit(projectId: string, by: "customer" | "time") {
     db.project.update({ where: { id: projectId }, data: { status: "final_making", editOkAt: new Date() } }),
   ]);
   await logEvent(projectId, "edit_approved", { version: row.version, by });
+  // DEC-054: the length is set now — the minutes past what was paid (3 at the start) are added (charged at the end, DEC-043)
+  const p = await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { paidSec: true } });
+  const now = clipsPrice(planSec(row.json as Plan));
+  const paid = clipsPrice(p.paidSec ?? 0);
+  if (now.cents > paid.cents) {
+    await addExtra(projectId, now.cents - paid.cents, "length", { clips: true, sec: Math.round(planSec(row.json as Plan)), min: now.min, paidMin: paid.min });
+    await db.project.update({ where: { id: projectId }, data: { paidSec: now.sec } });
+  }
   return true;
 }

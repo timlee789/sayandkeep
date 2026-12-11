@@ -7,7 +7,7 @@
  *   A video with pieces: only those pieces are used (no other scene from it); "맡길게요" videos are chosen by us.
  * No server imports: the upload screen (browser) uses this too.
  */
-export const MARK = { beforeSec: 1, openSec: 6, minSec: 1, photoSec: 3.5 };
+export const MARK = { beforeSec: 1, openSec: 6, minSec: 1, photoSec: 3.5, maxSec: 1200 };
 
 export type Piece = { in: number; out: number };
 export type Pick = { pieces: Piece[] };
@@ -40,3 +40,26 @@ export function piecesOf(pick: Pick | null, durationSec: number | null, photo = 
 }
 
 export const piecesSec = (pieces: Piece[]) => pieces.reduce((n, p) => n + p.out - p.in, 0);
+
+/**
+ * DEC-054: the customer does not pick a length. The AI's length (the target, Plan.maxSec) comes from the videos left
+ * to us ("맡길게요"): up to 15 minutes of them → 3 minutes, up to 45 → 5, more → 10. The customer's own parts go on
+ * top of it. Everything together at most maxSec (20 minutes); parts alone past it are not taken (the screens say so).
+ */
+export type TargetFile = { kind: string; durationSec: number | null; size?: number | bigint | null; pick?: unknown };
+export function aiBaseSec(leftVideoSec: number, leftPhotos: number) {
+  if (leftVideoSec <= 0) return leftPhotos ? Math.min(180, Math.round(leftPhotos * 4)) : 0;
+  if (leftVideoSec <= 15 * 60) return 180;
+  if (leftVideoSec <= 45 * 60) return 300;
+  return 600;
+}
+export function clipsTarget(files: TargetFile[], maxSec: number) {
+  const marked = files.filter((f) => asPick(f.pick));
+  const left = files.filter((f) => !asPick(f.pick));
+  const leftVideos = left.filter((f) => f.kind === "video");
+  // a browser that could not read a video's length: about 8 MB a second for phone 4K (the worker measures it later)
+  const leftVideoSec = leftVideos.reduce((n, f) => n + (f.durationSec ?? Number(f.size ?? 0) / 8e6), 0);
+  const picked = piecesSec(marked.flatMap((f) => piecesOf(asPick(f.pick), f.durationSec, f.kind === "photo")));
+  const base = aiBaseSec(leftVideoSec, left.length - leftVideos.length);
+  return { picked, base, target: Math.min(maxSec, Math.round(picked + base)), over: picked > maxSec, marked: marked.length };
+}

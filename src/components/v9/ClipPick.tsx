@@ -134,6 +134,9 @@ export function ClipPick({
 
   const chosenItems = items.filter((x) => x.parts.length && !x.dropped);
   const partCount = chosenItems.reduce((n, x) => n + (x.photo ? 1 : x.parts.length), 0);
+  // DEC-054: up to 20 minutes in all — the customer's parts past it are not taken (the questions page says so too)
+  const pickedSec = items.filter((x) => !x.dropped).reduce((n, x) => n + x.parts.reduce((m, p) => m + p.out - p.in, 0), 0);
+  const overMax = pickedSec > MARK.maxSec;
   const droppedN = items.filter((x) => x.dropped).length;
   const leftN = items.length - chosenItems.length - droppedN;
   const marked = !!it && (it.parts.length > 0 || !!openHere);
@@ -161,8 +164,9 @@ export function ClipPick({
         <div className="k-pick-end">
           <h2>다 보셨어요</h2>
           <p>
-            고르신 곳 {partCount}곳 · 뺀 {droppedN ? `영상 ${droppedN}개` : "것 없음"} · 나머지 {leftN}개는 저희가 골라요
+            고르신 곳 {partCount}곳{pickedSec >= 60 ? ` (약 ${Math.round(pickedSec / 60)}분)` : ""} · 뺀 {droppedN ? `영상 ${droppedN}개` : "것 없음"} · 나머지 {leftN}개는 저희가 골라요
           </p>
+          {overMax && <p className="k-note">{Math.round(MARK.maxSec / 60)}분까지 만들 수 있어요. [← 이전]으로 가서 고른 곳을 줄여 주세요.</p>}
           <button type="button" className="k-btn k-primary" onClick={onClose}>
             이대로 편집 맡기기
           </button>

@@ -115,12 +115,21 @@ export function scriptPrice(kind: VideoKind, sec: number) {
 }
 
 /**
- * DEC-050 (Tim 2026-12-09): ③ 영상 편집 is priced by the finished length the customer picks — 3 min $25, 6 min $30,
- * 10 min about $37 (the DEC-043 line: +$5 per 3 more minutes, rounded to 50 cents → $36.50). The same price with no
- * voice, the customer's voice or a narrator. PRICE_CLIPS_BASE / PRICE_CLIPS_STEP (cents) change it without code.
+ * DEC-054 (Tim 2026-12-10): ③ 영상 편집 is priced by the finished length in minutes (rounded): up to 3 minutes $25,
+ * then +$2 a minute, at most 20 minutes (5 min $29 · 10 min $39 · 20 min $59). The customer does not pick a length:
+ * $25 is paid at the start, the minutes past 3 are added when the edit is approved (DEC-043 extras). The same price
+ * with no voice, the customer's voice or a narrator. PRICE_CLIPS_BASE / PRICE_CLIPS_PER_MIN (cents) and
+ * CLIPS_MAX_SEC change it without code.
  */
-export const CLIP_LENGTHS = [180, 300, 600] as const; // the choices on 몇 가지 물음: 3, 5, 10 minutes
-export const CLIP_PRICE_LENGTHS = [180, 360, 600] as const; // the first screen's "값 보기": 3, 6, 10 minutes (DEC-050)
+export const CLIPS_FREE_MIN = 3;
+export const CLIPS_MAX_SEC = envCents("CLIPS_MAX_SEC", 1200);
+export const CLIP_PRICE_LENGTHS = [180, 300, 600, 1200] as const; // the first screen's "값 보기" (DEC-054)
+export const clipsMinutes = (sec: number) => Math.min(Math.round(CLIPS_MAX_SEC / 60), Math.max(CLIPS_FREE_MIN, Math.round(sec / 60)));
 export function clipsPrice(sec: number) {
-  return scriptPrice("clips", sec);
+  const base = envCents("PRICE_CLIPS_BASE", 2500);
+  const perMin = envCents("PRICE_CLIPS_PER_MIN", 200);
+  const min = clipsMinutes(sec);
+  return { cents: base + perMin * (min - CLIPS_FREE_MIN), sec: min * 60, min };
 }
+/** What is paid at the start: the price up to 3 minutes. */
+export const clipsBaseCents = () => clipsPrice(0).cents;

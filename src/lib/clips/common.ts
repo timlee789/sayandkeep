@@ -64,7 +64,7 @@ export type ClipAsk = {
   where: string; // 어디를 다녀오셨어요?
   who: string; // 가족 · 부부 · 친구 · 혼자
   whoNote?: string;
-  lengthSec: number; // 180 · 300 · 600
+  lengthSec: number; // DEC-054: the AI's length (from the videos left to us) + the customer's parts, at most 20 min; before DEC-054 the customer's pick
   mood: Mood;
   must?: string; // 꼭 넣을 장면
   avoid?: string; // 빼 줄 것

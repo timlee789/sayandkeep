@@ -72,10 +72,10 @@ export function HelpButton({ phone, later, more }: { phone: string; later?: bool
 }
 
 /** A submit button that shows it is working. */
-export function Submit({ children, className = "k-btn k-primary", name, value }: { children: ReactNode; className?: string; name?: string; value?: string }) {
+export function Submit({ children, className = "k-btn k-primary", name, value, disabled }: { children: ReactNode; className?: string; name?: string; value?: string; disabled?: boolean }) {
   const { pending } = useFormStatus();
   return (
-    <button className={className} disabled={pending} name={name} value={value}>
+    <button className={className} disabled={pending || disabled} name={name} value={value}>
       {pending ? "잠시만요…" : children}
     </button>
   );

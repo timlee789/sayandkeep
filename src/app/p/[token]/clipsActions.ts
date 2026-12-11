@@ -3,17 +3,16 @@
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
-import { Prisma } from "@/generated/prisma/client";
 import { resolveToken } from "@/lib/access";
 import { logEvent } from "@/lib/flow";
 import { openStoryPayment } from "@/lib/customer";
 import { addExtra, settleExtras } from "@/lib/extras";
 import { addText } from "@/lib/texts";
 import { voiceOf } from "@/lib/voices";
-import { CLIP_LENGTHS } from "@/lib/price";
-import { EDIT_FIX_CENTS, FREE_EDIT_FIXES, MOODS, WHO, latestPlan, timeOrder, type ClipAsk, type Mood, type Plan } from "@/lib/clips/common";
+import { CLIPS_MAX_SEC } from "@/lib/price";
+import { EDIT_FIX_CENTS, FREE_EDIT_FIXES, MOODS, WHO, latestPlan, planSec, timeOrder, type ClipAsk, type Mood, type Plan } from "@/lib/clips/common";
 import { approveEdit } from "@/lib/clips/approve";
-import { asPick, piecesOf, piecesSec } from "@/lib/clips/hearts";
+import { clipsTarget } from "@/lib/clips/hearts";
 import { voicesMissing } from "@/lib/clips/voiceWeb";
 import { EDIT_RULES } from "@/lib/clips/rules";
 import { removeFile } from "@/lib/storage";
@@ -63,14 +62,13 @@ export async function saveAsk(token: string, formData: FormData) {
   const { project } = await ctx(token, "clips_questions");
   const where = str(formData, "where", 120);
   if (!where) throw new Error("어디를 다녀오셨는지 적어 주세요.");
-  const len = Number(formData.get("lengthSec"));
   const mood = (MOODS.find((m) => m.k === formData.get("mood"))?.k ?? "calm") as Mood;
   const order = formData.get("order") === "customer" ? "customer" : "time";
   const ask: ClipAsk = {
     where,
     who: (WHO as readonly string[]).includes(str(formData, "who")) ? str(formData, "who") : "가족",
     whoNote: str(formData, "whoNote", 120) || undefined,
-    lengthSec: (CLIP_LENGTHS as readonly number[]).includes(len) ? len : 300,
+    lengthSec: 0, // DEC-054: the AI's length, set below from the files
     mood,
     must: str(formData, "must", 300) || undefined,
     avoid: str(formData, "avoid", 300) || undefined,
@@ -80,13 +78,14 @@ export async function saveAsk(token: string, formData: FormData) {
     name: str(formData, "name", 60) || undefined,
     tz: str(formData, "tz", 60) || undefined,
   };
-  // DEC-053: a length the customer's ❤ pieces do not fit in is not taken (they are never cut quietly)
-  const picked = await db.clip.findMany({ where: { projectId: project.id, status: "uploaded", NOT: { pick: { equals: Prisma.DbNull } } }, select: { pick: true, durationSec: true, kind: true } });
-  const hearts = piecesSec(picked.flatMap((c) => piecesOf(asPick(c.pick), c.durationSec, c.kind === "photo")));
-  const fits = CLIP_LENGTHS.find((s) => s >= hearts) ?? CLIP_LENGTHS[CLIP_LENGTHS.length - 1];
-  if (ask.lengthSec < fits) throw new Error(`고르신 곳이 모두 ${Math.ceil(hearts / 60)}분쯤이에요. ${fits / 60}분 이상을 골라 주세요.`);
+  // DEC-054: no length to pick — the AI's part from the videos left to us, plus the customer's parts, at most 20 minutes.
+  // The customer's parts alone past it are not taken (never cut quietly).
+  const files = await db.clip.findMany({ where: { projectId: project.id, status: "uploaded" }, select: { pick: true, durationSec: true, kind: true, size: true } });
+  const t = clipsTarget(files, CLIPS_MAX_SEC);
+  if (t.over) throw new Error(`고르신 곳이 모두 ${Math.ceil(t.picked / 60)}분쯤이에요. ${CLIPS_MAX_SEC / 60}분까지 만들 수 있어요. 고른 곳을 줄여 주세요.`);
+  ask.lengthSec = Math.max(30, t.target);
   await db.project.update({ where: { id: project.id }, data: { clipAsk: ask as object, topic: where, targetSec: ask.lengthSec } });
-  await logEvent(project.id, "clips_asked", { lengthSec: ask.lengthSec, mood, order });
+  await logEvent(project.id, "clips_asked", { targetSec: ask.lengthSec, picked: Math.round(t.picked), mood, order });
   if (!project.accountId) throw new Error("로그인이 필요해요.");
   if (project.paidAt) {
     // answers changed after paying (should not happen): just go on
@@ -142,7 +141,10 @@ export async function editLength(token: string, chapter: number, more: boolean) 
   const plan = row.json as Plan;
   const c = plan.chapters[chapter];
   if (!c) return;
-  if (more && c.spare.length) c.shots.push(c.spare.shift()!);
+  if (more && c.spare.length) {
+    if (planSec(plan) + c.spare[0].out - c.spare[0].in > CLIPS_MAX_SEC) throw new Error(`${CLIPS_MAX_SEC / 60}분까지 만들 수 있어요.`);
+    c.shots.push(c.spare.shift()!);
+  }
   else if (!more && c.shots.length > 1) {
     // the last quiet shot goes back to the spares (people talking stay)
     const i = c.shots.map((s) => s.sound).lastIndexOf("music");

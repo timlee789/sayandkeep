@@ -200,8 +200,8 @@ function nearDup(c: Cand, chosen: Cand[]) {
 
 /**
  * 2-3 · 2-4 · 2-5 with DEC-053: the program's choice.
- *   1. the parts the customer picked, all of them (outside every limit; if they alone pass the length, the questions screen
- *      already asked for a longer one — they are never cut quietly)
+ *   1. the parts the customer picked, all of them (outside every limit; DEC-054: the length is the AI's part plus
+ *      them, at most 20 minutes — past that the screens ask the customer to pick less; never cut quietly)
  *   2. every day its best piece (4+)
  *   3. the best by score (4+) within the limits, up to fillShare of the length
  * The length is a maximum, never a target to fill with weak pieces.
@@ -234,8 +234,9 @@ export function choose(all: Cand[], clipSec: Map<string, number>, maxSec: number
     const best = usable.filter((c) => c.day === day).sort(better).find((c) => canAdd(c, maxSec));
     if (best) chosen.push(best);
   }
-  // 3. the best by score up to about 80 % of the length
-  const fill = Math.max(total(), R.fillShare * maxSec);
+  // 3. the best by score up to about 80 % of the length; DEC-054: the customer's parts are on top of the AI's part
+  const heartSec = hearts.reduce((n, c) => n + candSec(c), 0);
+  const fill = Math.max(total(), heartSec + R.fillShare * Math.max(0, maxSec - heartSec));
   for (const c of [...usable].sort(better)) if (canAdd(c, fill)) chosen.push(c);
   // the shares on the length (shareBase): drop the weakest travel / scenery (never a heart) until they fit
   const dropWeakest = (k: Kind, share: number) => {

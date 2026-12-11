@@ -8,8 +8,8 @@ import { ClipUpload, TzInput } from "@/components/v9/ClipUpload";
 import { ChapterRecorder, ChapterText } from "@/components/v9/ClipVoice";
 import { EDIT_RULES } from "@/lib/clips/rules";
 import { VOICES, voiceFile } from "@/lib/voices";
-import { CLIP_LENGTHS, clipsPrice } from "@/lib/price";
-import { asPick, piecesOf, piecesSec } from "@/lib/clips/hearts";
+import { CLIPS_FREE_MIN, CLIPS_MAX_SEC, clipsBaseCents, clipsPrice } from "@/lib/price";
+import { clipsTarget } from "@/lib/clips/hearts";
 import { dollars } from "@/lib/customer";
 import {
   CLIP_KEEP_DAYS,
@@ -23,7 +23,6 @@ import {
   asAsk,
   chapterSec,
   planSec,
-  recommendLength,
   step7OfClips,
   voiceRoomSec,
   type Plan,
@@ -53,6 +52,10 @@ import {
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 
+const minSec = (s: number) => {
+  const r = Math.round(s);
+  return r < 60 ? `${r}초` : `${Math.floor(r / 60)}분${r % 60 ? ` ${r % 60}초` : ""}`;
+};
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 const minutes = (s: number) => (s < 60 ? `${Math.round(s)}초` : `${Math.round(s / 60)}분`);
 const mb = (b: bigint | number) => {
@@ -150,13 +153,9 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
     // a browser that could not read a video's length: about 8 MB a second for phone 4K (the worker measures it later)
     const known = videos.every((c) => c.durationSec);
     const videoSec = videos.reduce((n, c) => n + (c.durationSec ?? Number(c.size) / 8e6), 0);
-    // DEC-053: the ❤ pieces are never cut quietly — a length they do not fit in is not offered
-    const hearted = files.filter((c) => asPick(c.pick));
-    const heartTotal = piecesSec(hearted.flatMap((c) => piecesOf(asPick(c.pick), c.durationSec, c.kind === "photo")));
-    const needLen = heartTotal ? (CLIP_LENGTHS.find((s) => s >= heartTotal) ?? CLIP_LENGTHS[CLIP_LENGTHS.length - 1]) : 0;
-    const rec = Math.max(recommendLength(videoSec), needLen);
+    // DEC-054: no length to pick — the price follows the finished length; the customer's parts past 20 minutes are not taken
+    const t = clipsTarget(files, CLIPS_MAX_SEC);
     const a = ask;
-    const lenNow = a?.lengthSec && a.lengthSec >= needLen ? a.lengthSec : rec;
     return frame(
       <form action={saveAsk.bind(null, token)}>
         <h1>몇 가지만 여쭤 볼게요</h1>
@@ -177,34 +176,20 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
         </div>
         <input className="k-input k-input-left" name="whoNote" defaultValue={a?.whoNote ?? ""} placeholder="(적어도 되고 안 적어도 돼요) 예: 아내, 두 딸" maxLength={120} />
 
-        <p className="k-label">3. 영상 길이</p>
+        <p className="k-label">3. 값</p>
         <p className="k-mute k-small" style={{ margin: 0 }}>
-          {known && videos.length ? `올리신 영상이 모두 ${minutes(videoSec)}쯤이라` : "올리신 영상으로 보면"} {minutes(rec)}을 추천해요. 좋은 장면만 고르기
-          때문에, 좋은 장면이 모자라면 고르신 길이보다 짧아질 수 있어요.
+          {CLIPS_FREE_MIN}분까지 {dollars(clipsBaseCents())}, 1분 늘 때마다 {dollars(clipsPrice(240).cents - clipsBaseCents())}. 길이는 편집본에서 정해져요.
+          {t.target > 0 && ` 올리신 것으로 보면 ${minutes(Math.max(60, Math.round(t.target / 60) * 60))}쯤 될 거예요.`}
         </p>
         {videos.length > 0 && videoSec < EDIT_RULES.thinUploadSec && (
           <p className="k-note">올리신 영상이 적어서 1~2분 영상이 될 수 있어요. 더 올리시려면 [‹ 이전]을 눌러 주세요.</p>
         )}
-        {heartTotal > 0 && (
-          <p className="k-note">
-            고르신 곳이 {hearted.length === files.length ? "" : `${hearted.length}개 파일에 `}모두 {heartTotal < 60 ? `${Math.round(heartTotal)}초예요` : `약 ${minutes(Math.round(heartTotal / 30) * 30)}이에요`}.{" "}
-            {heartTotal > CLIP_LENGTHS[CLIP_LENGTHS.length - 1]
-              ? `고르신 곳은 모두 넣기 때문에 영상이 ${minutes(CLIP_LENGTHS[CLIP_LENGTHS.length - 1])}보다 길어질 수 있어요.`
-              : needLen > CLIP_LENGTHS[0]
-                ? `고르신 곳을 모두 넣으려면 ${minutes(needLen)} 이상을 골라 주세요.`
-                : "고르신 곳은 모두 넣어요."}
+        {t.picked > 0 && (
+          <p className="k-note" style={t.over ? { color: "#b42318", borderColor: "#f3b3ac" } : undefined}>
+            고르신 곳이 {t.marked === files.length ? "" : `${t.marked}개 파일에 `}모두 {t.picked < 60 ? `${Math.round(t.picked)}초예요` : `약 ${minutes(Math.round(t.picked / 30) * 30)}이에요`}.{" "}
+            {t.over ? `${minutes(CLIPS_MAX_SEC)}까지 만들 수 있어요. [‹ 이전]에서 고른 곳을 줄여 주세요.` : "고르신 곳은 모두 넣어요."}
           </p>
         )}
-        {CLIP_LENGTHS.map((s) => (
-          <label key={s} className="k-checkrow" style={s < needLen ? { opacity: 0.45 } : undefined}>
-            <input type="radio" name="lengthSec" value={s} defaultChecked={lenNow === s} disabled={s < needLen} />
-            <span>
-              {minutes(s)} · {dollars(clipsPrice(s).cents)}
-              {s === rec ? " · 추천" : ""}
-              {s < needLen ? " · 고르신 곳이 다 들어가지 않아요" : ""}
-            </span>
-          </label>
-        ))}
 
         <p className="k-label">4. 어떤 느낌으로 할까요? (배경 음악)</p>
         <div className="k-chips">
@@ -240,7 +225,7 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
         <TzInput />
 
         <div style={{ marginTop: 20 }}>
-          <Submit>{project.paidAt ? "저장하기" : "결제하고 편집 시작하기"}</Submit>
+          <Submit disabled={t.over}>{project.paidAt ? "저장하기" : `${dollars(clipsBaseCents())} 결제하고 편집 시작하기`}</Submit>
         </div>
       </form>,
     );
@@ -276,11 +261,25 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
           배경 음악만 넣은 편집본이에요 ({mmss(planSec(shown.json as Plan))}). 목소리는 영상이 완성된 뒤에 원하시면 넣을 수 있어요.
           {until && ` ${dayHour(until, ask?.tz || undefined)}까지 말씀이 없으면 이대로 다음으로 넘어가요.`}
         </p>
-        {(shown.json as Plan).short && (shown.json as Plan).maxSec && (
-          <p className="k-note">
-            좋은 장면만 골라 {mmss(planSec(shown.json as Plan))}이 되었어요 (고르신 길이 {minutes((shown.json as Plan).maxSec!)}). 더 넣고 싶은 장면이 있으면 아래에 말씀해 주세요.
-          </p>
-        )}
+        {(() => {
+          // DEC-054: the length now and its price, after every tap ([빼기] · [조금 길게/짧게] are in the pending copy)
+          const sec = planSec(plan);
+          const now = clipsPrice(sec);
+          const paid = clipsPrice(project.paidSec ?? 0);
+          const more = Math.max(0, now.cents - paid.cents);
+          return (
+            <p className="k-note k-clips-price">
+              <b>
+                지금 {minSec(sec)} · {dollars(Math.max(now.cents, paid.cents))}
+              </b>{" "}
+              {more ? `(이미 내신 ${dollars(paid.cents)} + 완성 때 ${dollars(more)})` : `(이미 내신 ${dollars(paid.cents)}에 들어 있어요)`}
+              <br />
+              <span className="k-small">
+                {CLIPS_FREE_MIN}분까지 {dollars(clipsBaseCents())}, 1분 늘 때마다 {dollars(clipsPrice(240).cents - clipsBaseCents())} · 최대 {minutes(CLIPS_MAX_SEC)}
+              </span>
+            </p>
+          );
+        })()}
         <video className="k-video" controls playsInline preload="metadata" src={`/api/file/editdraft/${shown.id}${q}`} />
 
         <form action={editOk.bind(null, token)} style={{ marginTop: 14 }}>
