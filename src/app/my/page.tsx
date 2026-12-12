@@ -7,7 +7,8 @@ import { db } from "@/lib/db";
 import { currentAccount } from "@/lib/customer";
 import { KIND_NAME, asKind, minutes } from "@/lib/price";
 import { MAKING_STATUSES } from "@/lib/look";
-import { isWaiting, step7Of, steps7For } from "@/components/v9/steps";
+import { at7For, isWaiting, num7, step7Of, steps7For } from "@/components/v9/steps";
+import { oneStep } from "@/lib/oneStep";
 import { Icon } from "@/components/v9/Icons";
 import { KEEP_FILES_DAYS } from "@/lib/texts";
 import { stepOf } from "@/lib/status";
@@ -152,13 +153,15 @@ export default function My() {
   );
 }
 
-type P = { id: string; topic: string | null; status: string; videoKind: string | null; layoutC: boolean; paidAt: Date | null; canceledAt: Date | null; stoppedAt: Date | null; narrationVoice: string | null; deliveredAt: Date | null; updatedAt: Date };
+type P = { id: string; topic: string | null; status: string; videoKind: string | null; layoutC: boolean; paidAt: Date | null; canceledAt: Date | null; stoppedAt: Date | null; narrationVoice: string | null; service?: string | null; steps7?: boolean; deliveredAt: Date | null; updatedAt: Date };
 
 /** One 7-step story in 영상 리스트: a mark, the name, where it is, one button. */
 function Row7({ p }: { p: P }) {
   const clips = p.videoKind === "clips"; // DEC-050 ③
-  const { at, complete } = clips ? step7OfClips(p.status) : step7Of(p.status, Boolean(p.narrationVoice));
-  const names = clips ? STEPS7_CLIPS : steps7For(screenC(p));
+  const one = !clips && oneStep(p); // Tim 2026-12-11: 이야기 넣기 · 5 steps
+  const found = clips ? step7OfClips(p.status) : step7Of(p.status, Boolean(p.narrationVoice));
+  const [at, complete] = [at7For(one, found.at), found.complete];
+  const names = clips ? STEPS7_CLIPS : steps7For(screenC(p), one);
   const open = continueStory.bind(null, p.id);
   const btn = (label: React.ReactNode, white = false) => (
     <form action={open}>
@@ -181,8 +184,8 @@ function Row7({ p }: { p: P }) {
   else if (p.status === "voice_pick" || p.status === "voice_script") [line, action] = ["넣을 목소리를 정해 주세요", btn("열기")];
   else if (p.status === "voice_reading") [line, action] = ["장마다 읽어 녹음해 주세요", btn("열기")];
   else if (p.status === "clips_final_review") [line, action] = ["영상이 나왔어요 · 확인해 주세요 (원하시면 목소리를 넣을 수 있어요)", btn("열기")];
-  else if (!p.paidAt) [line, action] = [`${clips ? "준비 중" : "쓰는 중"} · ${at + 1} ${names[at]}`, btn("이어서")];
-  else [line, action] = [`만드는 중 · ${at + 1} ${names[at]}`, btn("열기", true)];
+  else if (!p.paidAt) [line, action] = [`${clips ? "준비 중" : "쓰는 중"} · ${num7(one, at)} ${names[at]}`, btn("이어서")];
+  else [line, action] = [`만드는 중 · ${num7(one, at)} ${names[at]}`, btn("열기", true)];
   return (
     <div className={`k-vrow${dim ? " dim" : ""}`}>
       <span className="k-vmark" aria-hidden>

@@ -30,6 +30,7 @@ import {
   saveCustomerEdit,
   afterLongPaid,
   splitStory,
+  readSeconds,
 } from "@/lib/story";
 import { AI_IMAGE_BASE, AI_VIDEO_BASE, LONG_SEC, applyAddon, cancelStory, openAddon, openStoryPayment, openUpgrade } from "@/lib/customer";
 import { aiLimits, lengthFor } from "@/lib/price";
@@ -44,6 +45,7 @@ import { isLook, lockAndStart, writeCharacter } from "@/lib/look";
 import { isReader, ownVoicePossible, readerOf } from "@/lib/reader";
 import { youtubeLink } from "@/lib/youtubeLink";
 import { VOICES, voiceOf } from "@/lib/voices";
+import { NARRATOR, ONE_STEP_MAX_SEC, oneStep } from "@/lib/oneStep";
 import { scriptReadDone } from "@/lib/scriptRead";
 import { approvePictures, picturesUnseen } from "@/lib/pictures";
 import { DIFFERENT_DAYS } from "@/lib/texts";
@@ -89,6 +91,13 @@ export async function writeStory(token: string, formData: FormData) {
   const { project, participant } = await ctx(token, "telling");
   const t = text(formData);
   if (!t) return;
+  if (oneStep(project)) {
+    // Tim 2026-12-11 이야기 넣기: written → the 성우 reads it; not mixed with recordings, up to 10 minutes
+    if (project.service === "talk") throw new Error("내가 말하는 영상은 말로 해 주세요.");
+    const rows = await db.telling.findMany({ where: { projectId: project.id, part: "story", excluded: false }, select: { kind: true, text: true } });
+    if (rows.some((r) => r.kind === "voice")) throw new Error("말로 하신 이야기에는 글을 넣을 수 없어요.");
+    if (readSeconds([...rows.map((r) => r.text ?? ""), t].join(" ")) > ONE_STEP_MAX_SEC + 20) throw new Error("영상은 10분까지 만들어요. 조금 줄여 주세요.");
+  }
   await db.telling.create({ data: { projectId: project.id, participantId: participant.id, kind: "text", part: "story", text: t } });
   await logEvent(project.id, "telling", { kind: "text", part: "story" });
   refresh();
@@ -104,9 +113,24 @@ export async function dropLastStory(token: string, tellingId: string) {
   refresh();
 }
 
+/** Tim 2026-12-11 이야기 넣기 (가): written stories pick only 남자 / 여자 for the 성우. */
+export async function pickNarrator(token: string, gender: string) {
+  const { project } = await ctx(token, "telling");
+  if (!oneStep(project) || project.service === "talk" || (gender !== "m" && gender !== "f")) throw new Error("다시 골라 주세요.");
+  await db.project.update({ where: { id: project.id }, data: { narrationVoice: "typecast", voicePick: NARRATOR[gender] } });
+  await logEvent(project.id, "voice_picked", { key: NARRATOR[gender], gender });
+  refresh();
+}
+
 /** "다 했어요, 글로 만들어 주세요" */
 export async function doneTelling(token: string) {
   const { project } = await ctx(token, "telling");
+  if (oneStep(project)) {
+    // Tim 2026-12-11 이야기 넣기: the way it was given decides the voice; the text is not shown for review
+    const voices = await db.telling.count({ where: { projectId: project.id, part: "story", excluded: false, kind: "voice" } });
+    if (!voices && !(project.narrationVoice === "typecast" && voiceOf(project.voicePick))) throw new Error("읽어 드릴 성우 목소리를 골라 주세요.");
+    if (voices) await db.project.update({ where: { id: project.id }, data: { narrationVoice: "self_original", voicePick: null } });
+  }
   // v4: no topic page any more — the topic is named from the story while it is being written (startHearing)
   if (!project.topic && project.making !== "v4") return;
   const n = await db.telling.count({ where: { projectId: project.id, part: "story", excluded: false } });

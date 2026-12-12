@@ -58,7 +58,7 @@ export async function Landing() {
     <div className="L" data-k>
       <header className="bar">
         <div className="wrap">
-          <Link className="logo" href="/" aria-label="SayAndKeep 처음 화면">
+          <Link className="logo" href="/?home=1" aria-label="SayAndKeep 처음 화면">
             Say<i>&amp;</i>Keep
           </Link>
           <span className="bar-r">

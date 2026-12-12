@@ -66,7 +66,15 @@ export const isWaiting = (status: string) => /(_making|polishing|fixing|hearing$
 export const STEPS7 = ["대본 작성", "대본 수정", "대본 녹음", "영상 준비", "장면 확인", "영상 확인", "영상 리스트"];
 /** screen C (C4): 5 is "사진 넣기" instead of checking scene pictures */
 export const STEPS7_PHOTOS = STEPS7.map((s, i) => (i === 4 ? "사진 넣기" : s));
-export const steps7For = (photos: boolean) => (photos ? STEPS7_PHOTOS : STEPS7);
+export const steps7For = (photos: boolean, one = false) => {
+  const names = photos ? STEPS7_PHOTOS : STEPS7;
+  return one ? names.map((s, i) => (i === 0 ? "이야기 넣기" : s)) : names;
+};
+/** Tim 2026-12-11 (lib/oneStep.ts): 2 대본 수정 · 3 대본 녹음 are not shown; everything before 4 영상 준비 is "이야기 넣기". */
+export const hidden7 = (one: boolean, i: number) => one && (i === 1 || i === 2);
+export const at7For = (one: boolean, at: number) => (one && at < 3 ? 0 : at);
+/** The number on screen: 1~7, or 1~5 when 2 and 3 are hidden. */
+export const num7 = (one: boolean, i: number) => (one && i >= 3 ? i - 1 : i + 1);
 
 /**
  * Which of the 7 steps a story is in (0-based) and whether it is finished.

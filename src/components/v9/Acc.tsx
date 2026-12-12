@@ -8,7 +8,8 @@ import { readSeconds, showMinutes } from "@/lib/story";
 import { voiceOf } from "@/lib/voices";
 import { scriptReadDone } from "@/lib/scriptRead";
 import { dollars } from "@/lib/customer";
-import { isWaiting, STEPS7, step7Of, steps7For } from "./steps";
+import { at7For, hidden7, isWaiting, num7, STEPS7, step7Of, steps7For } from "./steps";
+import { oneStep } from "@/lib/oneStep";
 import { screenC } from "@/lib/talking";
 import { STEPS7_CLIPS, step7OfClips } from "@/lib/clips/common";
 
@@ -28,17 +29,19 @@ async function where(p: Story, at7?: number) {
   const clips = p.videoKind === "clips"; // DEC-050 ③ has its own 6 steps
   const found = clips ? step7OfClips(p.status) : step7Of(p.status, Boolean(p.narrationVoice) || Boolean(p.paidAt));
   // a screen that belongs to an earlier step than the status says (3 대본 녹음 again from [바꾸기])
-  const at = at7 ?? found.at;
+  const one = !clips && oneStep(p);
+  const at = at7For(one, at7 ?? found.at);
   const complete = found.complete;
   const paid = Boolean(p.paidAt);
   const done = STEPS7.map((_, i) => complete || i < at || (!clips && paid && i <= 3 && i !== at));
-  return { at, complete, done };
+  return { at, complete, done, one };
 }
 
-function Row({ i, state, sub, href, end, names = STEPS7 }: { i: number; state: "done" | "now" | "next"; sub?: ReactNode; href?: string; end?: ReactNode; names?: string[] }) {
+function Row({ i, state, sub, href, end, names = STEPS7, one = false }: { i: number; state: "done" | "now" | "next"; sub?: ReactNode; href?: string; end?: ReactNode; names?: string[]; one?: boolean }) {
+  if (hidden7(one, i)) return null;
   const body = (
     <>
-      <span className="k-acc-n" aria-hidden>{state === "done" ? <Icon name="check" /> : i + 1}</span>
+      <span className="k-acc-n" aria-hidden>{state === "done" ? <Icon name="check" /> : num7(one, i)}</span>
       <span className="k-acc-t">
         <b>{names[i]}</b>
         {sub && <small>{sub}</small>}
@@ -60,8 +63,31 @@ const READER_NAME: Record<string, string> = { typecast: "성우 목소리", self
  * Tim 2026-12-06: what a finished step keeps in sight — 2 대본 수정: [대본 보기] (the decided script);
  * 3 대본 녹음: the voice and [바꾸기] (back to 3, until the payment). They used to sit on 4 영상 준비.
  */
-async function doneExtras(p: Story, token: string, at: number): Promise<Record<number, { sub?: ReactNode; end?: ReactNode }>> {
+async function doneExtras(p: Story, token: string, at: number, one = false): Promise<Record<number, { sub?: ReactNode; end?: ReactNode }>> {
   const out: Record<number, { sub?: ReactNode; end?: ReactNode }> = {};
+  if (one) {
+    // Tim 2026-12-11: 이야기 넣기 done — the script and who reads it, on the one row (no [바꾸기]: the way it was given decides)
+    if (at < 1) return out;
+    const draft = await db.draft.findFirst({ where: { projectId: p.id, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } });
+    if (!draft?.paragraphs.length) return out;
+    const text = draft.paragraphs.map((x) => x.text);
+    const v = p.narrationVoice === "typecast" ? voiceOf(p.voicePick) : null;
+    const name = v ? `성우 ${v.gender === "m" ? "남자" : "여자"} 목소리` : p.narrationVoice ? "내 목소리" : "";
+    out[0] = {
+      sub: `대본 ${showMinutes(readSeconds(text.join(" ")))}쯤${name ? ` · ${name}` : ""}`,
+      end: (
+        <SheetButton label="대본 보기" className="k-tlink">
+          <h3>{draft.title || p.topic || "이야기"}</h3>
+          <div className="k-text">
+            {text.map((t, k) => (
+              <p key={k}>{t}</p>
+            ))}
+          </div>
+        </SheetButton>
+      ),
+    };
+    return out;
+  }
   if (at > 1) {
     const draft = await db.draft.findFirst({ where: { projectId: p.id, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } });
     if (draft?.paragraphs.length) {
@@ -101,18 +127,19 @@ async function doneExtras(p: Story, token: string, at: number): Promise<Record<n
 export async function AccTop({ token, at7 }: { token: string; at7?: number }) {
   const p = await storyOf(token);
   if (!p?.steps7) return null;
-  const { at, complete, done } = await where(p, at7);
-  const extra = p.videoKind === "clips" ? {} : await doneExtras(p, token, at);
-  const names = p.videoKind === "clips" ? STEPS7_CLIPS : steps7For(screenC(p));
+  const { at, complete, done, one } = await where(p, at7);
+  const extra = p.videoKind === "clips" ? {} : await doneExtras(p, token, at, one);
+  const names = p.videoKind === "clips" ? STEPS7_CLIPS : steps7For(screenC(p), one);
   return (
     <div className="k-acc k-acc-top">
       <p className="k-acc-name">{p.topic ?? (p.videoKind === "clips" ? "새 영상" : "새 이야기")}</p>
       {STEPS7.slice(0, at).map((_, i) => (
-        <Row key={i} i={i} names={names} state={done[i] ? "done" : "next"} {...(done[i] ? extra[i] : {})} />
+        <Row key={i} i={i} names={names} one={one} state={done[i] ? "done" : "next"} {...(done[i] ? extra[i] : {})} />
       ))}
       <Row
         i={at}
         names={names}
+        one={one}
         state={complete ? "done" : "now"}
         sub={
           <>
@@ -130,15 +157,15 @@ export async function AccTop({ token, at7 }: { token: string; at7?: number }) {
 export async function AccBottom({ token, at7 }: { token: string; at7?: number }) {
   const p = await storyOf(token);
   if (!p?.steps7) return null;
-  const { at, done } = await where(p, at7);
-  const names = p.videoKind === "clips" ? STEPS7_CLIPS : steps7For(screenC(p));
+  const { at, done, one } = await where(p, at7);
+  const names = p.videoKind === "clips" ? STEPS7_CLIPS : steps7For(screenC(p), one);
   return (
     <div className="k-acc k-acc-bottom">
       {STEPS7.slice(at + 1, 6).map((_, k) => {
         const i = at + 1 + k;
-        return <Row key={i} i={i} names={names} state={done[i] ? "done" : "next"} />;
+        return <Row key={i} i={i} names={names} one={one} state={done[i] ? "done" : "next"} />;
       })}
-      <Row i={6} state="next" sub="모든 이야기 · 받기" href="/my" />
+      <Row i={6} one={one} state="next" sub="모든 이야기 · 받기" href="/my" />
     </div>
   );
 }

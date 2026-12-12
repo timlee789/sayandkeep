@@ -436,15 +436,36 @@ export async function openDraft(accountId: string) {
 
 /** [+ 새 이야기]: a new 7-step story, or null when one is still being written (the customer chooses first). */
 export async function startDraft(accountId: string, kind?: VideoKind, service?: string | null) {
-  if (await openDraft(accountId)) return null;
-  const project = await createStory(accountId, { videoKind: kind ?? "pictures", targetSec: MIN_SCRIPT_SEC });
+  const open = await openDraft(accountId);
+  // Tim 2026-12-11: a story with nothing in it yet (a service picked, then back to the menu) does not count —
+  // it becomes the new choice instead of asking "쓰던 이야기가 있어요"
+  const reuse = open && (await emptyDraft(open.id)) ? open : null;
+  if (open && !reuse) return null;
+  const project = reuse ?? (await createStory(accountId, { videoKind: kind ?? "pictures", targetSec: MIN_SCRIPT_SEC }));
   // DEC-044: every picture video is animation — no look to choose
   // screen C (DEC-049): talking stories begun while the switch is on use it from the start; older stories keep theirs
   const { LAYOUT_C } = await import("./talking");
   const clips = kind === "clips"; // DEC-050 ③: starts at 영상 올리기, no look, no talking layout
-  await db.project.update({ where: { id: project.id }, data: { service: service ?? null, ...(clips ? { steps7: true, status: "clips_upload" } : { steps7: true, look: "anime", layoutC: LAYOUT_C }) } });
-  await logEvent(project.id, "story_started", { steps7: true, layoutC: LAYOUT_C, service: service ?? null });
+  const fresh = reuse ? { videoKind: kind ?? "pictures", topic: null, narrationVoice: null, voicePick: null } : {};
+  await db.project.update({
+    where: { id: project.id },
+    data: { ...fresh, service: service ?? null, ...(clips ? { steps7: true, status: "clips_upload", look: null, layoutC: false } : { steps7: true, status: "telling", look: "anime", layoutC: LAYOUT_C }) },
+  });
+  await logEvent(project.id, reuse ? "story_restarted" : "story_started", { steps7: true, layoutC: LAYOUT_C, service: service ?? null });
   return linkFor(accountId, project.id);
+}
+
+/** Nothing said, written, uploaded or decided yet in a story being written. */
+async function emptyDraft(projectId: string) {
+  const p = await db.project.findUnique({ where: { id: projectId }, select: { status: true, paidAt: true, steps7: true } });
+  if (!p?.steps7 || p.paidAt || (p.status !== "telling" && p.status !== "clips_upload")) return false;
+  const [tellings, showings, clips, drafts] = await Promise.all([
+    db.telling.count({ where: { projectId } }),
+    db.showing.count({ where: { projectId } }),
+    db.clip.count({ where: { projectId } }),
+    db.draft.count({ where: { projectId } }),
+  ]);
+  return tellings + showings + clips + drafts === 0;
 }
 
 /** [그만두고 새로 시작]: the story being written is put aside (kept, not deleted), and a new one starts. */

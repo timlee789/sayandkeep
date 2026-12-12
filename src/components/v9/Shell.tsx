@@ -42,6 +42,18 @@ export async function Shell({
   return (
     <div className={`k${acc ? " k7" : ""}`} data-k>
       <header>
+        {/* Tim 2026-12-11: every screen shows the logo top-left and a way home */}
+        <div className="k-brand">
+          <Link className="k-logo" href="/?home=1" aria-label="SayAndKeep 처음 화면">
+            Say<i>&amp;</i>Keep
+          </Link>
+          <span className="k-brand-r">
+            <Link className="k-home" href="/?home=1">
+              <Icon name="home" /> 홈
+            </Link>
+            <HelpButton phone={helpPhone()} later={step >= 0} />
+          </span>
+        </div>
         <div className="k-top">
           <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
             {back === "history" ? (
@@ -55,7 +67,6 @@ export async function Shell({
             ) : null}
             <span className="k-who">{who}</span>
           </span>
-          <HelpButton phone={helpPhone()} later={step >= 0} />
         </div>
         {acc ? null : map ? (
           <StepMap token={map.token} at={partOf(map.status, map.hasTopic, map.making)} waiting={isWaiting(map.status)} account={map.account} making={map.making} photos={story ? screenC(story) : false} />

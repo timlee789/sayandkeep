@@ -7,6 +7,7 @@ import { MAX_SCRIPT_SEC, MAX_SEC, MIN_SCRIPT_SEC, aiLimits, lengthFor } from "./
 import { claudeModel, describeError, hasClaudeCredentials } from "./ai";
 import { logEvent } from "./flow";
 import { transcribeTelling, type Unsure } from "./transcribe";
+import { oneStep } from "./oneStep";
 import { generateScenario } from "./scenario";
 
 /**
@@ -258,6 +259,8 @@ export async function startHearing(projectId: string) {
       await nameTopic(projectId, tellings.map((t) => t.text ?? "").join("\n\n"));
     }
     await db.unclearSpot.deleteMany({ where: { projectId, status: "open" } });
+    // Tim 2026-12-11 이야기 넣기: no "잘 안 들린 곳" questions — a wrong subtitle is fixed at 영상 확인
+    if (oneStep(await db.project.findUniqueOrThrow({ where: { id: projectId } }))) return await makeOwn(projectId);
     const voices = tellings.filter((t) => t.kind === "voice" && t.text);
     const spots: { tellingId: string; heard: string; sentence: string; whole: boolean }[] = [];
     if (voices.length) {
@@ -390,11 +393,18 @@ export async function makeOwn(projectId: string) {
   try {
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
     const source = await confirmedSource(projectId);
+    const one = oneStep(project);
+    const written = one && !(await db.telling.count({ where: { projectId, part: "story", excluded: false, kind: "voice" } }));
     const out = await callClaude(
       projectId,
       "own_text",
       TextSchema,
-      `어르신이 말한 것을 받아쓴 글을 "말씀 그대로"의 읽을 수 있는 글로 정리합니다.
+      written
+        ? `어르신이 직접 쓴 글을 성우가 소리 내어 읽을 대본으로 정리합니다.
+- 하는 일은 딱 세 가지: ① 맞춤법·띄어쓰기 고치기 ② 문장부호를 넣고 문장과 문단을 나누기 ③ 숫자·연도·단위를 읽는 대로 바르게 쓰기(뜻은 그대로).
+- 낱말, 순서, 말투, 사투리, 높임은 바꾸지 않습니다. 새 낱말을 보태거나 빼지 않습니다. 문장을 다듬거나 순서를 옮기지 않습니다.
+- paragraphs: 문단마다 문장 목록. note: 빈 글.`
+        : `어르신이 말한 것을 받아쓴 글을 "말씀 그대로"의 읽을 수 있는 글로 정리합니다.
 - 하는 일은 딱 세 가지: ① "음", "그러니까", "뭐", "저기" 같은 군말 빼기 ② 같은 말을 바로 되풀이한 것("제대로, 제대로")은 한 번만 ③ 문장부호를 넣고 문장과 문단을 나누기.
 - 낱말, 순서, 말투, 사투리, 높임은 바꾸지 않습니다. 새 낱말을 보태지 않습니다. 문장을 다듬거나 순서를 옮기지 않습니다.
 - paragraphs: 문단마다 문장 목록. note: 빈 글.`,
@@ -412,6 +422,16 @@ export async function makeOwn(projectId: string) {
     await db.draft.update({ where: { id: d.id }, data: { status: "customer_review" } });
     await setStatus(projectId, "own_review");
     await logEvent(projectId, "own_text_ready", { draftId: d.id, checksOk: checks[0].ok });
+    if (one) {
+      // Tim 2026-12-11 이야기 넣기: no review — the script is decided at once and 4 영상 준비 opens.
+      // If it cannot be (too long), the customer sees the text (own_review) as before.
+      try {
+        await approveText(projectId, "own");
+        await logEvent(projectId, "one_step_script", { draftId: d.id, written });
+      } catch (error) {
+        await logEvent(projectId, "one_step_script_failed", { error: describeError(error) });
+      }
+    }
   } catch (error) {
     await setStatus(projectId, "hearing_failed");
     await logEvent(projectId, "own_text_failed", { error: describeError(error) });

@@ -5,6 +5,7 @@ import { receiveUpload } from "@/lib/upload";
 import { validPlanItem } from "@/lib/plan";
 import { transcribeTelling } from "@/lib/transcribe";
 import { heardTopic, RECORD_MAX_SEC, storySeconds } from "@/lib/story";
+import { ONE_STEP_MAX_SEC, oneStep } from "@/lib/oneStep";
 
 const PARTS = ["topic", "story", "fix"] as const;
 
@@ -19,6 +20,13 @@ export async function POST(request: Request, ctx: RouteContext<"/api/p/[token]/v
   // DEC-022: one story takes up to 30 minutes of recording (a little slack for the timer)
   if (v9 && part === "story" && (await storySeconds(up.project.id)) + (Number.isFinite(duration) ? duration : 0) > RECORD_MAX_SEC + 15) {
     return NextResponse.json({ error: "이 이야기는 녹음을 30분까지 받아요." }, { status: 413 });
+  }
+  // Tim 2026-12-11 이야기 넣기: the recording is the narration — up to 10 minutes, and not mixed with written parts
+  if (v9 && part === "story" && oneStep(up.project)) {
+    if ((await storySeconds(up.project.id)) + (Number.isFinite(duration) ? duration : 0) > ONE_STEP_MAX_SEC + 15)
+      return NextResponse.json({ error: "영상은 10분까지 만들어요. [다 했어요]를 눌러 주세요." }, { status: 413 });
+    if (await db.telling.count({ where: { projectId: up.project.id, part: "story", excluded: false, kind: "text" } }))
+      return NextResponse.json({ error: "글로 쓰신 이야기에는 녹음을 넣을 수 없어요." }, { status: 409 });
   }
   const telling = await db.telling.create({
     data: {

@@ -811,3 +811,37 @@ body {
 .L .svm3-sample svg { width: 16px; height: 16px; }
 .svm-pop-video { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; }
 .svm-pop-video iframe, .svm-pop-video video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+
+/* Tim 2026-12-11: logo + 홈 on every customer screen (Shell) */
+.k .k-brand { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid #ebe5da; }
+.k .k-logo { font-family: var(--serif); font-weight: 700; font-size: calc(var(--fs) * .9); letter-spacing: .02em; color: var(--teal); text-decoration: none; white-space: nowrap; }
+.k .k-logo i { font-style: normal; color: var(--gold); }
+.k .k-brand-r { display: flex; align-items: center; gap: 8px; }
+.k .k-home { display: inline-flex; align-items: center; gap: 4px; border: 2px solid var(--line); background: #fff; color: #1c1917; border-radius: 999px; padding: 6px 14px; font-size: calc(var(--fs) * .8); font-weight: 800; text-decoration: none; white-space: nowrap; }
+.k .k-home svg { width: 1.1em; height: 1.1em; }
+.k .k-top:has(> span:only-child > .k-who:only-child:empty) { display: none; }
+
+/* Tim 2026-12-11: 대본 작성 shows every piece said so far (not only the last) */
+.k .k-sofar { margin-top: 10px; border-bottom: 1px solid #ebe3d4; padding-bottom: 8px; }
+.k .k-sofar .k-saved { border-bottom: 0; padding-bottom: 4px; }
+.k .k-sofar-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; max-height: 60vh; overflow-y: auto; }
+.k .k-sofar-list li { display: flex; gap: 10px; align-items: flex-start; background: #fff; border: 1px solid #ebe3d4; border-radius: 14px; padding: 10px 12px; }
+.k .k-sofar-n { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--teal-l); color: var(--teal); font-weight: 800; font-size: calc(var(--fs) * .7); display: flex; align-items: center; justify-content: center; }
+.k .k-sofar-b { flex: 1; min-width: 0; display: grid; gap: 6px; font-size: calc(var(--fs) * .85); }
+.k .k-sofar-b audio { width: 100%; height: 40px; }
+.k .k-sofar-text { margin: 0; white-space: pre-wrap; line-height: 1.55; }
+
+/* Tim 2026-12-11 이야기 넣기: [말로 하기] = 내 목소리 · [글로 쓰기] = 성우, and the 남자/여자 성우 pick */
+.k .k-way { display: grid; gap: 4px; }
+.k .k-way-note { margin: 0; display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--mute); font-size: calc(var(--fs) * .75); }
+.k .k-way-note svg { width: 1em; height: 1em; }
+.k .k-narr { margin-top: 14px; display: grid; gap: 8px; }
+.k .k-narr > b { font-size: calc(var(--fs) * .85); }
+.k .k-narr-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.k .k-narr-opt { display: grid; gap: 8px; background: #fff; border: 2px solid var(--line); border-radius: 14px; padding: 10px; }
+.k .k-narr-opt.on { border-color: var(--teal); background: var(--teal-l); }
+.k .k-narr-opt audio { width: 100%; height: 36px; }
+.k .k-narr-opt .k-btn { width: 100%; font-size: calc(var(--fs) * .8); padding: 10px 6px; min-height: 0; }
+
+/* Tim 2026-12-11: /new shows how the open story begins */
+.k .k-quote { margin: 6px 0 0; padding: 10px 12px; background: #fff; border-left: 4px solid var(--gold); border-radius: 8px; font-size: calc(var(--fs) * .85); color: #44403c; }

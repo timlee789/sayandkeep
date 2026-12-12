@@ -4,7 +4,8 @@ import { Opening, Shell } from "@/components/v9/Shell";
 import { ConfirmButton, Submit } from "@/components/v9/Client";
 import { currentAccount, openDraft } from "@/lib/customer";
 import { continueStory, stopAndStart } from "@/app/start/actions";
-import { SERVICES } from "@/lib/services";
+import { SERVICES, serviceOf } from "@/lib/services";
+import { db } from "@/lib/db";
 import { Icon } from "@/components/v9/Icons";
 
 /**
@@ -15,12 +16,16 @@ async function NewInner() {
   const a = await currentAccount();
   if (!a) redirect("/start");
   const draft = await openDraft(a.id);
+  // Tim 2026-12-11: say which story it is — the service and how it begins
+  const first = draft ? await db.telling.findFirst({ where: { projectId: draft.id, part: "story", excluded: false }, orderBy: { createdAt: "asc" } }) : null;
+  const svc = draft ? serviceOf(draft.service) : null;
   return (
     <Shell who="새 이야기" back="/my">
       {draft ? (
         <>
           <h1>쓰던 이야기가 있어요</h1>
-          <p className="k-lead">‘{draft.topic ?? "새 이야기"}’</p>
+          <p className="k-lead">‘{draft.topic ?? "새 이야기"}’{svc && <span className="k-mute"> · {svc.name}</span>}</p>
+          {first && <p className="k-quote">{first.kind === "voice" ? (first.text ? `“${first.text.slice(0, 60)}${first.text.length > 60 ? "…" : ""}”` : "🎤 녹음해 두신 말씀이 있어요") : `“${(first.text ?? "").slice(0, 60)}${(first.text ?? "").length > 60 ? "…" : ""}”`}</p>}
           <p className="k-mute">결제 전 이야기는 한 번에 하나씩 해요.</p>
           <form action={continueStory.bind(null, draft.id)} style={{ marginTop: 18 }}>
             <Submit>이어서 하기</Submit>
