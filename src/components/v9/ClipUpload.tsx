@@ -9,8 +9,10 @@ import { ClipPick, type Part, type PickItem } from "./ClipPick";
  * connection breaks [이어서 올리기] (pick the same file again — the parts already sent are kept).
  * Production: the file goes straight to Vercel Blob in parts (multipart; the state is kept in this browser).
  * Development: 8 MB parts to /api/p/<token>/clip (PUT).
- * DEC-053: as soon as files are picked, the 고르기 screen (ClipPick) opens over the bars while they upload; a file
- * left out there is not uploaded (or is taken out again), the parts picked ([여기부터]…[여기까지]) are saved with the file.
+ * DEC-053: the 고르기 screen (ClipPick); a file left out there is taken out again, the parts picked
+ * ([여기부터]…[여기까지]) are saved with the file.
+ * Tim 2026-12-12 (1번): after the iPhone's ✓ the customer first sees one big upload screen; when every file is up,
+ * the 고르기 screen opens by itself. A file that stopped keeps the list (with the reason) instead.
  */
 type Row = { key: string; name: string; size: number; sent: number; state: "wait" | "send" | "done" | "stop" | "error" | "out"; msg?: string };
 type Start = { id: string; key: string; mode: "blob" | "disk" | "r2"; token?: string; have?: number[]; partBytes: number; mime: string; error?: string };
@@ -76,6 +78,8 @@ export function ClipUpload({
   const [items, setItems] = useState<PickItem[]>([]);
   const [at, setAt] = useState(0);
   const [picking, setPicking] = useState(false);
+  // Tim 2026-12-12: open 고르기 once the files just picked are all up
+  const pickWhenUp = useRef(false);
   const files = useRef(new Map<string, File>());
   const ids = useRef(new Map<string, string>()); // row → Clip.id
   const itemsRef = useRef<PickItem[]>([]);
@@ -268,7 +272,14 @@ export function ClipUpload({
       setBusy(false);
       if (input.current) input.current.value = "";
       if (want.current) void tryFinish();
-      else router.refresh();
+      else {
+        router.refresh();
+        if (pickWhenUp.current) {
+          pickWhenUp.current = false;
+          const stopped = rowsRef.current.some((r) => (r.state === "stop" || r.state === "error") && !dropped(r.key));
+          if (!stopped) setPicking(true);
+        }
+      }
     }
   }
 
@@ -339,7 +350,7 @@ export function ClipUpload({
     itemsRef.current = [...itemsRef.current, ...newItems];
     setItems(itemsRef.current);
     setAt(start);
-    setPicking(true);
+    pickWhenUp.current = true;
     void pump();
   }
 
@@ -379,8 +390,22 @@ export function ClipUpload({
       </div>
     );
 
+  const pct = sizeAll ? Math.floor((sentAll / sizeAll) * 100) : 0;
   return (
     <div className="k-clipup">
+      {busy && (
+        <div className="k-upnow" role="status" aria-live="polite">
+          <h2>영상을 올리고 있어요</h2>
+          <p className="k-upnow-pct">{pct}%</p>
+          <span className="k-upnow-bar" aria-hidden>
+            <i style={{ width: `${pct}%` }} />
+          </span>
+          <p>
+            {upRows.length}개 중 {doneN}개 다 올라갔어요 · {mb(sentAll)} / {mb(sizeAll)}
+          </p>
+          <p className="k-mute k-small">다 올라가면 장면 고르기 화면이 바로 열려요. 그동안 이 화면을 켜 두세요. 화면이 꺼지면 같은 파일을 다시 고르시면 이어서 올려요.</p>
+        </div>
+      )}
       <input
         ref={input}
         type="file"
@@ -397,8 +422,12 @@ export function ClipUpload({
           다 올라가지 않은 파일이 {unfinished.length}개 있어요: {unfinished.map((u) => u.name).join(", ")}. 같은 파일을 다시 고르시면 멈춘 곳부터 이어서 올려요.
         </p>
       )}
-      {busy && <p className="k-label">{progress}</p>}
-      {items.length > 0 && (
+      {!busy && (
+        <p className="k-mute k-small" style={{ marginTop: 8 }}>
+          사진첩에서 고르신 뒤 오른쪽 위 ✓는 한 번만 누르세요. 아이폰이 영상을 넘겨줄 준비를 하느라 잠시(긴 영상은 1~2분) 그대로 있을 수 있어요.
+        </p>
+      )}
+      {items.length > 0 && !busy && (
         <button type="button" className="k-link" onClick={() => setPicking(true)} style={{ marginTop: 8 }}>
           고른 곳 다시 보기
         </button>
@@ -418,7 +447,6 @@ export function ClipUpload({
           ))}
         </ul>
       )}
-      {busy && <p className="k-mute k-small">올리는 동안 이 화면을 켜 두세요. 화면이 꺼지면 같은 파일을 다시 고르시면 이어서 올려요.</p>}
     </div>
   );
 }

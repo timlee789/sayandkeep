@@ -662,6 +662,15 @@ body {
 .k .k-clipup:has(.k-pick) ~ * { display: none; }
 .k .k-note:has(~ .k-clipup .k-pick) { display: none; }
 .k h1:has(~ .k-clipup .k-pick) { display: none; }
+/* Tim 2026-12-12: the big upload screen right after the iPhone's ✓ (then 고르기 opens by itself) */
+.k .k-clipup:has(.k-upnow) ~ * { display: none; }
+.k .k-note:has(~ .k-clipup .k-upnow) { display: none; }
+.k h1:has(~ .k-clipup .k-upnow) { display: none; }
+.k .k-upnow { text-align: center; background: #fff; border: 2px solid var(--line); border-radius: 18px; padding: 22px 16px; margin-bottom: 12px; }
+.k .k-upnow h2 { margin: 0 0 6px; color: var(--deep); }
+.k .k-upnow-pct { font-size: calc(var(--fs) * 2); font-weight: 800; margin: 4px 0; color: var(--teal); }
+.k .k-upnow-bar { display: block; height: 16px; border-radius: 99px; background: #eee7db; overflow: hidden; margin: 8px 0 10px; }
+.k .k-upnow-bar i { display: block; height: 100%; background: var(--teal); transition: width .3s; }
 
 /* Tim 2026-12-11: the main page = the service menu (ServiceMenu.tsx). 5 cards × 2 voice buttons. */
 .L .svm { padding: 4px 0 40px; }
