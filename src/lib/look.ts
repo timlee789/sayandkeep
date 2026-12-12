@@ -1,4 +1,5 @@
 import { ownVoicePossible, readerOf } from "./reader";
+import { voiceOf } from "./voices";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import sharp from "sharp";
@@ -160,6 +161,12 @@ Also give: age (number, or null if you cannot tell), gender, and hair — a shor
 const ANIME_RULES = `This person will be drawn in a 2D animation style that tends to make people look heavy and old. So: start the line with "a slender, fit {age}-year-old Korean man/woman with a lean face and a defined jawline"; do not use "broad face", "square jaw", "full cheeks" or "jowls"; for age signs write only "light age lines".`;
 
 /** Claude (vision) writes the card from the photo, or from the customer's words. Never throws. */
+/** The teller's gender when we know it: their own answer, or the 성우 they picked (lib/voices.ts). Not from a photo. */
+export function tellerGenderOf(p: { tellerGender: string | null; narrationVoice: string | null; voicePick: string | null }): "man" | "woman" | null {
+  const g = p.tellerGender ?? (p.narrationVoice === "typecast" ? (voiceOf(p.voicePick)?.gender ?? null) : null);
+  return g === "m" ? "man" : g === "f" ? "woman" : null;
+}
+
 export async function writeCharacter(projectId: string) {
   const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
   const key = `character:${projectId}:${Date.now()}`;
@@ -178,7 +185,10 @@ export async function writeCharacter(projectId: string) {
           .join("\n")
           .slice(0, 3000) ?? "")
       : "";
-  const rules = `${CARD_RULES}${project.look === "anime" ? `\n\n${ANIME_RULES}` : ""}`;
+  // Tim 2026-12-11: the main person matches the voice — the customer said 남자/여자, or picked a male/female 성우
+  const gender = tellerGenderOf(project);
+  const sure = gender ? `\n\nThis customer is a ${gender}. This is certain: always write "Korean ${gender}" and give gender "${gender}", whatever the story seems to say.` : "";
+  const rules = `${CARD_RULES}${project.look === "anime" ? `\n\n${ANIME_RULES}` : ""}${sure}`;
   type Block = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: "image/jpeg"; data: string } };
   const content: Block[] = [];
   if (photo) {
@@ -211,7 +221,7 @@ export async function writeCharacter(projectId: string) {
       data: { projectId, type: "character", key, status: out ? "done" : "fallback", model: res.model, inputTokens: res.usage.input_tokens, outputTokens: res.usage.output_tokens },
     });
     if (!out?.card.trim()) return null;
-    const meta: CharacterMeta = { age: out.age ? Math.round(out.age) : null, gender: out.gender, hair: out.hair.trim() };
+    const meta: CharacterMeta = { age: out.age ? Math.round(out.age) : null, gender: gender ?? out.gender, hair: out.hair.trim() };
     await db.project.update({ where: { id: projectId }, data: { character: out.card.trim().replace(/\s+/g, " ").slice(0, 1200), characterMeta: meta } });
     await logEvent(projectId, "character_written", { from: photo ? "photo" : story ? "story" : "words" });
     return out.card;

@@ -55,6 +55,7 @@ model Project {
   lookPhotoGoneAt DateTime? // the A5 photo was deleted (after the customer approved the video, or by Tim)
   // Tim 2026-12-04: pictures first (texted, 24 h), then the video, then a text with the files
   voicePick       String? // A7: the narrator sample the customer chose (lib/voices.ts key)
+  tellerGender    String? // m | f — the person telling the story (Tim 2026-12-11: the main person in the pictures matches the voice)
   picturesAt      DateTime? // the latest "please look at the pictures" text (the 24 h start)
   picturesOkAt    DateTime? // the pictures were approved (by the customer, or after 24 h)
   deliveredAt     DateTime? // the "video is ready" text (3 days for "다르게 나왔어요", files 30 days)

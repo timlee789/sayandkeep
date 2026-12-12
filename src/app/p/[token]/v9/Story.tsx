@@ -7,7 +7,7 @@ import { stepOf } from "@/lib/status";
 import { ConfirmButton, SheetButton, Submit } from "@/components/v9/Client";
 import { AutoRefresh, Recorder } from "@/components/v9/Recorder";
 import { numbered, openFixes, readSeconds, readingText, RECORD_MAX_SEC, RECORD_NOTICE_SEC, showMinutes, storySeconds } from "@/lib/story";
-import { backFixes, backOwn, backTelling, backTopic, backUnclear, doneTelling, dropLastStory, pickNarrator, sayTopicAgain, tryAgain, useOwnWords, usePolished, useTopic, writeStory, writeTopic, askPolish } from "../v9actions";
+import { backFixes, backOwn, backTelling, backTopic, backUnclear, doneTelling, dropLastStory, pickNarrator, pickTeller, sayTopicAgain, tryAgain, useOwnWords, usePolished, useTopic, writeStory, writeTopic, askPolish } from "../v9actions";
 import { KeepText } from "@/components/v9/Keep";
 import { FixCard, OpinionArea, PhotoUpload, UnclearCard } from "./Parts";
 import { ScenesStage, VideoStage } from "./Later";
@@ -285,10 +285,28 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
             </div>
           </section>
         )}
+        {/* Tim 2026-12-11: said in one's own voice (그림 영상) — 남자 / 여자, so the person in the pictures matches the voice */}
+        {one && mode === "voice" && last && project.videoKind !== "talking" && (
+          <section className="k-narr" aria-label="말씀하신 분">
+            <b>말씀하신 분은요?</b>
+            <div className="k-narr-row">
+              {(["m", "f"] as const).map((g) => (
+                <form key={g} action={pickTeller.bind(null, token, g)}>
+                  <Submit className={`k-btn ${project.tellerGender === g ? "k-primary" : "k-white"}`}>
+                    {project.tellerGender === g && <Icon name="check" />} {g === "m" ? "남자" : "여자"}
+                  </Submit>
+                </form>
+              ))}
+            </div>
+            <p className="k-mute k-small" style={{ margin: 0 }}>그림 속 주인공을 맞춰 그려요.</p>
+          </section>
+        )}
         {/* Tim 2026-12-06: the next step sits right under [글로 대본작성] (not at the bottom), in its own shape and colour */}
         {n > 0 && one ? (
           mode === "text" && !narrator ? (
             <p className="k-mute k-small" style={{ textAlign: "center" }}>성우 목소리를 고르시면 다음 단계로 갈 수 있어요.</p>
+          ) : mode === "voice" && project.videoKind !== "talking" && !project.tellerGender ? (
+            <p className="k-mute k-small" style={{ textAlign: "center" }}>남자인지 여자인지 고르시면 다음 단계로 갈 수 있어요.</p>
           ) : (
             <ConfirmButton
               className="k-btn k-next"

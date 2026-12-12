@@ -117,8 +117,17 @@ export async function dropLastStory(token: string, tellingId: string) {
 export async function pickNarrator(token: string, gender: string) {
   const { project } = await ctx(token, "telling");
   if (!oneStep(project) || project.service === "talk" || (gender !== "m" && gender !== "f")) throw new Error("다시 골라 주세요.");
-  await db.project.update({ where: { id: project.id }, data: { narrationVoice: "typecast", voicePick: NARRATOR[gender] } });
+  await db.project.update({ where: { id: project.id }, data: { narrationVoice: "typecast", voicePick: NARRATOR[gender], tellerGender: gender } });
   await logEvent(project.id, "voice_picked", { key: NARRATOR[gender], gender });
+  refresh();
+}
+
+/** Tim 2026-12-11: a story said in one's own voice — 남자 / 여자, so the main person in the pictures matches the voice. */
+export async function pickTeller(token: string, gender: string) {
+  const { project } = await ctx(token, "telling");
+  if (!oneStep(project) || (gender !== "m" && gender !== "f")) throw new Error("다시 골라 주세요.");
+  await db.project.update({ where: { id: project.id }, data: { tellerGender: gender } });
+  await logEvent(project.id, "teller_gender", { gender });
   refresh();
 }
 
@@ -129,6 +138,7 @@ export async function doneTelling(token: string) {
     // Tim 2026-12-11 이야기 넣기: the way it was given decides the voice; the text is not shown for review
     const voices = await db.telling.count({ where: { projectId: project.id, part: "story", excluded: false, kind: "voice" } });
     if (!voices && !(project.narrationVoice === "typecast" && voiceOf(project.voicePick))) throw new Error("읽어 드릴 성우 목소리를 골라 주세요.");
+    if (voices && project.videoKind !== "talking" && !project.tellerGender) throw new Error("말씀하신 분이 남자인지 여자인지 골라 주세요.");
     if (voices) await db.project.update({ where: { id: project.id }, data: { narrationVoice: "self_original", voicePick: null } });
   }
   // v4: no topic page any more — the topic is named from the story while it is being written (startHearing)
