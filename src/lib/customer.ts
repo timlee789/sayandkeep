@@ -433,7 +433,7 @@ export const NEEDS_YOU = ["reading", "pictures_review", "video_customer_review"]
 /** The one story still being written (not paid, not canceled, not put aside). */
 export async function openDraft(accountId: string) {
   return db.project.findFirst({
-    where: { accountId, paidAt: null, canceledAt: null, stoppedAt: null, status: { notIn: ["canceled", "delivered", "done"] } },
+    where: { accountId, paidAt: null, canceledAt: null, stoppedAt: null, hiddenAt: null, status: { notIn: ["canceled", "delivered", "done"] } },
     orderBy: { updatedAt: "desc" },
   });
 }
@@ -460,7 +460,7 @@ export async function startDraft(accountId: string, kind?: VideoKind, service?: 
 }
 
 /** Nothing said, written, uploaded or decided yet in a story being written. */
-async function emptyDraft(projectId: string) {
+export async function emptyDraft(projectId: string) {
   const p = await db.project.findUnique({ where: { id: projectId }, select: { status: true, paidAt: true, steps7: true } });
   if (!p?.steps7 || p.paidAt || (p.status !== "telling" && p.status !== "clips_upload")) return false;
   const [tellings, showings, clips, drafts] = await Promise.all([
@@ -470,6 +470,30 @@ async function emptyDraft(projectId: string) {
     db.draft.count({ where: { projectId } }),
   ]);
   return tellings + showings + clips + drafts === 0;
+}
+
+/** Tim 2026-12-12: [지우기] on 내 영상 is only for a story not paid for, or canceled (refunded). Paid or finished: never. */
+export const canHide = (p: { paidAt: Date | null; canceledAt: Date | null }) => !p.paidAt || Boolean(p.canceledAt);
+
+/**
+ * [지우기]: the story leaves 내 영상. Nothing is deleted — its words and recordings stay, and Tim can bring it back
+ * (admin, unhideStory). An unpaid one is also put aside, so it is not "the story being written" any more.
+ */
+export async function hideStory(accountId: string, projectId: string) {
+  const now = new Date();
+  const n = await db.project.updateMany({
+    where: { id: projectId, accountId, hiddenAt: null, OR: [{ paidAt: null }, { canceledAt: { not: null } }] },
+    data: { hiddenAt: now },
+  });
+  if (!n.count) return;
+  await db.project.updateMany({ where: { id: projectId, paidAt: null, stoppedAt: null }, data: { stoppedAt: now } });
+  await logEvent(projectId, "story_hidden");
+}
+
+/** Tim (admin): show a story the customer took off 내 영상 again. An unpaid one comes back as 쉬는 이야기. */
+export async function unhideStory(projectId: string) {
+  const n = await db.project.updateMany({ where: { id: projectId, hiddenAt: { not: null } }, data: { hiddenAt: null } });
+  if (n.count) await logEvent(projectId, "story_unhidden");
 }
 
 /** [그만두고 새로 시작]: the story being written is put aside (kept, not deleted), and a new one starts. */

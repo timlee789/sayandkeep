@@ -515,6 +515,9 @@ body {
 .k .k-vt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
 .k .k-vt b { font-size: calc(var(--fs) * .9); overflow-wrap: anywhere; }
 .k .k-vt span { font-size: calc(var(--fs) * .73); color: var(--mute); }
+/* Tim 2026-12-12: [지우기] on 내 영상 — small, quiet, under the line (left), still a 44px tap */
+.k .k-hide { align-self: flex-start; color: var(--mute); font-weight: 700; font-size: calc(var(--fs) * .7); padding: 10px 2px 4px; min-height: 44px; }
+.k .k-card .k-hide { display: block; margin-top: 6px; }
 .k .k-vbtn { width: auto; padding: 8px 14px; font-size: calc(var(--fs) * .8); display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .k .k-vbtn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; }
 .k.k7 .k-row .k-btn { white-space: nowrap; }

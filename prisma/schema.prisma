@@ -74,6 +74,7 @@ model Project {
   paidSec         Int? // DEC-043: the script length the first payment was for (seconds)
   extraCents      Int       @default(0) // DEC-043: fixes past the free ones and a longer script, charged once at the end
   stoppedAt       DateTime? // DEC-045: the customer put this unpaid story aside to start a new one (not deleted)
+  hiddenAt        DateTime? // Tim 2026-12-12: the customer took this unpaid or canceled story off 내 영상 (kept; Tim can bring it back)
   // DEC-050 ③ 영상 편집 (videoKind "clips"): the customer's own clips, edited in shooting-time order; the voice comes after the edit
   clipAsk         Json? // the answers on 몇 가지 물음: { where, who, whoNote, lengthSec, mood, must, avoid, order, orderNote, faces, tz }
   editAt          DateTime? // the latest draft was shown (the 48 h edit check starts)

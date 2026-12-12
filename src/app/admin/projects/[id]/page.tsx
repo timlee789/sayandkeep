@@ -14,7 +14,7 @@ import ClipsPanel from "@/components/ClipsPanel";
 import { statusLabel } from "@/lib/status";
 import { OpenAsCustomerButton, ReissueLinkButton } from "@/components/AdminForms";
 import { SCOPE_KEYS, SCOPE_LABEL } from "@/lib/scope";
-import { openAsCustomer, reissueLink, retryTranscript, savePilot, saveProjectGuide, saveTranscript, setGates } from "../../actions";
+import { openAsCustomer, reissueLink, retryTranscript, unhideProject, savePilot, saveProjectGuide, saveTranscript, setGates } from "../../actions";
 import { configuredProvider } from "@/lib/transcribe";
 import { agoText, boardRow, NEXT_LABEL, PHASES } from "@/lib/adminBoard";
 import Link from "next/link";
@@ -66,6 +66,12 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
         <p className="text-stone-500">
           {project.stage}단계 · {statusLabel(project.status)} · 만든 날 {when(project.createdAt)}
         </p>
+        {project.hiddenAt && (
+          <form action={unhideProject.bind(null, project.id)} className="mt-2 flex flex-wrap items-center gap-3 rounded-xl bg-stone-100 p-3 text-sm">
+            <span>고객이 {when(project.hiddenAt)}에 「내 영상」에서 지웠어요 (말씀·녹음은 그대로 있어요).</span>
+            <button className="rounded-lg bg-white px-3 py-1 font-semibold ring-1 ring-stone-300">다시 보이게</button>
+          </form>
+        )}
         {subject && (
           <div className="mt-3 space-y-2">
             <div className="flex flex-wrap items-start gap-3">

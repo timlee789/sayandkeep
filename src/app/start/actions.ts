@@ -2,6 +2,7 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { refresh } from "next/cache";
 import { after } from "next/server";
 import { afterLongPaid, startScenario } from "@/lib/story";
 import { db } from "@/lib/db";
@@ -22,6 +23,7 @@ import {
   homeFor,
   startDraft,
   stopDraft,
+  hideStory,
   sendLoginCode,
   verifyLoginCode,
 } from "@/lib/customer";
@@ -168,6 +170,13 @@ export async function continueStory(projectId: string) {
   const p = await db.project.findFirst({ where: { id: projectId, accountId: a.id } });
   if (!p) redirect("/my");
   redirect(await linkFor(a.id, p.id));
+}
+
+/** Tim 2026-12-12: 내 영상 [지우기] — an unpaid or canceled story off the list (kept on the server). */
+export async function hideMine(projectId: string) {
+  const a = await needAccount();
+  await hideStory(a.id, projectId);
+  refresh();
 }
 
 export async function logout() {

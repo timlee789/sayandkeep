@@ -2,9 +2,9 @@ import { Suspense } from "react";
 import { Opening } from "@/components/v9/Shell";
 import { redirect } from "next/navigation";
 import { Shell, STEPS } from "@/components/v9/Shell";
-import { Submit } from "@/components/v9/Client";
+import { ConfirmButton, Submit } from "@/components/v9/Client";
 import { db } from "@/lib/db";
-import { currentAccountOnce } from "@/lib/customer";
+import { canHide, currentAccountOnce, emptyDraft } from "@/lib/customer";
 import { KIND_NAME, asKind, minutes } from "@/lib/price";
 import { MAKING_STATUSES } from "@/lib/look";
 import { at7For, isWaiting, num7, step7Of, steps7For } from "@/components/v9/steps";
@@ -14,7 +14,7 @@ import { KEEP_FILES_DAYS } from "@/lib/texts";
 import { stepOf } from "@/lib/status";
 import { screenC } from "@/lib/talking";
 import { STEPS7_CLIPS, step7OfClips } from "@/lib/clips/common";
-import { continueStory, logout, newStory } from "../start/actions";
+import { continueStory, hideMine, logout, newStory } from "../start/actions";
 
 /** "2027년 12월 6일" */
 const day = (d: Date) => `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일`;
@@ -29,14 +29,21 @@ const day = (d: Date) => `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDa
 async function MyInner() {
   const a = await currentAccountOnce();
   if (!a) redirect("/start?back=1");
-  const [projects, waiting] = await Promise.all([
-    db.project.findMany({ where: { accountId: a.id }, orderBy: { updatedAt: "desc" } }),
+  const [all, waiting] = await Promise.all([
+    // Tim 2026-12-12: a story the customer took off the list ([지우기]) is not shown
+    db.project.findMany({ where: { accountId: a.id, hiddenAt: null }, orderBy: { updatedAt: "desc" } }),
     db.payment.findFirst({ where: { accountId: a.id, status: "pending", method: "child", projectId: null } }),
   ]);
   // DEC-039: stories chosen on the first screen and not paid yet
   const chosen = new Set(
-    (await db.event.findMany({ where: { type: "service_chosen", projectId: { in: projects.filter((p) => !p.paidAt).map((p) => p.id) } }, select: { projectId: true } })).map((e) => e.projectId),
+    (await db.event.findMany({ where: { type: "service_chosen", projectId: { in: all.filter((p) => !p.paidAt).map((p) => p.id) } }, select: { projectId: true } })).map((e) => e.projectId),
   );
+  // Tim 2026-12-12: a story with nothing in it yet (a service picked, then back) is not a story to list —
+  // [+ 새 이야기] uses it again anyway (startDraft)
+  const empty = new Set(
+    (await Promise.all(all.filter((p) => !p.paidAt && !chosen.has(p.id)).map(async (p) => ((await emptyDraft(p.id)) ? p.id : null)))).filter(Boolean),
+  );
+  const projects = all.filter((p) => !empty.has(p.id));
   const making = (p: (typeof projects)[number]) => (p.making === "v4" ? MAKING_STATUSES.includes(p.status) : isWaiting(p.status) && p.status !== "telling");
   const NEEDS = ["reading", "pictures_review", "video_customer_review"];
   const order = (p: (typeof projects)[number]) =>
@@ -83,6 +90,7 @@ async function MyInner() {
             <div key={p.id} className="k-card">
               <b style={{ display: "block" }}>{title}</b>
               <span className="k-mute">취소했어요 · 내신 돈은 모두 돌려 드렸어요</span>
+              <Hide p={p} />
             </div>
           );
         }
@@ -94,6 +102,7 @@ async function MyInner() {
               <form action={continueStory.bind(null, p.id)} style={{ marginTop: 10 }}>
                 <Submit>결제하기</Submit>
               </form>
+              <Hide p={p} />
             </div>
           );
         }
@@ -147,6 +156,7 @@ async function MyInner() {
             <form action={continueStory.bind(null, p.id)} style={{ marginTop: 10 }}>
               <Submit>{label}</Submit>
             </form>
+            <Hide p={p} />
           </div>
         );
       })}
@@ -245,8 +255,25 @@ function Row7({ p }: { p: P }) {
       <span className="k-vt">
         <b>{p.topic ?? (clips ? "새 영상" : "새 이야기")}</b>
         <span>{line}</span>
+        <Hide p={p} />
       </span>
       {action}
     </div>
+  );
+}
+
+/** Tim 2026-12-12: [지우기] — only on a story not paid for, or canceled. Asks once; the story is kept on the server. */
+function Hide({ p }: { p: P }) {
+  if (!canHide(p)) return null;
+  return (
+    <ConfirmButton
+      className="k-tlink k-hide"
+      label="지우기"
+      title="이 이야기를 지울까요?"
+      body={p.canceledAt ? "목록에서 사라져요." : "목록에서 사라져요. 하신 말씀은 담당자가 보관해요. 다시 필요하시면 [도움]으로 알려 주세요."}
+      yes="네, 지울게요"
+      no="그대로 둘게요"
+      action={hideMine.bind(null, p.id)}
+    />
   );
 }

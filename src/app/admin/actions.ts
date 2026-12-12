@@ -114,6 +114,14 @@ export async function createProject(_prev: CreateResult, formData: FormData): Pr
 }
 
 /** Issue a fresh link and switch off the old ones (the old token cannot be shown again). */
+/** Tim 2026-12-12: bring back a story the customer took off 내 영상 ([지우기]). */
+export async function unhideProject(projectId: string) {
+  await requireAdmin();
+  const { unhideStory } = await import("@/lib/customer");
+  await unhideStory(projectId);
+  refresh();
+}
+
 export async function reissueLink(participantId: string): Promise<string> {
   await requireAdmin();
   const token = newToken();
