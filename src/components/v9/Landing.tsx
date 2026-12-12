@@ -1,8 +1,10 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { helpPhone } from "@/lib/customer";
 import { HelpButton } from "./Client";
 import { LandingFoot } from "./Promise";
 import { ServiceMenu } from "./ServiceMenu";
+import { MyVideosCard, MyVideosLink } from "./MyVideos";
 import { dollars } from "@/lib/customer";
 import { MAX_SCRIPT_SEC, MIN_SCRIPT_SEC, scriptPrice } from "@/lib/price";
 import { SCENES_PER_FREE_FIX, FREE_VIDEO_FIXES, PICTURE_FIX_CENTS, VIDEO_FIX_CENTS } from "@/lib/extras";
@@ -63,6 +65,9 @@ export async function Landing() {
           </Link>
           <span className="bar-r">
             <span className="k" style={{ display: "contents" }}>
+              <Suspense fallback={null}>
+                <MyVideosLink />
+              </Suspense>
               <HelpButton phone={helpPhone()} more={<More />} />
             </span>
           </span>
@@ -72,6 +77,11 @@ export async function Landing() {
       <main>
         {/* Tim 2026-12-11: no title above — the menu starts the page */}
         <div className="wrap svm-top">
+          <Suspense fallback={null}>
+            <span className="k" style={{ display: "contents" }}>
+              <MyVideosCard />
+            </span>
+          </Suspense>
           <ServiceMenu />
         </div>
         <div className="wrap">

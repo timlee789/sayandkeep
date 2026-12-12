@@ -44,14 +44,14 @@ async function MyInner() {
   const list = [...projects].sort((x, y) => order(x) - order(y));
   return (
     <Shell
-      who="영상 리스트"
+      who="내 영상"
       foot={
         <form action={newStory}>
           <Submit>+ 새 이야기</Submit>
         </form>
       }
     >
-      <h1>{projects.length ? "영상 리스트" : "아직 시작한 이야기가 없어요"}</h1>
+      <h1>{projects.length ? "내 영상" : "아직 시작한 이야기가 없어요"}</h1>
       {projects.some((p) => p.steps7) && <p className="k-mute" style={{ margin: 0 }}>완성 뒤 1년 동안 보관해요</p>}
       {waiting && <p className="k-note">자녀분께 결제를 부탁하셨어요. 자녀분이 내시면 여기에 이야기가 생겨요.</p>}
       {list.map((p) => {

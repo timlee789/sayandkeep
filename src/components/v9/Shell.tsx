@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
+import { MyVideosLink } from "./MyVideos";
 import { helpPhone } from "@/lib/customer";
 import Link from "next/link";
 import { BackHistory, HelpButton } from "./Client";
@@ -51,6 +52,9 @@ export async function Shell({
             <Link className="k-home" href="/?home=1">
               <Icon name="home" /> 홈
             </Link>
+            <Suspense fallback={null}>
+              <MyVideosLink />
+            </Suspense>
             <HelpButton phone={helpPhone()} later={step >= 0} />
           </span>
         </div>

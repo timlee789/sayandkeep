@@ -845,3 +845,16 @@ body {
 
 /* Tim 2026-12-11: /new shows how the open story begins */
 .k .k-quote { margin: 6px 0 0; padding: 10px 12px; background: #fff; border-left: 4px solid var(--gold); border-radius: 8px; font-size: calc(var(--fs) * .85); color: #44403c; }
+
+/* Tim 2026-12-11: 내 영상 — the way to the customer's videos on the first page */
+.k .k-myv { display: flex; align-items: center; gap: 14px; margin: 0 0 18px; padding: 16px 18px; border: 2px solid var(--line); border-radius: 18px; background: #fff; color: #1c1917; text-decoration: none; }
+.k .k-myv > svg { width: 34px; height: 34px; flex: none; }
+.k .k-myv > span:nth-of-type(1) { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.k .k-myv b { font-size: calc(var(--fs) * 1.05); }
+.k .k-myv > span:nth-of-type(1) span { color: #57534e; font-size: calc(var(--fs) * .82); }
+.k .k-myv > span:last-child { font-size: 28px; color: #a8a29e; }
+@media (max-width: 420px) {
+  .k .k-brand-r { gap: 5px; }
+  .k .k-brand-r > * { padding-left: 9px !important; padding-right: 9px !important; }
+  .k .k-logo { font-size: .95em; }
+}
