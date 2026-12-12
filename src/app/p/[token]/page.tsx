@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { resolveToken } from "@/lib/access";
+import { resolveTokenOnce } from "@/lib/access";
 import { Shell } from "@/components/v9/Shell";
 import { LegacyPage } from "./Legacy";
 import { V9Story } from "./v9/Story";
@@ -15,7 +15,7 @@ export default function Page({ params, searchParams }: PageProps<"/p/[token]">) 
 
 async function Pick({ params, searchParams }: PageProps<"/p/[token]">) {
   const { token } = await params;
-  const found = await resolveToken(token);
+  const found = await resolveTokenOnce(token);
   if (found && found.project.flow === "v1") return <LegacyPage params={params} searchParams={searchParams} />;
   if (!found || found.participant.role !== "subject") {
     return (

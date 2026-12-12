@@ -1,3 +1,4 @@
+import { cache } from "react";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
@@ -869,3 +870,6 @@ export async function stopFixes(projectId: string) {
   await applyFixes(projectId, op.id);
   await logEvent(projectId, "back", { to: "polished" });
 }
+
+/** The decided script with its paragraphs, read once per screen (A7 확인 and the step rows both show it). Not for actions. */
+export const approvedDraftOnce = cache((projectId: string) => db.draft.findFirst({ where: { projectId: projectId, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } }));

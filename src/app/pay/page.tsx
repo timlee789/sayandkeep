@@ -5,7 +5,7 @@ import { EDIT_FIX_CENTS, EDIT_HOURS, FREE_EDIT_FIXES } from "@/lib/clips/common"
 import { SCENES_PER_FREE_FIX, FREE_VIDEO_FIXES, PICTURE_FIX_CENTS, VIDEO_FIX_CENTS } from "@/lib/extras";
 import { redirect } from "next/navigation";
 import { Shell } from "@/components/v9/Shell";
-import { currentAccount, dollars, linkFor } from "@/lib/customer";
+import { currentAccountOnce, dollars, linkFor } from "@/lib/customer";
 import { db } from "@/lib/db";
 import { KIND_NAME, KIND_POINTS, asKind, minutes, priceOf } from "@/lib/price";
 
@@ -23,7 +23,7 @@ import { oneStep } from "@/lib/oneStep";
  * Opened with ?id=<payment>. Stripe later; fake checkout for now (DEC-018).
  */
 async function PayInner({ searchParams }: PageProps<"/pay">) {
-  const a = await currentAccount();
+  const a = await currentAccountOnce();
   if (!a) redirect("/start");
   const sp = await searchParams;
   const id = typeof sp.id === "string" ? sp.id : "";

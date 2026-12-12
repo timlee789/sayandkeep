@@ -3,12 +3,12 @@ import { Opening } from "@/components/v9/Shell";
 import { redirect } from "next/navigation";
 import { GateDots, Shell } from "@/components/v9/Shell";
 import { PhoneForm } from "@/components/v9/Forms";
-import { currentAccount, smsTestMode } from "@/lib/customer";
+import { currentAccountOnce, smsTestMode } from "@/lib/customer";
 
 /** G1 — phone number. From here on the site uses the database and AI (DEC-017). */
 async function StartInner({ searchParams }: PageProps<"/start">) {
   const back = (await searchParams).back === "1";
-  const a = await currentAccount();
+  const a = await currentAccountOnce();
   // logged in already: 내 이야기 (a new story starts from its button; payment comes at the end, Tim 2026-12-04)
   if (a) redirect("/my");
   return (

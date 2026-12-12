@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { currentAccount } from "@/lib/customer";
+import { currentAccountOnce } from "@/lib/customer";
 import { db } from "@/lib/db";
 import { Icon } from "./Icons";
 
@@ -8,7 +8,7 @@ import { Icon } from "./Icons";
  * [내 영상] next to [홈] at the top of every screen. Read inside a Suspense (it reads the login cookie).
  */
 export async function MyVideosLink() {
-  const a = await currentAccount();
+  const a = await currentAccountOnce();
   if (!a) return null;
   return (
     <Link className="k-home" href="/my">
@@ -19,7 +19,7 @@ export async function MyVideosLink() {
 
 /** The first page: a customer with a finished video gets a big way to it above the services. */
 export async function MyVideosCard() {
-  const a = await currentAccount();
+  const a = await currentAccountOnce();
   if (!a) return null;
   const done = await db.project.count({ where: { accountId: a.id, status: { in: ["done", "delivered"] } } });
   if (!done) return null;

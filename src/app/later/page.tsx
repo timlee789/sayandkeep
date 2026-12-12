@@ -1,11 +1,11 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { Opening, Shell } from "@/components/v9/Shell";
-import { currentAccount } from "@/lib/customer";
+import { currentAccountOnce } from "@/lib/customer";
 
 /** "나중에 이어서 할게요": everything is saved; how to come back (most customers finish over several visits). */
 async function LaterInner() {
-  const a = await currentAccount();
+  const a = await currentAccountOnce();
   return (
     <Shell who="SayAndKeep" back="history" foot={<Link className="k-btn k-primary" href={a ? "/my" : "/"}>{a ? "내 이야기로" : "처음으로"}</Link>}>
       <div className="k-wait" style={{ paddingTop: 10 }}>

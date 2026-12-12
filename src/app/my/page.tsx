@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { Shell, STEPS } from "@/components/v9/Shell";
 import { Submit } from "@/components/v9/Client";
 import { db } from "@/lib/db";
-import { currentAccount } from "@/lib/customer";
+import { currentAccountOnce } from "@/lib/customer";
 import { KIND_NAME, asKind, minutes } from "@/lib/price";
 import { MAKING_STATUSES } from "@/lib/look";
 import { at7For, isWaiting, num7, step7Of, steps7For } from "@/components/v9/steps";
@@ -27,7 +27,7 @@ const day = (d: Date) => `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDa
  * ([이어서 하기] there was confusing); a story waiting for the customer has its button. [+ 새 이야기 시작하기] always.
  */
 async function MyInner() {
-  const a = await currentAccount();
+  const a = await currentAccountOnce();
   if (!a) redirect("/start?back=1");
   const [projects, waiting] = await Promise.all([
     db.project.findMany({ where: { accountId: a.id }, orderBy: { updatedAt: "desc" } }),

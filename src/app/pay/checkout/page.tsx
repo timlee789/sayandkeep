@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { Shell } from "@/components/v9/Shell";
 import { Submit } from "@/components/v9/Client";
 import { db } from "@/lib/db";
-import { ADDON_LABEL, currentAccount, dollars } from "@/lib/customer";
+import { ADDON_LABEL, currentAccountOnce, dollars } from "@/lib/customer";
 import { fakePay } from "../../start/actions";
 
 /**
@@ -12,7 +12,7 @@ import { fakePay } from "../../start/actions";
  * Nothing is charged, nothing is sent anywhere, no card number is asked for.
  */
 async function CheckoutInner({ searchParams }: PageProps<"/pay/checkout">) {
-  const a = await currentAccount();
+  const a = await currentAccountOnce();
   if (!a) redirect("/start");
   const sp = await searchParams;
   const id = typeof sp.id === "string" ? sp.id : "";

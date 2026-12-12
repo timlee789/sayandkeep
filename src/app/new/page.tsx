@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { Opening, Shell } from "@/components/v9/Shell";
 import { ConfirmButton, Submit } from "@/components/v9/Client";
-import { currentAccount, openDraft } from "@/lib/customer";
+import { currentAccountOnce, openDraft } from "@/lib/customer";
 import { continueStory, stopAndStart } from "@/app/start/actions";
 import { SERVICES, serviceOf } from "@/lib/services";
 import { db } from "@/lib/db";
@@ -13,7 +13,7 @@ import { Icon } from "@/components/v9/Icons";
  * lands here: go on with it, or put it aside (kept, not deleted) and start a new one. Paid stories don't count.
  */
 async function NewInner() {
-  const a = await currentAccount();
+  const a = await currentAccountOnce();
   if (!a) redirect("/start");
   const draft = await openDraft(a.id);
   // Tim 2026-12-11: say which story it is — the service and how it begins

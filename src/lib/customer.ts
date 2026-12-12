@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { VOICES } from "./voices";
 import { cookies } from "next/headers";
 import { randomInt } from "node:crypto";
@@ -98,6 +99,9 @@ export async function currentAccount() {
   if (!id || !safeEqual(v, cookieValue(id))) return null;
   return db.account.findUnique({ where: { id } });
 }
+
+/** The same, read once per screen (the page and the [내 영상] link in the frame). Not for server actions. */
+export const currentAccountOnce = cache(currentAccount);
 
 // --- login code ------------------------------------------------------------
 

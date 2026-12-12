@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { db } from "./db";
 import { hashToken, safeEqual, sign } from "./tokens";
@@ -12,6 +13,12 @@ export async function resolveToken(token: string) {
   if (link.expiresAt && link.expiresAt < new Date()) return null;
   return { link, participant: link.participant, project: link.participant.project };
 }
+
+/**
+ * The same, read once per screen: the page, the frame (steps, map) and the cancel button share one lookup.
+ * Only for drawing a screen — server actions call resolveToken so they always see the story as it is now.
+ */
+export const resolveTokenOnce = cache(resolveToken);
 
 const ADMIN_COOKIE = "sk_admin";
 

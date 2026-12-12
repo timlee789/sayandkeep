@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { resolveToken } from "@/lib/access";
+import { resolveTokenOnce } from "@/lib/access";
 import { canCancel, dollars } from "@/lib/customer";
 import { cancelMine } from "@/app/p/[token]/v9actions";
 import { ConfirmButton } from "./Client";
@@ -9,7 +9,7 @@ import { ConfirmButton } from "./Client";
  * [취소하고 전액 돌려받기] at the bottom. Shows nothing once the making has started.
  */
 export async function CancelStory({ token }: { token: string }) {
-  const found = await resolveToken(token);
+  const found = await resolveTokenOnce(token);
   if (!found || found.participant.role !== "subject" || !canCancel(found.project)) return null;
   const p = found.project;
   const sum = await db.payment.aggregate({ _sum: { amountCents: true }, where: { status: "paid", OR: [{ projectId: p.id }, { addonFor: p.id }] } });

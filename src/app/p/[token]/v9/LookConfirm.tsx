@@ -4,7 +4,7 @@ import type { resolveToken } from "@/lib/access";
 import { Shell } from "@/components/v9/Shell";
 import { SheetButton, Submit } from "@/components/v9/Client";
 import { LOOKS, isLook } from "@/lib/look";
-import { readSeconds, showMinutes } from "@/lib/story";
+import { approvedDraftOnce, readSeconds, showMinutes } from "@/lib/story";
 import { dollars } from "@/lib/customer";
 import { asKind, minutes, priceOf } from "@/lib/price";
 import { backToPhoto, lockLook, pickReader, pickVoice } from "../v9actions";
@@ -33,7 +33,7 @@ export async function LookConfirm({ token, found, who, exit, sp, frame }: { toke
   const { project } = found;
   const talking = project.videoKind === "talking";
   const [draft, photo] = await Promise.all([
-    db.draft.findFirst({ where: { projectId: project.id, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } }),
+    approvedDraftOnce(project.id),
     project.lookPhotoId ? db.showing.findFirst({ where: { id: project.lookPhotoId, projectId: project.id } }) : null,
   ]);
   const text = draft?.paragraphs.map((p) => p.text) ?? [];

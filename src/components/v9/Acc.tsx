@@ -1,10 +1,9 @@
-import { cache, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
-import { resolveToken } from "@/lib/access";
+import { resolveTokenOnce } from "@/lib/access";
 import { Icon } from "./Icons";
 import { SheetButton } from "./Client";
-import { db } from "@/lib/db";
-import { readSeconds, showMinutes } from "@/lib/story";
+import { approvedDraftOnce, readSeconds, showMinutes } from "@/lib/story";
 import { voiceOf } from "@/lib/voices";
 import { scriptReadDone } from "@/lib/scriptRead";
 import { dollars } from "@/lib/customer";
@@ -14,7 +13,7 @@ import { screenC } from "@/lib/talking";
 import { STEPS7_CLIPS, step7OfClips } from "@/lib/clips/common";
 
 /** One lookup per request, shared by the parts of the frame. */
-export const storyOf = cache(async (token: string) => (await resolveToken(token))?.project ?? null);
+export const storyOf = async (token: string) => (await resolveTokenOnce(token))?.project ?? null;
 
 type Story = NonNullable<Awaited<ReturnType<typeof storyOf>>>;
 
@@ -68,7 +67,7 @@ async function doneExtras(p: Story, token: string, at: number, one = false): Pro
   if (one) {
     // Tim 2026-12-11: 이야기 넣기 done — the script and who reads it, on the one row (no [바꾸기]: the way it was given decides)
     if (at < 1) return out;
-    const draft = await db.draft.findFirst({ where: { projectId: p.id, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } });
+    const draft = await approvedDraftOnce(p.id);
     if (!draft?.paragraphs.length) return out;
     const text = draft.paragraphs.map((x) => x.text);
     const v = p.narrationVoice === "typecast" ? voiceOf(p.voicePick) : null;
@@ -89,7 +88,7 @@ async function doneExtras(p: Story, token: string, at: number, one = false): Pro
     return out;
   }
   if (at > 1) {
-    const draft = await db.draft.findFirst({ where: { projectId: p.id, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } });
+    const draft = await approvedDraftOnce(p.id);
     if (draft?.paragraphs.length) {
       const text = draft.paragraphs.map((x) => x.text);
       out[1] = {
