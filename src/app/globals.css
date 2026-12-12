@@ -664,6 +664,7 @@ body {
 .k h1:has(~ .k-clipup .k-pick) { display: none; }
 /* Tim 2026-12-12: the big upload screen right after the iPhone's ✓ (then 고르기 opens by itself) */
 .k .k-clipup:has(.k-upnow) ~ * { display: none; }
+.k .k-clipup:has(> .k-gpnow) > :not(.k-gpnow) { display: none; }
 .k .k-note:has(~ .k-clipup .k-upnow) { display: none; }
 .k h1:has(~ .k-clipup .k-upnow) { display: none; }
 .k .k-upnow { text-align: center; background: #fff; border: 2px solid var(--line); border-radius: 18px; padding: 22px 16px; margin-bottom: 12px; }

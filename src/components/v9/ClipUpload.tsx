@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ClipPick, type Part, type PickItem } from "./ClipPick";
+import { GooglePhotos } from "./GooglePhotos";
 
 /**
  * DEC-050 ③ 영상 편집 · 2절 올리기 (휴대폰): pick many videos and photos at once, a bar per file, and when the
@@ -62,8 +63,11 @@ export function ClipUpload({
   unfinished,
   finish,
   keepDays,
+  google = "off",
 }: {
   token: string;
+  /** Tim 2026-12-12: [Google 포토에서 가져오기] — "off" · "test" (phones that turned it on) · "all" */
+  google?: "off" | "test" | "all";
   unfinished: { name: string; size: number }[];
   /** uploadsDone (consent "on") — Tim 2026-12-10: the 고르기 summary finishes in one tap */
   finish: (formData: FormData) => Promise<void>;
@@ -410,13 +414,14 @@ export function ClipUpload({
         ref={input}
         type="file"
         multiple
-        accept="video/*,image/*,.mov,.mp4,.heic,.jpg,.jpeg,.png"
+        accept="video/*,image/*"
         style={{ display: "none" }}
         onChange={(e) => pick(e.target.files)}
       />
       <button type="button" className="k-btn k-primary" disabled={busy} onClick={() => input.current?.click()}>
         {busy ? "올리는 중…" : unfinished.length ? "영상 더 고르기 · 이어서 올리기" : "영상·사진 고르기"}
       </button>
+      {!busy && <GooglePhotos token={token} mode={google} disabled={busy} />}
       {unfinished.length > 0 && !busy && (
         <p className="k-warn" style={{ marginTop: 10 }}>
           다 올라가지 않은 파일이 {unfinished.length}개 있어요: {unfinished.map((u) => u.name).join(", ")}. 같은 파일을 다시 고르시면 멈춘 곳부터 이어서 올려요.

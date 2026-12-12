@@ -5,6 +5,7 @@ import { Shell, Waiting, type Back } from "@/components/v9/Shell";
 import { Submit } from "@/components/v9/Client";
 import { AutoRefresh } from "@/components/v9/Recorder";
 import { ClipUpload, TzInput } from "@/components/v9/ClipUpload";
+import { gpMode } from "@/lib/googlePhotos";
 import { ChapterRecorder, ChapterText } from "@/components/v9/ClipVoice";
 import { EDIT_RULES } from "@/lib/clips/rules";
 import { VOICES, voiceFile } from "@/lib/voices";
@@ -109,7 +110,7 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
             <li>올리다 멈춰도 다시 고르시면 이어서 올라가요.</li>
           </ul>
         </div>
-        <ClipUpload token={token} unfinished={unfinished} finish={uploadsDone.bind(null, token)} keepDays={CLIP_KEEP_DAYS} />
+        <ClipUpload token={token} unfinished={unfinished} finish={uploadsDone.bind(null, token)} keepDays={CLIP_KEEP_DAYS} google={gpMode()} />
         {done.length > 0 && (
           <>
             <p className="k-label">

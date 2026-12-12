@@ -122,3 +122,65 @@ export async function r2Remove(key: string) {
 export async function r2SignedGet(key: string, minutes = 60) {
   return getSignedUrl(s3(), new GetObjectCommand({ Bucket: bucket(), Key: key }), { expiresIn: minutes * 60 });
 }
+
+/**
+ * Tim 2026-12-12 (Google 포토에서 가져오기): copy a download straight into R2 without holding it in memory —
+ * equal parts (R2 wants every part but the last the same size), up to 3 in flight. Returns the size.
+ * Stops (and throws "too big") past maxBytes; any failure aborts the upload so nothing half-made is left.
+ */
+export async function r2PutStream(key: string, contentType: string, body: ReadableStream<Uint8Array>, partBytes: number, maxBytes: number) {
+  const uploadId = await r2Start(key, contentType);
+  const done: { PartNumber: number; ETag?: string }[] = [];
+  const flying = new Set<Promise<void>>();
+  let n = 0;
+  let total = 0;
+  let failed: unknown = null;
+  const send = async (data: Buffer) => {
+    const num = ++n;
+    const p = s3()
+      .send(new UploadPartCommand({ Bucket: bucket(), Key: key, UploadId: uploadId, PartNumber: num, Body: data, ContentLength: data.length }))
+      .then((r) => void done.push({ PartNumber: num, ETag: r.ETag }))
+      .catch((e) => {
+        failed ??= e;
+      })
+      .finally(() => flying.delete(p));
+    flying.add(p);
+    if (flying.size >= 3) await Promise.race(flying);
+    if (failed) throw failed;
+  };
+  try {
+    let buf: Buffer[] = [];
+    let have = 0;
+    const reader = body.getReader();
+    for (;;) {
+      const { done: end, value } = await reader.read();
+      if (end) break;
+      total += value.length;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error("too big");
+      }
+      buf.push(Buffer.from(value));
+      have += value.length;
+      while (have >= partBytes) {
+        const all = Buffer.concat(buf);
+        await send(all.subarray(0, partBytes));
+        const rest = all.subarray(partBytes);
+        buf = rest.length ? [rest] : [];
+        have = rest.length;
+      }
+    }
+    if (have > 0) await send(Buffer.concat(buf));
+    await Promise.all(flying);
+    if (failed) throw failed;
+    if (!total) throw new Error("empty");
+    if (done.length !== n) throw new Error("a part is missing");
+    done.sort((a, b) => a.PartNumber - b.PartNumber);
+    await s3().send(new CompleteMultipartUploadCommand({ Bucket: bucket(), Key: key, UploadId: uploadId, MultipartUpload: { Parts: done } }));
+    return total;
+  } catch (e) {
+    await Promise.allSettled(flying);
+    await r2Abort(key, uploadId);
+    throw e;
+  }
+}
