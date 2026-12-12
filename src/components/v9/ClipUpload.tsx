@@ -85,6 +85,8 @@ export function ClipUpload({
   const want = useRef(false);
   const [finishing, setFinishing] = useState("");
   const saving = useRef(new Set<Promise<unknown>>());
+  // Tim 2026-12-12: where a file stopped (start · parts · finish), sent to the server with the reason
+  const stepOf = useRef(new Map<string, string>());
   useEffect(() => {
     itemsRef.current = items;
   }, [items]);
@@ -114,6 +116,7 @@ export function ClipUpload({
   const set = (key: string, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
 
   async function sendOne(file: File, rowKey: string) {
+    stepOf.current.set(rowKey, "start");
     const durationSec = await videoSeconds(file);
     const start = (await fetch(api, {
       method: "POST",
@@ -132,6 +135,7 @@ export function ClipUpload({
     ids.current.set(rowKey, start.id);
     if (itemsRef.current.find((x) => x.key === rowKey)?.parts.length) savePick(rowKey);
     const total = Math.ceil(file.size / start.partBytes);
+    stepOf.current.set(rowKey, `parts-${start.mode}`);
     const part = (n: number) => file.slice((n - 1) * start.partBytes, Math.min(file.size, n * start.partBytes));
     let sentBytes = 0;
     const progress = (add: number) => {
@@ -225,6 +229,7 @@ export function ClipUpload({
       );
       localStorage.removeItem(saved);
     }
+    stepOf.current.set(rowKey, "finish");
     const done = (await fetch(api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "done", id: start.id }) }).then((r) => r.json())) as {
       ok?: boolean;
       error?: string;
@@ -251,6 +256,8 @@ export function ClipUpload({
           if (dropped(row.key)) await takeOut(row.key); // left out while it was going up
         } catch (e) {
           const msg = e instanceof Error ? e.message : "";
+          // the reason goes to the server log (nothing shown to the customer changes)
+          void post({ action: "fail", id: ids.current.get(row.key), step: stepOf.current.get(row.key), name: file.name, size: file.size, msg: msg || String(e) }).catch(() => {});
           const stopped = !msg || /fetch|network|part|Failed/i.test(msg);
           set(row.key, { state: stopped ? "stop" : "error", msg: stopped ? "연결이 끊겼어요. 같은 파일을 다시 고르시면 이어서 올려요." : msg });
           rowsRef.current = rowsRef.current.map((r) => (r.key === row.key ? { ...r, state: "error" } : r));
@@ -340,7 +347,15 @@ export function ClipUpload({
   const sentAll = upRows.reduce((n, r) => n + r.sent, 0);
   const sizeAll = upRows.reduce((n, r) => n + r.size, 0);
   const doneN = upRows.filter((r) => r.state === "done").length;
-  const progress = busy ? `올리는 중 ${doneN}/${upRows.length} · ${sizeAll ? Math.floor((sentAll / sizeAll) * 100) : 0}%` : upRows.length ? `다 올라갔어요 (${doneN}개)` : "";
+  // Tim 2026-12-12: a file that stopped used to read "다 올라갔어요 (0개)" on the 고르기 screen, as if all was well
+  const stoppedN = upRows.filter((r) => (r.state === "stop" || r.state === "error") && !items.find((x) => x.key === r.key)?.dropped).length;
+  const progress = busy
+    ? `올리는 중 ${doneN}/${upRows.length} · ${sizeAll ? Math.floor((sentAll / sizeAll) * 100) : 0}%`
+    : stoppedN
+      ? `올리지 못한 파일이 ${stoppedN}개 있어요`
+      : upRows.length
+        ? `다 올라갔어요 (${doneN}개)`
+        : "";
 
   if (picking)
     return (
@@ -359,6 +374,7 @@ export function ClipUpload({
           finishing={finishing}
           keepDays={keepDays}
           progress={progress}
+          stopped={stoppedN}
         />
       </div>
     );

@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
 import { logEvent } from "@/lib/flow";
 import { diskRoot, fileInfo, newKey, removeFile, usesBlob } from "@/lib/storage";
-import { R2_PREFIX, r2Abort, r2Finish, r2Parts, r2SignParts, r2Start, usesR2 } from "@/lib/r2";
+import { R2_PREFIX, ensureR2Cors, r2Abort, r2Finish, r2Parts, r2SignParts, r2Start, usesR2 } from "@/lib/r2";
 import { CLIP_MAX_BYTES, CLIP_MAX_FILES, CLIP_MAX_VIDEO_SEC, CLIP_PART_BYTES, clipMime, kindOfMime } from "@/lib/clips/common";
 
 /**
@@ -24,6 +24,7 @@ import { CLIP_MAX_BYTES, CLIP_MAX_FILES, CLIP_MAX_VIDEO_SEC, CLIP_PART_BYTES, cl
  *   POST {action:"done", id}    → checks the file is all there; status "uploaded"
  *   POST {action:"pick", id, pieces:[{in,out}…]} → DEC-053: the parts the customer picked in this file
  *   POST {action:"remove", id}  → takes a file out (only while uploading; also the picker's [이 영상 빼기])
+ *   POST {action:"fail", id?, step, msg} → the browser could not send a file (logged, so we can see why; Tim 2026-12-12)
  * Only the customer's own link, only while the story is at 1 영상 올리기.
  */
 async function story(token: string) {
@@ -85,6 +86,13 @@ export async function POST(req: Request, ctx: RouteContext<"/api/p/[token]/clip"
   const action = String(body.action ?? "");
   if (p.status !== "clips_upload") return bad("지금은 영상을 올릴 수 없어요.", 409);
 
+  if (action === "fail") {
+    // Tim 2026-12-12: an upload that stops in the phone left no trace; now the reason is in the logs
+    const s = (x: unknown, n: number) => String(x ?? "").replace(/[\r\n]+/g, " ").slice(0, n);
+    console.error(`[clip upload failed] project=${p.id} clip=${s(body.id, 40)} step=${s(body.step, 20)} file=${s(body.name, 80)} size=${s(body.size, 16)} msg=${s(body.msg, 200)} ua=${s(req.headers.get("user-agent"), 160)}`);
+    return NextResponse.json({ ok: true });
+  }
+
   if (action === "start") {
     const name = String(body.name ?? "").slice(0, 200) || "file";
     const size = Number(body.size);
@@ -119,6 +127,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/p/[token]/clip"
     if (clip === null) return bad(`한 편에 ${CLIP_MAX_FILES}개까지예요. 골라서 올려 주세요.`, 413);
     if (clip === "long") return bad(`영상은 모두 합쳐 ${CLIP_MAX_VIDEO_SEC / 60}분까지예요. 골라서 올려 주세요.`, 413);
     if (usesR2() && clip.key.startsWith(R2_PREFIX)) {
+      await ensureR2Cors();
       // R2: one multipart upload per file, kept on the clip so a break can go on where it stopped
       const up = (clip.upload ?? {}) as { uploadId?: string; lastModified?: number | null };
       let parts = up.uploadId ? await r2Parts(clip.key, up.uploadId) : null;

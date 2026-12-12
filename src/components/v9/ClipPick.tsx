@@ -75,6 +75,7 @@ export function ClipPick({
   finishing,
   keepDays,
   progress,
+  stopped = 0,
 }: {
   items: PickItem[];
   at: number; // items.length = the summary
@@ -87,6 +88,8 @@ export function ClipPick({
   finishing: string; // "" or what the customer waits for (the uploads still going, or a problem)
   keepDays: number;
   progress: string;
+  /** files that could not be sent (Tim 2026-12-12): said at the top, with the way to the list */
+  stopped?: number;
 }) {
   const [agree, setAgree] = useState(false);
   const it = items[at];
@@ -164,6 +167,14 @@ export function ClipPick({
           </button>
         )}
       </div>
+      {stopped > 0 && (
+        <div className="k-warn" role="alert" style={{ marginBottom: 10 }}>
+          영상 {stopped}개가 올라가지 않았어요.{" "}
+          <button type="button" className="k-link" onClick={onClose}>
+            올린 파일 목록 보기
+          </button>
+        </div>
+      )}
 
       {!it ? (
         <div className="k-pick-end">

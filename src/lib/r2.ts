@@ -8,9 +8,11 @@ import {
   CompleteMultipartUploadCommand,
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
+  GetBucketCorsCommand,
   GetObjectCommand,
   HeadObjectCommand,
   ListPartsCommand,
+  PutBucketCorsCommand,
   S3Client,
   UploadPartCommand,
   type Part,
@@ -116,4 +118,47 @@ export async function r2Remove(key: string) {
 
 export async function r2SignedGet(key: string, minutes = 60) {
   return getSignedUrl(s3(), new GetObjectCommand({ Bucket: bucket(), Key: key }), { expiresIn: minutes * 60 });
+}
+
+/**
+ * Tim 2026-12-12 (아이폰에서 고른 영상이 안 올라감): the browser PUTs each part straight to R2 from
+ * www.sayandkeep.com, so the bucket needs a CORS rule that lets this site PUT; without it every part fails in the
+ * browser and nothing reaches R2. Checked once per server start, added when missing. If the R2 token may not read or
+ * change the bucket's settings, the log says so and the rule has to be added in the Cloudflare dashboard
+ * (R2 → sayandkeep-clips → Settings → CORS Policy).
+ */
+export const R2_CORS_ORIGINS = ["https://www.sayandkeep.com", "https://sayandkeep.com"];
+let corsChecked: Promise<void> | null = null;
+export function ensureR2Cors() {
+  corsChecked ??= (async () => {
+    try {
+      const now = await s3()
+        .send(new GetBucketCorsCommand({ Bucket: bucket() }))
+        .then((r) => r.CORSRules ?? [])
+        .catch((e: { name?: string }) => {
+          if (e?.name === "NoSuchCORSConfiguration") return [];
+          throw e;
+        });
+      const ok = R2_CORS_ORIGINS.every((o) =>
+        now.some((r) => (r.AllowedMethods ?? []).map((m) => m.toUpperCase()).includes("PUT") && (r.AllowedOrigins ?? []).some((x) => x === "*" || x === o)),
+      );
+      if (ok) return;
+      await s3().send(
+        new PutBucketCorsCommand({
+          Bucket: bucket(),
+          CORSConfiguration: {
+            CORSRules: [
+              ...now,
+              { AllowedOrigins: R2_CORS_ORIGINS, AllowedMethods: ["PUT", "GET", "HEAD"], AllowedHeaders: ["Content-Type"], ExposeHeaders: ["ETag"], MaxAgeSeconds: 3600 },
+            ],
+          },
+        }),
+      );
+      console.log("[r2] CORS rule for the site added to the clips bucket");
+    } catch (e) {
+      const err = e as { name?: string; message?: string };
+      console.error(`[r2] could not check or set the clips bucket's CORS (${err?.name ?? "error"}: ${err?.message ?? ""}). Add it in the Cloudflare dashboard.`);
+    }
+  })();
+  return corsChecked;
 }
