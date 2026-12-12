@@ -418,6 +418,10 @@ export function WordsSheet({
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
   const [refused, setRefused] = useState<string | null>(null);
+  // Tim 2026-12-11: a page opened before a new version of the site went up cannot reach the server any more
+  // (the request comes back "not found"). The words are kept on this phone and the customer opens the page again.
+  const [stale, setStale] = useState(false);
+  const k = `${pid}:words:${title}`;
   return (
     <>
       <button type="button" className={className} onClick={() => setOpen(true)}>{label}</button>
@@ -426,12 +430,20 @@ export function WordsSheet({
         {hint && <p className="k-mute k-small" style={{ margin: 0 }}>{hint}</p>}
         <SayOrWrite
           token={token}
-          k={`${pid}:words:${title}`}
+          k={k}
           busy={pending}
           onWords={(w) =>
             start(async () => {
               setRefused(null);
-              const r = await act(w);
+              setStale(false);
+              let r: void | { refused?: string };
+              try {
+                r = await act(w);
+              } catch {
+                localStorage.setItem(`sk_text:${k}`, w);
+                setStale(true);
+                return;
+              }
               // Tim 2026-12-06: a request for an illegal or immoral picture is refused, and at 6 영상 확인 one that is not
               // a picture (e-mail Tim) or names no scene: the sheet stays open with the reason
               if (r && r.refused) return setRefused(r.refused);
@@ -441,6 +453,12 @@ export function WordsSheet({
           }
         />
         {refused && <p className="k-warn">{refused}</p>}
+        {stale && (
+          <>
+            <p className="k-warn">보내지 못했어요. 화면을 새로 열고 [보내기]를 한 번 더 눌러 주세요. 하신 말씀은 그대로 남아 있어요.</p>
+            <button type="button" className="k-btn k-primary" onClick={() => location.reload()}>화면 새로 열기</button>
+          </>
+        )}
         <button type="button" className="k-btn k-white" onClick={() => setOpen(false)}>닫기</button>
       </Sheet>
     </>
