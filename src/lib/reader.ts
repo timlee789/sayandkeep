@@ -38,3 +38,17 @@ export function readingSize(sec: number) {
   const blocks = Math.max(1, Math.ceil(sec / 30));
   return { blocks, minutes: Math.ceil((blocks * 1.6) / 5) * 5 };
 }
+
+/**
+ * Who may read the script, by service (A7 누가 읽어 드릴까요?). The first is the default.
+ * - 2 내가 말하는 영상 (service "talk"): the customer's own voice only — as said, or read again.
+ * - 말하는 영상 begun before the 7 steps: no 성우 either; nothing to choose without a usable recording.
+ * - everything else (이야기 그림 영상, and 말하는 영상 in 7 steps): 성우 first, then the customer's voice.
+ * possible: the customer's recording can be used as it is (ownVoicePossible).
+ */
+export function readerOptions(p: { service: string | null; videoKind: string | null; steps7: boolean | null }, possible: boolean): Reader[] {
+  const own: Reader[] = possible ? ["self_original", "self_read"] : ["self_read"];
+  if (p.service === "talk") return own;
+  if (p.videoKind === "talking" && !p.steps7) return possible ? ["self_original", "self_read"] : [];
+  return ["typecast", ...own];
+}

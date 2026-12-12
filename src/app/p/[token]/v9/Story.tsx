@@ -1,28 +1,23 @@
 import { db } from "@/lib/db";
-import { Icon } from "@/components/v9/Icons";
 import { redirect } from "next/navigation";
 import type { resolveToken } from "@/lib/access";
 import { Shell, Waiting, type Back } from "@/components/v9/Shell";
 import { stepOf } from "@/lib/status";
-import { ConfirmButton, SheetButton, Submit } from "@/components/v9/Client";
-import { AutoRefresh, Recorder } from "@/components/v9/Recorder";
-import { readSeconds, readingText, RECORD_MAX_SEC, RECORD_NOTICE_SEC, showMinutes, storySeconds } from "@/lib/story";
-import { backOwn, backTelling, backUnclear, doneTelling, dropLastStory, pickNarrator, pickTeller, tryAgain, useOwnWords, usePolished, writeStory, askPolish } from "../v9actions";
-import { KeepText } from "@/components/v9/Keep";
-import { UnclearCard } from "./Parts";
+import { Submit } from "@/components/v9/Client";
+import { AutoRefresh } from "@/components/v9/Recorder";
+import { backOwn, backTelling, backUnclear, tryAgain } from "../v9actions";
 import { ScenesStage, VideoStage } from "./Later";
-import { LookStage, MakingWait } from "./Look";
+import { LookStage } from "./Look";
+import { MakingWait } from "./MakingWait";
 import { ReadingStage } from "./Reading";
 import { DeliveredStage, PicturesStage } from "./Pictures";
 import { PhotosStage } from "./Photos";
 import { screenC } from "@/lib/talking";
-import { EditText } from "./EditText";
 import { V9Clips } from "./Clips";
+import { TellingStage } from "./Telling";
+import { TEXT_STATUSES, TextStage } from "./TextReview";
 import { LOOK_STATUSES, MAKING_STATUSES } from "@/lib/look";
-import { asKind, scriptPrice, type VideoKind } from "@/lib/price";
-import { NARRATOR, ONE_STEP_MAX_SEC, oneStep } from "@/lib/oneStep";
-import { voiceFile, voiceOf } from "@/lib/voices";
-import { dollars } from "@/lib/customer";
+import { oneStep } from "@/lib/oneStep";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 
@@ -47,7 +42,6 @@ const WAIT: Record<string, [string, string]> = {
   scenario_failed: ["담당자가 확인하고 있어요", "조금 늦어지고 있어요. 다 되면 알려 드릴게요."],
   video_failed: ["담당자가 확인하고 있어요", "조금 늦어지고 있어요. 다 되면 알려 드릴게요."],
 };
-const DECIDE7 = "정하시면 다음은 읽을 목소리와 영상 준비예요. 그 뒤에는 글을 바꿀 수 없어요.";
 const AUTO = new Set(["hearing", "own_making", "polishing", "fixing", "scenario_generating", "scenario_revising", "scene_preparing", "scenario_approved", "video_rendering"]);
 
 export async function V9Story({ token, found, sp }: { token: string; found: Found; sp: Record<string, string | string[] | undefined> }) {
@@ -127,178 +121,9 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
     }
   }
 
-  // ① 이야기 · 본론 녹음 — one screen the whole time (Tim 2026-12-04): each recording is saved at once,
-  // the big button becomes [이어서 말하기], the last one can be heard or redone here. No photos here
-  // (one photo of the main person comes later, DEC-035).
-  if (status === "telling") {
-    const [n, used, all, voices] = await Promise.all([
-      db.telling.count({ where: { projectId: project.id, part: "story", excluded: false } }),
-      storySeconds(project.id),
-      // Tim 2026-12-11: everything said so far, oldest first, so a customer coming back sees where they left off
-      db.telling.findMany({ where: { projectId: project.id, part: "story", excluded: false }, orderBy: { createdAt: "asc" } }),
-      db.telling.count({ where: { projectId: project.id, part: "story", excluded: false, kind: "voice" } }),
-    ]);
-    const last = all.at(-1);
-    // Tim 2026-12-11 이야기 넣기 (lib/oneStep.ts): the way the first part was given decides — 말 = 내 목소리, 글 = 성우
-    const one = oneStep(project);
-    const mode = one ? (project.service === "talk" ? "voice" : (all[0]?.kind ?? null)) : null;
-    const canSay = !one || mode !== "text";
-    const canWrite = !one || mode !== "voice";
-    const narrator = one && mode === "text" ? voiceOf(project.voicePick) : null;
-    const left = (one ? ONE_STEP_MAX_SEC : RECORD_MAX_SEC) - used;
-    const usedMin = Math.floor(used / 60);
-    const perTake = Math.min(600, left);
-    return frame(
-      <>
-        {/* Tim 2026-12-06: no guide text here — the step name says it; only a topic chosen earlier is shown */}
-        {project.topic && <h1>‘{project.topic}’,<br />말씀해 주세요</h1>}
-        {left <= 0 ? (
-          <p className="k-warn">
-            이 이야기는 녹음을 30분까지 받아요. 다 채우셨어요. 아래 [다 했어요]를 눌러 주세요. 남은 이야기는 다음 편에서 하시면 돼요.
-          </p>
-        ) : (
-          used >= RECORD_NOTICE_SEC && (
-            <p className="k-note">
-              벌써 {usedMin}분 말씀하셨어요. 영상 한 편에는 충분해요. 더 하실 이야기는 다음 편으로 남겨 두셔도 돼요.
-            </p>
-          )
-        )}
-        {last && (
-          <section className="k-sofar" aria-label="지금까지 하신 이야기">
-            <div className="k-saved">
-              <span className="k-saved-ic" aria-hidden>
-                <Icon name="check" />
-              </span>
-              <b className="k-saved-t">
-                지금까지 하신 이야기 · {n}번{used >= 60 ? ` · ${usedMin}분` : ""}
-              </b>
-            </div>
-            <ol className="k-sofar-list">
-              {all.map((t, i) => (
-                <li key={t.id}>
-                  <span className="k-sofar-n">{i + 1}</span>
-                  <div className="k-sofar-b">
-                    {t.kind === "voice" ? (
-                      <>
-                        <span className="k-mute k-small">말씀{t.durationSec ? ` · ${t.durationSec >= 60 ? `${Math.floor(t.durationSec / 60)}분 ` : ""}${t.durationSec % 60 ? `${t.durationSec % 60}초` : ""}` : ""}</span>
-                        <audio controls preload="none" src={`/api/file/voice/${t.id}?t=${encodeURIComponent(token)}`} aria-label={`${i + 1}번째 말씀 듣기`} />
-                        {t.text && <p className="k-sofar-text">{t.text}</p>}
-                      </>
-                    ) : (
-                      <p className="k-sofar-text">{t.text}</p>
-                    )}
-                    {t.id === last.id && (
-                      <ConfirmButton
-                        className="k-tlink"
-                        label="이것 지우기"
-                        title={last.kind === "voice" ? "마지막 녹음을 지울까요?" : "마지막에 쓴 글을 지울까요?"}
-                        body="지운 것은 글로 만들 때 쓰지 않아요. 그 앞의 말씀은 그대로 있어요."
-                        yes="네, 지울게요"
-                        action={dropLastStory.bind(null, token, last.id)}
-                      />
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </section>
-        )}
-        {one ? (
-          <div className="k-say">
-            {canSay && left > 0 && (
-              <div className="k-way">
-                <Recorder token={token} part="story" maxSec={perTake} autoSend small label={last ? "이어서 말하기" : "말로 하기"} />
-                {!last && <p className="k-way-note"><Icon name="mic" /> 내 목소리가 그대로 영상에 들어가요</p>}
-              </div>
-            )}
-            {canWrite && (
-              <div className="k-way">
-                <WriteSheet k={`${project.id}:story`} title="글로 써 주세요" label={last ? "이어서 쓰기" : "글로 쓰기"} action={writeStory.bind(null, token)} placeholder="생각나는 대로 적으시면 돼요." />
-                {!last && <p className="k-way-note"><Icon name="pen" /> 성우가 읽어 드려요</p>}
-              </div>
-            )}
-          </div>
-        ) : (
-          /* Tim 2026-12-06: [말로 대본작성] over [글로 대본작성], the same size (no big round mic) */
-          <div className="k-say">
-            {left > 0 && <Recorder token={token} part="story" maxSec={perTake} autoSend small label="말로 대본작성" />}
-            <WriteSheet k={`${project.id}:story`} title="글로 써 주세요" label="글로 대본작성" action={writeStory.bind(null, token)} placeholder="생각나는 대로 적으시면 돼요." />
-          </div>
-        )}
-        {/* Tim 2026-12-11 (가): a written story — only 남자 / 여자 for the 성우, with a sample to hear */}
-        {one && mode === "text" && (
-          <section className="k-narr" aria-label="읽어 드릴 성우 목소리">
-            <b>읽어 드릴 성우 목소리</b>
-            <div className="k-narr-row">
-              {(["m", "f"] as const).map((g) => {
-                const v = voiceOf(NARRATOR[g])!;
-                const on = narrator?.key === v.key;
-                return (
-                  <div key={g} className={`k-narr-opt${on ? " on" : ""}`}>
-                    <audio controls preload="none" src={voiceFile(v)} aria-label={`${g === "m" ? "남자" : "여자"} 목소리 들어 보기`} />
-                    <form action={pickNarrator.bind(null, token, g)}>
-                      <Submit className={`k-btn ${on ? "k-primary" : "k-white"}`}>
-                        {on && <Icon name="check" />} {g === "m" ? "남자 목소리" : "여자 목소리"}
-                      </Submit>
-                    </form>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        )}
-        {/* Tim 2026-12-11: said in one's own voice (그림 영상) — 남자 / 여자, so the person in the pictures matches the voice */}
-        {one && mode === "voice" && last && project.videoKind !== "talking" && (
-          <section className="k-narr" aria-label="말씀하신 분">
-            <b>말씀하신 분은요?</b>
-            <div className="k-narr-row">
-              {(["m", "f"] as const).map((g) => (
-                <form key={g} action={pickTeller.bind(null, token, g)}>
-                  <Submit className={`k-btn ${project.tellerGender === g ? "k-primary" : "k-white"}`}>
-                    {project.tellerGender === g && <Icon name="check" />} {g === "m" ? "남자" : "여자"}
-                  </Submit>
-                </form>
-              ))}
-            </div>
-            <p className="k-mute k-small" style={{ margin: 0 }}>그림 속 주인공을 맞춰 그려요.</p>
-          </section>
-        )}
-        {/* Tim 2026-12-06: the next step sits right under [글로 대본작성] (not at the bottom), in its own shape and colour */}
-        {n > 0 && one ? (
-          mode === "text" && !narrator ? (
-            <p className="k-mute k-small" style={{ textAlign: "center" }}>성우 목소리를 고르시면 다음 단계로 갈 수 있어요.</p>
-          ) : mode === "voice" && project.videoKind !== "talking" && !project.tellerGender ? (
-            <p className="k-mute k-small" style={{ textAlign: "center" }}>남자인지 여자인지 고르시면 다음 단계로 갈 수 있어요.</p>
-          ) : (
-            <ConfirmButton
-              className="k-btn k-next"
-              label={DONE_TELLING}
-              title="이대로 영상에 쓸까요?"
-              body={mode === "voice" ? "녹음하신 목소리를 그대로 영상에 넣어요. 그 뒤에는 이야기를 바꿀 수 없어요." : `쓰신 글을 성우(${narrator?.gender === "m" ? "남자" : "여자"} 목소리)가 읽어요. 그 뒤에는 글을 바꿀 수 없어요.`}
-              yes="네, 이대로 할게요"
-              no="더 할게요"
-              action={doneTelling.bind(null, token)}
-            />
-          )
-        ) : n > 0 &&
-          (voices > 0 ? (
-            <ConfirmButton
-              className="k-btn k-next"
-              label={DONE_TELLING}
-              title="글로 만들어 보여 드릴까요?"
-              body="말씀을 글로 옮기고, 잘 안 들린 곳은 먼저 여쭤 볼게요."
-              yes="네, 부탁해요"
-              no="더 할게요"
-              action={doneTelling.bind(null, token)}
-            />
-          ) : (
-            <form action={doneTelling.bind(null, token)}>
-              <Submit className="k-btn k-next">{DONE_TELLING}</Submit>
-            </form>
-          ))}
-      </>,
-    );
-  }
+  // ① 이야기 넣기 (Telling.tsx)
+  if (status === "telling") return <TellingStage token={token} found={found} frame={frame} />;
+
 
   // ③ 그림 (design v4): 그림체 · 사진 한 장 · 마지막 확인 → then one waiting screen until the video.
   // Every story still being made is v4 (Tim 2026-12-12: none of the older way left in progress); the older way's
@@ -341,155 +166,12 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
     );
   }
 
-  // ② A2 잘 안 들린 곳 확인
-  if (status === "unclear") {
-    const spots = await db.unclearSpot.findMany({ where: { projectId: project.id }, orderBy: { order: "asc" } });
-    const i = spots.findIndex((s) => s.status === "open");
-    const spot = spots[i];
-    if (!spot) return frame(<><AutoRefresh /><Waiting title="말씀을 글로 정리하고 있어요" /></>);
-    return frame(
-      <UnclearCard
-        token={token}
-        index={i}
-        total={spots.length}
-        spot={{ id: spot.id, heard: spot.heard, sentence: spot.sentence, whole: spot.whole, startSec: spot.startSec, endSec: spot.endSec }}
-        audio={`/api/file/voice/${spot.tellingId}?t=${encodeURIComponent(token)}`}
-      />,
-    );
-  }
-
-  // ② B1 말씀하신 글 · 다듬을까요? — the text can be edited by hand first (Tim 2026-12-04)
-  if (status === "own_review") {
-    const own = await readingText(project.id);
-    if (!own) return frame(<><AutoRefresh /><Waiting title="말씀을 글로 정리하고 있어요" /></>);
-    const all = own.paragraphs.map((p) => p.text).join(" ");
-    const sec = readSeconds(all);
-    const said = (await db.telling.count({ where: { projectId: project.id, part: "story", excluded: false, kind: "voice" } })) > 0;
-    return frame(
-      <>
-        {/* Tim 2026-12-06: no note above the text and no question under it — the two buttons say it */}
-        <h1>{said ? "말씀하신 글" : "쓰신 글"}</h1>
-        <EditText
-          title={project.topic ?? ""}
-          initial={own.paragraphs.map((p) => p.text).join("\n\n")}
-          foot={
-            <p className="k-time">
-              <LengthLine sec={sec} target={project.targetSec} kind={project.steps7 ? asKind(project.videoKind) : null} />
-            </p>
-          }
-          choices={[
-            { label: "✨ AI가 다듬어 주세요", action: askPolish.bind(null, token), primary: true },
-            {
-              label: "🗣 이대로 쓸게요",
-              action: useOwnWords.bind(null, token),
-              confirm: { title: "이 글로 정할까요?", body: project.steps7 ? DECIDE7 : "정하시면 이 글로 영상을 만들기 시작해요. 그 뒤에는 글을 바꿀 수 없어요.", yes: "네, 정할게요" },
-            },
-          ]}
-        />
-      </>,
-    );
-  }
-
-  // ② B2 (v4, Tim 2026-12-04): the polished text at once, ready to edit by hand, then decide. No Tim check, no opinion rounds.
-  if (status === "draft_customer_review") {
-    const draft = await readingText(project.id);
-    if (!draft) return frame(<><AutoRefresh /><Waiting title="글을 준비하고 있어요" /></>);
-    const own = await db.draft.findFirst({ where: { projectId: project.id, kind: "own" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } });
-    const sec = readSeconds(draft.paragraphs.map((p) => p.text).join(" "));
-    return frame(
-      <>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-          <h1>다듬은 글 · 어떠세요?</h1>
-          {own && (
-            <SheetButton label="말씀하신 글 보기" className="k-link">
-              <h3>말씀하신 글</h3>
-              <TextView title={project.topic ?? ""} paragraphs={own.paragraphs.map((p) => p.text)} />
-            </SheetButton>
-          )}
-        </div>
-        {draft.aiNote && (
-          <div className="k-note">
-            <b>AI가 한 일</b>
-            {draft.aiNote}
-          </div>
-        )}
-        <EditText
-          title={draft.title || project.topic || ""}
-          initial={draft.paragraphs.map((p) => p.text).join("\n\n")}
-          foot={<p className="k-time"><LengthLine sec={sec} target={project.targetSec} kind={project.steps7 ? asKind(project.videoKind) : null} /></p>}
-          choices={[
-            {
-              label: "좋아요, 이 글로 할게요",
-              action: usePolished.bind(null, token),
-              primary: true,
-              confirm: { title: "이 글로 정할까요?", body: project.steps7 ? DECIDE7 : "정하시면 이 글로 영상을 만들기 시작해요. 그 뒤에는 글을 바꿀 수 없어요.", yes: "네, 정할게요" },
-            },
-            {
-              label: "다듬지 않고 말씀 그대로 쓸게요",
-              action: useOwnWords.bind(null, token),
-              link: true,
-              withText: false,
-              confirm: { title: "말씀 그대로 정할까요?", body: "다듬기 전의 말씀하신 글로 영상을 만들기 시작해요. 그 뒤에는 글을 바꿀 수 없어요.", yes: "네, 정할게요" },
-            },
-          ]}
-        />
-      </>,
-    );
-  }
+  // ② 글 확인 (TextReview.tsx)
+  if (TEXT_STATUSES.includes(status)) return <TextStage token={token} found={found} frame={frame} />;
 
   // ③ 장면 · ④ 영상
   if (step === 2) return <ScenesStage token={token} found={found} who={who} sp={sp} exit={exit} />;
   if (step === 3) return <VideoStage token={token} found={found} who={who} exit={exit} />;
 
   return frame(<Waiting title="잠시만 기다려 주세요" body="담당자가 확인하고 있어요." />);
-}
-
-function TextView({ title, paragraphs }: { title: string; paragraphs: string[] }) {
-  return (
-    <div className="k-text">
-      <p style={{ fontWeight: 800 }}>{title}</p>
-      {paragraphs.map((p, i) => (
-        <p key={i}>{p}</p>
-      ))}
-    </div>
-  );
-}
-
-/** Tim 2026-12-06: the way out of 1 대본 작성 — a check, the words, an arrow. */
-const DONE_TELLING = (
-  <>
-    <Icon name="check" /> 다 했어요 · 다음 단계로 <Icon name="chev" />
-  </>
-);
-
-function WriteSheet({ k, title, label = "글로 쓰기", action, placeholder }: { k: string; title: string; label?: string; action: (f: FormData) => Promise<void>; placeholder?: string }) {
-  return (
-    <SheetButton label={<><Icon name="pen" /> {label}</>} closeOnSubmit>
-      <h3>{title}</h3>
-      <form action={action} className="k-stack">
-        <KeepText k={k} placeholder={placeholder} />
-        <Submit>보내기</Submit>
-      </form>
-    </SheetButton>
-  );
-}
-
-/** DEC-039: the text as a video is about N minutes; longer than the length paid for → we ask once it is decided. */
-function LengthLine({ sec, target, kind }: { sec: number; target: number; kind: VideoKind | null }) {
-  // DEC-043: a 7-step story pays by the script length — show the price, and the 10-minute limit
-  if (kind) {
-    const price = scriptPrice(kind, sec);
-    return (
-      <>
-        영상으로 대략 {showMinutes(sec)} · <b style={{ display: "inline" }}>{dollars(price.cents)}</b>
-        {price.over && <b style={{ display: "block", marginTop: 4 }}>영상은 10분까지예요. 글을 조금 줄여 주세요.</b>}
-      </>
-    );
-  }
-  return (
-    <>
-      영상으로 대략 {showMinutes(sec)} · 고르신 길이는 {showMinutes(target)}까지
-      {sec > target + 20 && <b style={{ display: "block", marginTop: 4 }}>고르신 길이보다 길어요. 정하시면 어떻게 할지 여쭤 볼게요.</b>}
-    </>
-  );
 }
