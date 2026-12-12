@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
 import { logEvent } from "@/lib/flow";
 import { diskRoot, fileInfo, newKey, removeFile, usesBlob } from "@/lib/storage";
-import { R2_PREFIX, ensureR2Cors, r2Abort, r2Finish, r2Parts, r2SignParts, r2Start, usesR2 } from "@/lib/r2";
+import { R2_PREFIX, r2Abort, r2Finish, r2Parts, r2SignParts, r2Start, usesR2 } from "@/lib/r2";
 import { CLIP_MAX_BYTES, CLIP_MAX_FILES, CLIP_MAX_VIDEO_SEC, CLIP_PART_BYTES, clipMime, kindOfMime } from "@/lib/clips/common";
 
 /**
@@ -127,7 +127,6 @@ export async function POST(req: Request, ctx: RouteContext<"/api/p/[token]/clip"
     if (clip === null) return bad(`한 편에 ${CLIP_MAX_FILES}개까지예요. 골라서 올려 주세요.`, 413);
     if (clip === "long") return bad(`영상은 모두 합쳐 ${CLIP_MAX_VIDEO_SEC / 60}분까지예요. 골라서 올려 주세요.`, 413);
     if (usesR2() && clip.key.startsWith(R2_PREFIX)) {
-      await ensureR2Cors();
       // R2: one multipart upload per file, kept on the clip so a break can go on where it stopped
       const up = (clip.upload ?? {}) as { uploadId?: string; lastModified?: number | null };
       let parts = up.uploadId ? await r2Parts(clip.key, up.uploadId) : null;
