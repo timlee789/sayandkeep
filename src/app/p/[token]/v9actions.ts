@@ -8,22 +8,14 @@ import { Prisma } from "@/generated/prisma/client";
 import { resolveToken } from "@/lib/access";
 import { logEvent } from "@/lib/flow";
 import {
-  answerFix,
   answerUnclear,
   approveText,
   backFromUnclear,
   backToOwn,
   backToTelling,
-  backToTopic,
-  stopFixes,
   unparkPolished,
-  confirmTopic,
-  findFixes,
-  heardTopic,
   makeOwn,
   polish,
-  redoFix,
-  sendOpinion,
   startHearing,
   startScenario,
   keepShort,
@@ -63,28 +55,6 @@ async function ctx(token: string, ...statuses: string[]) {
 const text = (f: FormData, k = "text", max = 20000) => String(f.get(k) ?? "").trim().slice(0, max);
 
 // ① 이야기 ---------------------------------------------------------------
-
-/** ✍ 주제를 글로 쓰기 */
-export async function writeTopic(token: string, formData: FormData) {
-  const { project, participant } = await ctx(token, "telling");
-  const t = text(formData, "text", 2000);
-  if (!t) return;
-  const telling = await db.telling.create({ data: { projectId: project.id, participantId: participant.id, kind: "text", part: "topic", text: t } });
-  await heardTopic(project.id, telling.id);
-  refresh();
-}
-
-export async function sayTopicAgain(token: string) {
-  const { project } = await ctx(token, "telling");
-  await db.scopeItem.deleteMany({ where: { projectId: project.id, key: "what", confirmed: false } });
-  refresh();
-}
-
-export async function useTopic(token: string) {
-  const { project } = await ctx(token, "telling");
-  await confirmTopic(project.id);
-  refresh();
-}
 
 /** ✍ 이야기를 글로 쓰기 */
 export async function writeStory(token: string, formData: FormData) {
@@ -196,32 +166,6 @@ export async function askPolish(token: string, formData?: FormData) {
     await db.project.update({ where: { id: project.id }, data: { status: "polishing" } });
     after(() => polish(project.id));
   }
-  refresh();
-}
-
-/** C — the opinion (typed, or said and written down by the recorder). */
-export async function giveOpinion(token: string, words: string, sentenceNo: number | null) {
-  const { project } = await ctx(token, "draft_customer_review");
-  const w = words.trim();
-  if (!w) return;
-  const id = await sendOpinion(project.id, w, sentenceNo);
-  if (id) after(() => findFixes(project.id, id));
-  refresh();
-}
-
-/** D [좋아요] / [여기가 아니에요] */
-export async function fixAnswer(token: string, fixId: string, answer: "ok" | "wrong"): Promise<"next" | "done" | "pick" | "gone"> {
-  const { project } = await ctx(token, "fix_review");
-  const r = await answerFix(project.id, fixId, answer);
-  refresh();
-  return r;
-}
-
-/** D [다르게 고쳐 주세요] */
-export async function fixAgain(token: string, fixId: string, words: string) {
-  const { project } = await ctx(token, "fix_review");
-  if (!words.trim()) return;
-  await redoFix(project.id, fixId, words.trim().slice(0, 1000));
   refresh();
 }
 
@@ -876,11 +820,6 @@ export async function videoComment(token: string, words: string): Promise<{ refu
 
 // "‹ 이전" ------------------------------------------------------------------
 
-export async function backTopic(token: string) {
-  const { project } = await ctx(token, "telling");
-  await backToTopic(project.id);
-  refresh();
-}
 export async function backUnclear(token: string) {
   const { project } = await ctx(token, "unclear");
   await backFromUnclear(project.id);
@@ -894,11 +833,6 @@ export async function backTelling(token: string) {
 export async function backOwn(token: string) {
   const { project } = await ctx(token, "draft_customer_review");
   await backToOwn(project.id);
-  refresh();
-}
-export async function backFixes(token: string) {
-  const { project } = await ctx(token, "fix_review");
-  await stopFixes(project.id);
   refresh();
 }
 

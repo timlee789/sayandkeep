@@ -6,10 +6,10 @@ import { Shell, Waiting, type Back } from "@/components/v9/Shell";
 import { stepOf } from "@/lib/status";
 import { ConfirmButton, SheetButton, Submit } from "@/components/v9/Client";
 import { AutoRefresh, Recorder } from "@/components/v9/Recorder";
-import { numbered, openFixes, readSeconds, readingText, RECORD_MAX_SEC, RECORD_NOTICE_SEC, showMinutes, storySeconds } from "@/lib/story";
-import { backFixes, backOwn, backTelling, backTopic, backUnclear, doneTelling, dropLastStory, pickNarrator, pickTeller, sayTopicAgain, tryAgain, useOwnWords, usePolished, useTopic, writeStory, writeTopic, askPolish } from "../v9actions";
+import { readSeconds, readingText, RECORD_MAX_SEC, RECORD_NOTICE_SEC, showMinutes, storySeconds } from "@/lib/story";
+import { backOwn, backTelling, backUnclear, doneTelling, dropLastStory, pickNarrator, pickTeller, tryAgain, useOwnWords, usePolished, writeStory, askPolish } from "../v9actions";
 import { KeepText } from "@/components/v9/Keep";
-import { FixCard, OpinionArea, PhotoUpload, UnclearCard } from "./Parts";
+import { UnclearCard } from "./Parts";
 import { ScenesStage, VideoStage } from "./Later";
 import { LookStage, MakingWait } from "./Look";
 import { ReadingStage } from "./Reading";
@@ -61,10 +61,8 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
     unclear: backUnclear.bind(null, token),
     own_review: backTelling.bind(null, token),
     draft_customer_review: backOwn.bind(null, token),
-    fix_review: backFixes.bind(null, token),
   };
-  const v4 = project.making === "v4";
-  const back: Back = status === "telling" ? (project.topic && !v4 ? backTopic.bind(null, token) : exit) : (BACK[status] ?? exit);
+  const back: Back = status === "telling" ? exit : (BACK[status] ?? exit);
   const frame = (children: React.ReactNode, foot?: React.ReactNode) => (
     <Shell who={who} step={step} foot={foot} back={back} map={{ token, status, hasTopic: Boolean(project.topic), account: Boolean(project.accountId), making: project.making }}>
       {children}
@@ -129,47 +127,12 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
     }
   }
 
-  // ① 이야기 · 주제 말하기 — older stories only. v4 (Tim 2026-12-04): one page; the AI names the topic from the story.
-  if (status === "telling" && !project.topic && !v4) {
-    const cand = await db.scopeItem.findUnique({ where: { projectId_key: { projectId: project.id, key: "what" } } });
-    const heard = cand?.value && !cand.confirmed ? cand.value : null;
-    return frame(
-      <>
-        <h1 style={{ fontSize: "calc(var(--fs) * 1.1)" }}>오늘 이야기할 주제를 말씀해 주세요</h1>
-        <p className="k-mute" style={{ margin: 0 }}>
-          한두 마디로 짧게요.
-          <br />예: ‘자식들에게 하고 싶은 말’
-        </p>
-        {!project.topic && <p className="k-note" style={{ marginTop: 12 }}>🎤 주제는 <strong>30초까지</strong> 녹음돼요.</p>}
-        {heard ? (
-          <>
-            <p className="k-mute" style={{ margin: "22px 0 0" }}>이렇게 받아 적었어요</p>
-            <div className="k-q" style={{ fontSize: "calc(var(--fs) * 1.15)" }}>‘{heard}’</div>
-            {/* Tim 2026-12-03: the button at the bottom of the screen was not found → right under the topic */}
-            <form action={useTopic.bind(null, token)} style={{ marginTop: 12 }}>
-              <Submit>이 주제로 이야기 시작하기</Submit>
-            </form>
-            <form action={sayTopicAgain.bind(null, token)} style={{ marginTop: 10 }}>
-              <Submit className="k-btn k-white">주제 다시 말하기</Submit>
-            </form>
-          </>
-        ) : (
-          <>
-            <Recorder token={token} part="topic" maxSec={30} label="주제 말하기" />
-            <WriteSheet k={`${project.id}:topic`} title="주제를 글로 써 주세요" action={writeTopic.bind(null, token)} placeholder="예: 자식들에게 하고 싶은 말" />
-          </>
-        )}
-      </>,
-    );
-  }
-
   // ① 이야기 · 본론 녹음 — one screen the whole time (Tim 2026-12-04): each recording is saved at once,
-  // the big button becomes [이어서 말하기], the last one can be heard or redone here. v4: no photos here
+  // the big button becomes [이어서 말하기], the last one can be heard or redone here. No photos here
   // (one photo of the main person comes later, DEC-035).
   if (status === "telling") {
-    const [n, photos, used, all, voices] = await Promise.all([
+    const [n, used, all, voices] = await Promise.all([
       db.telling.count({ where: { projectId: project.id, part: "story", excluded: false } }),
-      v4 ? 0 : db.showing.count({ where: { projectId: project.id } }),
       storySeconds(project.id),
       // Tim 2026-12-11: everything said so far, oldest first, so a customer coming back sees where they left off
       db.telling.findMany({ where: { projectId: project.id, part: "story", excluded: false }, orderBy: { createdAt: "asc" } }),
@@ -208,7 +171,6 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
               </span>
               <b className="k-saved-t">
                 지금까지 하신 이야기 · {n}번{used >= 60 ? ` · ${usedMin}분` : ""}
-                {photos ? ` · 사진 ${photos}장` : ""}
               </b>
             </div>
             <ol className="k-sofar-list">
@@ -334,21 +296,22 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
               <Submit className="k-btn k-next">{DONE_TELLING}</Submit>
             </form>
           ))}
-        {!v4 && <PhotoButton token={token} />}
       </>,
     );
   }
 
-  // ③ 그림 (design v4): 그림체 · 사진 한 장 · 마지막 확인 → then one waiting screen until the video
-  if (project.making === "v4" && LOOK_STATUSES.includes(status)) return <LookStage token={token} found={found} who={who} sp={sp} exit={exit} />;
-  if (project.making === "v4" && status === "reading") return <ReadingStage token={token} found={found} who={who} exit={exit} />;
-  if (project.making === "v4" && status === "pictures_review") {
+  // ③ 그림 (design v4): 그림체 · 사진 한 장 · 마지막 확인 → then one waiting screen until the video.
+  // Every story still being made is v4 (Tim 2026-12-12: none of the older way left in progress); the older way's
+  // screens were removed. A finished older story keeps its own last screen (below), so only delivered asks.
+  if (LOOK_STATUSES.includes(status)) return <LookStage token={token} found={found} who={who} sp={sp} exit={exit} />;
+  if (status === "reading") return <ReadingStage token={token} found={found} who={who} exit={exit} />;
+  if (status === "pictures_review") {
     // screen C (C4): no scene pictures to check — the customer's photos and the mood instead
     if (screenC(project)) return <PhotosStage token={token} found={found} who={who} sp={sp} exit={exit} />;
     return <PicturesStage token={token} found={found} who={who} sp={sp} exit={exit} />;
   }
   if (project.making === "v4" && status === "delivered") return <DeliveredStage token={token} found={found} who={who} exit={exit} />;
-  if (project.making === "v4" && MAKING_STATUSES.includes(status)) return <MakingWait token={token} found={found} who={who} exit={exit} />;
+  if (MAKING_STATUSES.includes(status)) return <MakingWait token={token} found={found} who={who} exit={exit} />;
 
   // waiting screens
   if (WAIT[status]) {
@@ -428,7 +391,7 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
   }
 
   // ② B2 (v4, Tim 2026-12-04): the polished text at once, ready to edit by hand, then decide. No Tim check, no opinion rounds.
-  if (status === "draft_customer_review" && project.making === "v4") {
+  if (status === "draft_customer_review") {
     const draft = await readingText(project.id);
     if (!draft) return frame(<><AutoRefresh /><Waiting title="글을 준비하고 있어요" /></>);
     const own = await db.draft.findFirst({ where: { projectId: project.id, kind: "own" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } });
@@ -474,106 +437,6 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
     );
   }
 
-  // ② B2 다듬은 글 · 어떠세요?
-  if (status === "draft_customer_review") {
-    const draft = await readingText(project.id);
-    if (!draft) return frame(<><AutoRefresh /><Waiting title="글을 준비하고 있어요" /></>);
-    const [own, rounds, lastOp] = await Promise.all([
-      db.draft.findFirst({ where: { projectId: project.id, kind: "own" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } }),
-      db.opinion.findMany({ where: { projectId: project.id, status: "done" }, orderBy: { createdAt: "asc" } }),
-      db.opinion.findFirst({ where: { projectId: project.id, draftId: draft.id }, orderBy: { createdAt: "desc" } }),
-    ]);
-    const list = numbered(draft.paragraphs);
-    const sec = readSeconds(list.map((x) => x.s).join(" "));
-    const first = draft.paragraphs.every((p) => !p.changed) && !rounds.length;
-    return frame(
-      <>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-          <h1>{first ? "다듬은 글" : "고친 글"} · 어떠세요?</h1>
-          {own && (
-            <SheetButton label="말씀하신 글 보기" className="k-link">
-              <h3>말씀하신 글</h3>
-              <TextView title={project.topic ?? ""} paragraphs={own.paragraphs.map((p) => p.text)} />
-            </SheetButton>
-          )}
-        </div>
-        {draft.aiNote && (
-          <div className="k-note">
-            <b>{first ? "AI가 한 일" : "AI의 대답"}</b>
-            {draft.aiNote}
-          </div>
-        )}
-        {lastOp?.status === "not_found" && <p className="k-warn">어느 문장인지 잘 모르겠어요. 글에서 그 문장을 눌러 주세요.</p>}
-        <OpinionArea
-          token={token}
-          pid={project.id}
-          title={draft.title || project.topic || ""}
-          paras={draft.paragraphs.map((_, pi) => list.filter((x) => x.para === pi).map((x) => ({ n: x.n, s: x.s, y: x.y })))}
-        />
-        <p className="k-time">
-          소리 내어 읽으면 {showMinutes(sec)}쯤 (영상 {showMinutes(project.targetSec)})
-        </p>
-        {rounds.length > 0 && (
-          <div className="k-history">
-            <span>지금까지 {rounds.length}번 고쳤어요</span>
-            <SheetButton label="고친 내용 보기" className="k-link">
-              <h3>고친 내용</h3>
-              <div className="k-text">
-                {rounds.map((r, k) => (
-                  <p key={r.id}>
-                    <b>{k + 1}.</b> “{r.text}”
-                  </p>
-                ))}
-              </div>
-            </SheetButton>
-          </div>
-        )}
-      </>,
-      <>
-        <ConfirmButton
-          label="좋아요, 이 글로 할게요"
-          title="다듬은 글로 정할까요?"
-          body="정하시면 이 글로 영상을 만들기 시작해요. 그 뒤에는 글을 바꿀 수 없어요."
-          yes="네, 정할게요"
-          action={usePolished.bind(null, token)}
-        />
-        <ConfirmButton
-          className="k-link"
-          label="다듬지 않고 말씀 그대로 쓸게요"
-          title="말씀 그대로 정할까요?"
-          body="정하시면 다듬기 전의 말씀하신 글로 영상을 만들기 시작해요. 그 뒤에는 글을 바꿀 수 없어요."
-          yes="네, 정할게요"
-          action={useOwnWords.bind(null, token)}
-        />
-      </>,
-    );
-  }
-
-  // ② D 이렇게 고칠게요
-  if (status === "fix_review") {
-    const op = await openFixes(project.id);
-    const fixes = op?.fixes ?? [];
-    const i = fixes.findIndex((f) => f.status === "proposed");
-    if (!op || i < 0) return frame(<><AutoRefresh /><Waiting title="고친 것을 글에 넣고 있어요" /></>);
-    const draft = await db.draft.findUniqueOrThrow({ where: { id: op.draftId }, include: { paragraphs: { orderBy: { order: "asc" } } } });
-    const list = numbered(draft.paragraphs);
-    const okFixes = fixes.filter((f) => f.status === "ok");
-    const fix = fixes[i];
-    return frame(
-      <FixCard
-        token={token}
-        index={i}
-        total={fixes.length}
-        fix={{ id: fix.id, kind: fix.kind, sentenceNo: fix.sentenceNo, before: fix.before, after: fix.after, said: fix.said }}
-        full={{
-          title: draft.title || project.topic || "",
-          paras: draft.paragraphs.map((_, pi) => list.filter((x) => x.para === pi).map((x) => ({ n: x.n, s: x.s }))),
-          ok: okFixes.map((f) => ({ kind: f.kind, sentenceNo: f.sentenceNo, after: f.after })),
-        }}
-      />,
-    );
-  }
-
   // ③ 장면 · ④ 영상
   if (step === 2) return <ScenesStage token={token} found={found} who={who} sp={sp} exit={exit} />;
   if (step === 3) return <VideoStage token={token} found={found} who={who} exit={exit} />;
@@ -607,16 +470,6 @@ function WriteSheet({ k, title, label = "글로 쓰기", action, placeholder }: 
         <KeepText k={k} placeholder={placeholder} />
         <Submit>보내기</Submit>
       </form>
-    </SheetButton>
-  );
-}
-
-function PhotoButton({ token }: { token: string }) {
-  return (
-    <SheetButton label="📷 사진 보여주기">
-      <h3>사진이나 영상을 보여 주세요</h3>
-      <p className="k-mute" style={{ margin: 0 }}>종이 사진이나 편지는 휴대폰으로 찍어서 올리셔도 좋아요.</p>
-      <PhotoUpload token={token} />
     </SheetButton>
   );
 }
