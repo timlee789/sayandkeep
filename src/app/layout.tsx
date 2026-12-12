@@ -15,7 +15,13 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="ko" className={`h-full antialiased ${serif.variable}`}>
+    <html lang="ko" className={`h-full antialiased ${serif.variable}`} suppressHydrationWarning>
+      <head>
+        {/* 큰 글씨: set before the first paint so the page does not jump from small to big letters. */}
+        {/* A plain inline script runs at once (next/script's beforeInteractive waits for Next's own code). React prints a
+            development-only warning about it; it is harmless. */}
+        <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("sk_big")==="1")document.documentElement.classList.add("sk-big")}catch(e){}` }} />
+      </head>
       <body className="flex min-h-full flex-col">{children}</body>
     </html>
   );

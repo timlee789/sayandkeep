@@ -35,7 +35,7 @@ body {
 /* ---- Customer UI v9 (design: 고객 화면 다시 설계 v9) ---- */
 .k { --fs: 22px; --teal: #0f4c45; --teal-d: #0b3b35; --teal-l: #eef5f1; --gold: #a8844c; --serif: var(--font-serif, "AppleMyungjo"), "AppleMyungjo", "Noto Serif KR", "Nanum Myeongjo", serif; --line: #d6d3d1; --mute: #57534e; --amber: #fef3c7; --red: #b91c1c;
   font-size: var(--fs); line-height: 1.55; min-height: 100dvh; display: flex; flex-direction: column; max-width: 560px; margin: 0 auto; width: 100%; background: #faf7f2; }
-.k.big { --fs: 26px; }
+.k.big, html.sk-big .k[data-k] { --fs: 26px; }
 .k header { position: sticky; top: 0; z-index: 3; background: #faf7f2; padding: 14px 18px 10px; }
 .k .k-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .k .k-back { flex: none; border: 2px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; font-size: calc(var(--fs) * .75); font-weight: 800; color: #1c1917; }
@@ -130,7 +130,7 @@ body {
 .L { --ink: #1c1917; --deep: #0f4c45; --teal: #0f766e; --gold: #a8844c; --ivory: #fbf8f2; --sand: #f3ede2; --mute: #57534e;
   --serif: var(--font-serif, "AppleMyungjo"), "AppleMyungjo", "Noto Serif KR", "Nanum Myeongjo", "Batang", serif;
   background: var(--ivory); color: var(--ink); font-size: 21px; line-height: 1.65; min-height: 100dvh; }
-.L.big { font-size: 25px; }
+.L.big, html.sk-big .L[data-k] { font-size: 25px; }
 .L a { color: inherit; }
 .L .wrap { max-width: 1040px; margin: 0 auto; padding: 0 22px; }
 .L .bar { position: sticky; top: 0; z-index: 5; background: rgba(251,248,242,.92); backdrop-filter: blur(8px); border-bottom: 1px solid #ebe3d4; }
@@ -803,7 +803,7 @@ body {
 .L .svm3-needs svg { flex: none; width: 18px; height: 18px; color: var(--teal); }
 .L .svm3-go { margin-top: auto; min-height: 52px; }
 .L .svm-top { padding-top: 18px; }
-@media (max-width: 759px) { .L .svm h2 { font-size: 1.2em; white-space: nowrap; } }
+@media (max-width: 759px) { .L .svm h2 { font-size: clamp(1em, 6.2vw, 1.2em); } }
 .L .svm-for { margin: -12px 0 16px; text-align: center; color: var(--gold); font-weight: 800; letter-spacing: .06em; font-size: .95em; }
 /* the sample link in the card and its popup (Tim 2026-12-11) */
 .L .svm-play { border: 0; cursor: pointer; padding: 0; }

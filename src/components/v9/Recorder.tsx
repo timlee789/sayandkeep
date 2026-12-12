@@ -189,8 +189,11 @@ export function Recorder({
 export function AutoRefresh({ every = 4000 }: { every?: number }) {
   const router = useRouter();
   useEffect(() => {
-    const t = setInterval(() => router.refresh(), every);
-    return () => clearInterval(t);
+    // Only while the screen is in front: a phone in a pocket does not reload every few seconds.
+    const t = setInterval(() => { if (document.visibilityState === "visible") router.refresh(); }, every);
+    const back = () => { if (document.visibilityState === "visible") router.refresh(); };
+    document.addEventListener("visibilitychange", back);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", back); };
   }, [router, every]);
   return null;
 }
