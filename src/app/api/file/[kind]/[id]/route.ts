@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { isAdmin, resolveToken } from "@/lib/access";
 import { loadFile, signedUrl, usesBlob } from "@/lib/storage";
+import { currentAccount } from "@/lib/customer";
 
 /** Private files: only the project's own link or the admin may read them. */
 export async function GET(request: Request, ctx: RouteContext<"/api/file/[kind]/[id]">) {
@@ -60,6 +61,11 @@ export async function GET(request: Request, ctx: RouteContext<"/api/file/[kind]/
     allowed = found?.project.id === file.projectId;
     // DEC-008: only the customer's own link (old family links see nothing).
     if (allowed && found?.participant.role !== "subject") allowed = false;
+  }
+  // Tim 2026-12-11: 내 영상 — the logged-in customer plays and downloads their own finished video from the list
+  if (!allowed && kind === "video") {
+    const a = await currentAccount();
+    if (a) allowed = (await db.project.findUnique({ where: { id: file.projectId }, select: { accountId: true } }))?.accountId === a.id;
   }
   if (!allowed) return new NextResponse("Not found", { status: 404 });
 

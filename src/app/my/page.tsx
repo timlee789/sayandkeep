@@ -41,7 +41,10 @@ async function MyInner() {
   const NEEDS = ["reading", "pictures_review", "video_customer_review"];
   const order = (p: (typeof projects)[number]) =>
     p.canceledAt || p.stoppedAt ? 4 : NEEDS.includes(p.status) ? 0 : !p.paidAt ? 1 : p.status === "done" || p.status === "delivered" ? 3 : 2;
-  const list = [...projects].sort((x, y) => order(x) - order(y));
+  // Tim 2026-12-11: 내 영상 — the finished videos first, each to watch and download right in its row
+  const isDone = (p: (typeof projects)[number]) => !p.canceledAt && (p.status === "done" || p.status === "delivered");
+  const finished = projects.filter(isDone).sort((x, y) => +(y.deliveredAt ?? y.updatedAt) - +(x.deliveredAt ?? x.updatedAt));
+  const list = projects.filter((p) => !isDone(p)).sort((x, y) => order(x) - order(y));
   return (
     <Shell
       who="내 영상"
@@ -54,6 +57,15 @@ async function MyInner() {
       <h1>{projects.length ? "내 영상" : "아직 시작한 이야기가 없어요"}</h1>
       {projects.some((p) => p.steps7) && <p className="k-mute" style={{ margin: 0 }}>완성 뒤 1년 동안 보관해요</p>}
       {waiting && <p className="k-note">자녀분께 결제를 부탁하셨어요. 자녀분이 내시면 여기에 이야기가 생겨요.</p>}
+      {finished.length > 0 && (
+        <section className="k-done">
+          <h2>완성된 영상 {finished.length}편</h2>
+          {finished.map((p) => (
+            <Finished key={p.id} p={p} />
+          ))}
+        </section>
+      )}
+      {finished.length > 0 && list.length > 0 && <h2 className="k-done-h">만드는 이야기</h2>}
       {list.map((p) => {
         const step = stepOf(p.status, Boolean(p.topic), p.making);
         const title = (
@@ -150,6 +162,45 @@ export default function My() {
     <Suspense fallback={<Opening />}>
       <MyInner />
     </Suspense>
+  );
+}
+
+/** Tim 2026-12-11: one finished video — watch it here (▶ 보기 opens the player), download it, or open the story. */
+function Finished({ p }: { p: P & { autoVideoPath: string | null; targetSec: number | null } }) {
+  const until = new Date((p.deliveredAt ?? p.updatedAt).getTime() + KEEP_FILES_DAYS * 24 * 3600 * 1000);
+  const src = `/api/file/video/${p.id}`;
+  return (
+    <div className="k-dv">
+      <div className="k-dv-t">
+        <Icon name="film" />
+        <span>
+          <b>{p.topic ?? "내 영상"}</b>
+          <span>
+            {KIND_NAME[asKind(p.videoKind)]} · {day(until)}까지 보관
+          </span>
+        </span>
+      </div>
+      {p.autoVideoPath ? (
+        <>
+          <details className="k-dv-play">
+            <summary className="k-btn k-primary">▶ 보기</summary>
+            <video className="k-video" src={src} controls playsInline preload="metadata" />
+          </details>
+          <a className="k-btn k-white" href={`${src}?dl=1`} download>
+            <Icon name="download" /> 받기 (휴대폰에 저장)
+          </a>
+        </>
+      ) : (
+        <form action={continueStory.bind(null, p.id)}>
+          <Submit className="k-btn k-primary">열어서 보기</Submit>
+        </form>
+      )}
+      {p.autoVideoPath && (
+        <form action={continueStory.bind(null, p.id)}>
+          <button className="k-link">YouTube 자료 · 자세히</button>
+        </form>
+      )}
+    </div>
   );
 }
 

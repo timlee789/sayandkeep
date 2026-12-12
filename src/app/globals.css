@@ -858,3 +858,16 @@ body {
   .k .k-brand-r > * { padding-left: 9px !important; padding-right: 9px !important; }
   .k .k-logo { font-size: .95em; }
 }
+
+/* Tim 2026-12-11: 내 영상 — finished videos first, to watch and download in the row */
+.k .k-done h2, .k .k-done-h { font-size: calc(var(--fs) * 1.05); margin: 18px 0 8px; }
+.k .k-dv { display: flex; flex-direction: column; gap: 10px; padding: 16px; margin-bottom: 12px; border: 2px solid var(--line); border-radius: 18px; background: #fff; }
+.k .k-dv-t { display: flex; align-items: center; gap: 12px; }
+.k .k-dv-t > svg { width: 30px; height: 30px; flex: none; }
+.k .k-dv-t > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.k .k-dv-t > span > span { color: #57534e; font-size: calc(var(--fs) * .82); }
+.k .k-dv-play > summary { list-style: none; cursor: pointer; }
+.k .k-dv-play > summary::-webkit-details-marker { display: none; }
+.k .k-dv-play[open] > summary { display: none; }
+.k .k-dv-play .k-video { width: 100%; border-radius: 12px; }
+.k .k-dv form { text-align: center; }
