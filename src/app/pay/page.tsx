@@ -10,9 +10,11 @@ import { db } from "@/lib/db";
 import { KIND_NAME, KIND_POINTS, asKind, minutes, priceOf } from "@/lib/price";
 
 // the names on 4 영상 준비 (7-step stories)
-const STEP4_NAME = { pictures: "애니메이션 영상", talking: "내가 들어가는 영상", clips: "영상 편집" } as const;
+// Tim 2026-12-11: the same names as the main page's three services
+const STEP4_NAME = { pictures: "이야기 그림 영상", talking: "내가 말하는 영상", clips: "영상·사진 편집" } as const;
 import { showMinutes } from "@/lib/story";
 import { goCheckout } from "../start/actions";
+import { oneStep } from "@/lib/oneStep";
 
 /**
  * G3 — payment. DEC-039 (Tim 2026-12-04): a new story is paid first, right after the service and length are
@@ -33,7 +35,8 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
   const kind = asKind(project.videoKind);
   const price = await priceOf(kind, project.targetSec);
   const atEnd = project.status === "look_confirm"; // an older story, paid just before making
-  const back = atEnd ? await linkFor(a.id, project.id) : "/new";
+  // Tim 2026-12-11 이야기 넣기: the story page opens this page by itself, so ‹ 이전 goes to 영상 리스트 (no loop)
+  const back = atEnd && oneStep(project) && project.videoKind !== "talking" ? "/my" : atEnd ? await linkFor(a.id, project.id) : "/new";
   return (
     <Shell who="결제" back={back}>
       <h1>{kind === "clips" ? "결제하고 편집을 시작해요" : atEnd ? "이제 영상을 만들어 드릴게요" : "결제하고 이야기를 시작해요"}</h1>

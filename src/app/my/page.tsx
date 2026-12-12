@@ -161,7 +161,7 @@ function Row7({ p }: { p: P }) {
   const one = !clips && oneStep(p); // Tim 2026-12-11: 이야기 넣기 · 5 steps
   const found = clips ? step7OfClips(p.status) : step7Of(p.status, Boolean(p.narrationVoice));
   const [at, complete] = [at7For(one, found.at), found.complete];
-  const names = clips ? STEPS7_CLIPS : steps7For(screenC(p), one);
+  const names = clips ? STEPS7_CLIPS : steps7For(screenC(p), one, p.videoKind);
   const open = continueStory.bind(null, p.id);
   const btn = (label: React.ReactNode, white = false) => (
     <form action={open}>

@@ -17,7 +17,7 @@ import { TalkVoice } from "./TalkVoice";
  *   내 목소리) and a short consent box. The button reads the price: "$15 · 대본 3분 기준".
  * The voice and the script are no longer here: they stay in sight on the finished 3 대본 녹음 and 2 대본 수정 rows.
  */
-export function Prepare7(props: { token: string; kind: VideoKind; sec: number; photoSrc: string | null; reader: Reader; narrator: string | null; paid: boolean; fixed?: boolean }) {
+export function Prepare7(props: { token: string; kind: VideoKind; sec: number; photoSrc: string | null; reader: Reader; narrator: string | null; paid: boolean; fixed?: boolean; direct?: boolean }) {
   const { token, kind, sec, paid } = props;
   const KINDS: { k: VideoKind; name: string; line: string; img: string; video: string }[] = [
     { k: "pictures", name: "이야기 그림 영상", line: "장면마다 그림으로 이야기를 보여 드려요", img: "/samples/pictures.jpg", video: "/samples/pictures.mp4" },
@@ -27,7 +27,7 @@ export function Prepare7(props: { token: string; kind: VideoKind; sec: number; p
   const one = paid || props.fixed;
   const shown = one ? KINDS.filter((x) => x.k === kind) : KINDS;
 
-  const body = (x: (typeof KINDS)[number]) => {
+  const body = (x: (typeof KINDS)[number], direct = false) => {
     const price = scriptPrice(x.k, sec);
     // Tim 2026-12-06: the button itself says the price ("$15 · 대본 3분 기준"); no line above it, no refund line
     const pay = paid ? "이대로 만들어 주세요" : `${dollars(price.cents)} · 대본 ${showMinutes(price.sec)} 기준`;
@@ -46,9 +46,13 @@ export function Prepare7(props: { token: string; kind: VideoKind; sec: number; p
     const go = <CheckThenGo action={startVideo.bind(null, token, "talking")} box="제 사진으로 AI가 말하는 영상을 만드는 데 동의해요. 실제와 조금 다를 수 있어요." label={pay} />;
     return (
       <>
-        <h3>{x.name}</h3>
-        <video className="k-kind-video" src={x.video} poster={x.img} controls playsInline preload="none" />
-        <p style={{ margin: "10px 0 0" }}>내 사진 한 장으로, 영상 속 내가 이야기해요.</p>
+        {!direct && (
+          <>
+            <h3>{x.name}</h3>
+            <video className="k-kind-video" src={x.video} poster={x.img} controls playsInline preload="none" />
+            <p style={{ margin: "10px 0 0" }}>내 사진 한 장으로, 영상 속 내가 이야기해요.</p>
+          </>
+        )}
         <p className="k-label" style={{ marginTop: 16 }}>내 사진</p>
         {props.photoSrc ? (
           <>
@@ -76,6 +80,18 @@ export function Prepare7(props: { token: string; kind: VideoKind; sec: number; p
       </>
     );
   };
+
+  // Tim 2026-12-11 이야기 넣기: the kind was picked on the main page — no question, only what is still needed (the photo) and the payment
+  if (props.direct) {
+    const x = KINDS.find((k) => k.k === kind)!;
+    return (
+      <>
+        <h1>{kind === "talking" ? "얼굴 사진 한 장을 올려 주세요" : "결제하고 만들기 시작해요"}</h1>
+        <p className="k-mute" style={{ margin: 0 }}>영상 속에서 이 사진이 내 목소리로 이야기해요.</p>
+        {body(x, true)}
+      </>
+    );
+  }
 
   return (
     <>

@@ -129,7 +129,7 @@ export async function AccTop({ token, at7 }: { token: string; at7?: number }) {
   if (!p?.steps7) return null;
   const { at, complete, done, one } = await where(p, at7);
   const extra = p.videoKind === "clips" ? {} : await doneExtras(p, token, at, one);
-  const names = p.videoKind === "clips" ? STEPS7_CLIPS : steps7For(screenC(p), one);
+  const names = p.videoKind === "clips" ? STEPS7_CLIPS : steps7For(screenC(p), one, p.videoKind);
   return (
     <div className="k-acc k-acc-top">
       <p className="k-acc-name">{p.topic ?? (p.videoKind === "clips" ? "새 영상" : "새 이야기")}</p>
@@ -158,7 +158,7 @@ export async function AccBottom({ token, at7 }: { token: string; at7?: number })
   const p = await storyOf(token);
   if (!p?.steps7) return null;
   const { at, done, one } = await where(p, at7);
-  const names = p.videoKind === "clips" ? STEPS7_CLIPS : steps7For(screenC(p), one);
+  const names = p.videoKind === "clips" ? STEPS7_CLIPS : steps7For(screenC(p), one, p.videoKind);
   return (
     <div className="k-acc k-acc-bottom">
       {STEPS7.slice(at + 1, 6).map((_, k) => {

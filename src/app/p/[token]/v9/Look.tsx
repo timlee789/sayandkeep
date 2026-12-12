@@ -20,6 +20,9 @@ import { PICTURE_HOURS_WORD } from "@/lib/hours";
 import { notPictureText } from "@/lib/videoFix";
 import { CheckThenGo, PhotoUpload, WordsSheet } from "./Parts";
 import { Prepare7 } from "./Prepare7";
+import { oneStep } from "@/lib/oneStep";
+import { openStoryPayment } from "@/lib/customer";
+import { redirect } from "next/navigation";
 import { Icon, type IconName } from "@/components/v9/Icons";
 import { screenC } from "@/lib/talking";
 
@@ -180,11 +183,19 @@ export async function LookStage({ token, found, who, exit, sp }: { token: string
       );
     }
 
+    // Tim 2026-12-11 이야기 넣기 · 이야기 그림 영상: the kind was picked on the main page and nothing else is needed —
+    // straight to the payment page (after it, the pictures start; 장면 확인 shows them with the words)
+    if (project.steps7 && oneStep(project) && !talking && !project.paidAt && project.accountId) {
+      if (!project.likenessOkAt) await db.project.update({ where: { id: project.id }, data: { likenessOkAt: new Date(), aiRefConsent: false } });
+      const pay = await openStoryPayment(project.accountId, project.id);
+      redirect(`/pay?id=${pay.id}`);
+    }
+
     // 2) DEC-045 4 영상 준비 — the 7-step stories: kind · photo · reader · script · price · pay
     if (project.steps7) {
       return (
         // Tim 2026-12-06: ‹ 이전 goes back to 3 대본 녹음 (it went to 영상 리스트)
-        <Shell who={who} step={2} back={choose ? `/p/${encodeURIComponent(token)}?reader=1` : exit} map={map}>
+        <Shell who={who} step={2} back={choose && !oneStep(project) ? `/p/${encodeURIComponent(token)}?reader=1` : exit} map={map}>
           <Prepare7
             token={token}
             kind={talking ? "talking" : "pictures"}
@@ -194,6 +205,7 @@ export async function LookStage({ token, found, who, exit, sp }: { token: string
             narrator={reader === "typecast" ? (voiceOf(project.voicePick)?.name ?? null) : null}
             paid={Boolean(project.paidAt)}
             fixed={Boolean(project.service)}
+            direct={oneStep(project)}
           />
         </Shell>
       );

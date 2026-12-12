@@ -66,9 +66,10 @@ export const isWaiting = (status: string) => /(_making|polishing|fixing|hearing$
 export const STEPS7 = ["대본 작성", "대본 수정", "대본 녹음", "영상 준비", "장면 확인", "영상 확인", "영상 리스트"];
 /** screen C (C4): 5 is "사진 넣기" instead of checking scene pictures */
 export const STEPS7_PHOTOS = STEPS7.map((s, i) => (i === 4 ? "사진 넣기" : s));
-export const steps7For = (photos: boolean, one = false) => {
+export const steps7For = (photos: boolean, one = false, kind?: string | null) => {
   const names = photos ? STEPS7_PHOTOS : STEPS7;
-  return one ? names.map((s, i) => (i === 0 ? "이야기 넣기" : s)) : names;
+  // Tim 2026-12-11: 4 영상 준비 is only the payment (그림 영상), or the face photo and the payment (말하는 영상)
+  return one ? names.map((s, i) => (i === 0 ? "이야기 넣기" : i === 3 ? (kind === "talking" ? "사진·결제" : "결제") : s)) : names;
 };
 /** Tim 2026-12-11 (lib/oneStep.ts): 2 대본 수정 · 3 대본 녹음 are not shown; everything before 4 영상 준비 is "이야기 넣기". */
 export const hidden7 = (one: boolean, i: number) => one && (i === 1 || i === 2);
