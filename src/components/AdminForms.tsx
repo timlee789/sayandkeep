@@ -145,3 +145,25 @@ export function OpenAsCustomerButton({ action }: { action: () => Promise<string>
     </button>
   );
 }
+
+/** Tim 2026-12-12: [모두 좋아요 → 고객에게 보내기] on the scene pictures (says why when it cannot yet). */
+export function SendPicturesButton({ action, disabled }: { action: () => Promise<string | null>; disabled?: boolean }) {
+  const [err, setErr] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  return (
+    <div className="space-y-2">
+      <button
+        type="button"
+        disabled={pending || disabled}
+        onClick={() => {
+          if (!window.confirm("고객에게 \"장면 그림이 나왔어요\" 문자를 보낼 차례가 됩니다. 보낼까요?")) return;
+          start(async () => setErr(await action()));
+        }}
+        className="rounded-xl bg-teal-700 px-5 py-3 text-lg font-bold text-white disabled:opacity-50"
+      >
+        {pending ? "보내는 중…" : "✓ 모두 좋아요 → 고객에게 보내기"}
+      </button>
+      {err && <p className="font-semibold text-red-700">{err}</p>}
+    </div>
+  );
+}

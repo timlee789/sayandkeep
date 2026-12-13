@@ -18,8 +18,9 @@ import { addAsset, exportPackage, maybeReady } from "@/lib/collect";
 import { onVercel } from "@/lib/where";
 import { markTextSent, PICTURE_HOURS, textBody, textLinkPath } from "@/lib/texts";
 import { renderAutoVideo } from "@/lib/autoEdit";
-import { queueAllAiScenes, queueScene, runAiJobs } from "@/lib/aiGen";
+import { queueAllAiScenes, queueScene, revisePrompt, runAiJobs } from "@/lib/aiGen";
 import { allowedMime, saveFile } from "@/lib/storage";
+import { logEvent } from "@/lib/flow";
 
 async function requireAdmin() {
   if (!(await isAdmin())) redirect("/admin/login");
@@ -168,10 +169,45 @@ export async function setGates(projectId: string, formData: FormData) {
       gatePlan: formData.get("gatePlan") === "on",
       gateDraft: formData.get("gateDraft") === "on",
       gateScenario: formData.get("gateScenario") === "on",
+      gatePictures: formData.get("gatePictures") === "on",
       targetSec: Math.min(1800, Math.max(30, Math.round(Number(formData.get("targetSec")) || 180))),
     },
   });
   refresh();
+}
+
+// Tim 2026-12-12: Tim looks at the scene pictures before the customer (status pictures_tim_review) ----------
+
+/**
+ * Tim redraws one scene picture, with a few words on what is wrong (or none: the same sentence, a new draw).
+ * Marked tim_redo: not the customer's fix (not counted, not charged).
+ */
+export async function timRedoPicture(projectId: string, assetId: string, formData: FormData) {
+  await requireAdmin();
+  const { TIM_REDO } = await import("@/lib/pictures");
+  const p = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  if (p.status !== "pictures_tim_review") return refresh();
+  const a = await db.sceneAsset.findFirst({
+    where: { id: assetId, kind: "visual", source: "ai", status: { in: ["review", TIM_REDO] }, scene: { scenario: { projectId, status: "approved" } } },
+  });
+  if (!a) return refresh();
+  const note = String(formData.get("note") ?? "").trim().slice(0, 1000) || null;
+  const scene = await db.scene.findUniqueOrThrow({ where: { id: a.sceneId } });
+  const prompt = note ? await revisePrompt(scene.aiPrompt ?? scene.visual, note, p.making === "v4", projectId) : (scene.aiPrompt ?? scene.visual);
+  await db.sceneAsset.update({ where: { id: a.id }, data: { status: TIM_REDO, note } });
+  await db.scene.update({ where: { id: scene.id }, data: { aiPrompt: prompt } });
+  await logEvent(projectId, "picture_tim_redo", { sceneId: scene.id, note });
+  if (await queueScene(scene.id, prompt, { stock: a.tool === "Pixabay", words: note })) after(() => runAiJobs(projectId));
+  refresh();
+}
+
+/** [모두 좋아요 → 고객에게 보내기]: the customer gets "그림이 나왔어요" and their hours start. */
+export async function sendPicturesToCustomerAdmin(projectId: string): Promise<string | null> {
+  await requireAdmin();
+  const { sendPicturesToCustomer } = await import("@/lib/pictures");
+  const err = await sendPicturesToCustomer(projectId);
+  if (!err) refresh();
+  return err;
 }
 
 /** Saving a template makes a new version. Projects already started keep their own copy. */

@@ -36,17 +36,22 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
   // Tim 2026-12-06: say roughly how long the pictures take (they start without Tim's approval now). Local runs:
   // the scene split ~3 min, about 10 pictures 5~7 min once the PC is up. Not shown when Tim has to look first.
   const late = project.status === "scenario_tim_review" || project.status === "scenario_failed";
+  // Tim 2026-12-12: Tim looks at every scene picture first (gatePictures) — no "10~20분", "보통 하루 안에" instead
+  const timLooking = project.status === "pictures_tim_review";
+  const timGate = project.gatePictures && !talking && !c;
   const now = checking || !pictures ? 3 : beforeReading || /^scen/.test(project.status) ? 0 : 1;
   const track = c ? ["글 나누기", "영상 준비", "사진 넣기", "영상"] : ["글 나누기", "그림", "그림 확인", "영상"];
   const lookKey = isLook(project.look) ? project.look : "watercolor";
   return (
     <Shell who={who} step={3} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
       <Waiting
-        icon={checking ? "🔎" : cutting ? "✂" : !pictures ? "🎬" : "🎨"}
-        title={checking ? "말씀하신 곳을 고치고 있어요" : cutting ? "목소리를 나누고 있어요" : beforeReading ? "글을 장면으로 나누고 있어요" : pictures ? (c ? "말하는 모습을 준비하고 있어요" : talking ? "배경과 말하는 모습을 만들고 있어요" : "장면 그림을 그리고 있어요") : "영상을 만들고 있어요"}
+        icon={checking || timLooking ? "🔎" : cutting ? "✂" : !pictures ? "🎬" : "🎨"}
+        title={checking ? "말씀하신 곳을 고치고 있어요" : timLooking ? "담당자가 장면 그림을 보고 있어요" : cutting ? "목소리를 나누고 있어요" : beforeReading ? "글을 장면으로 나누고 있어요" : pictures ? (c ? "말하는 모습을 준비하고 있어요" : talking ? "배경과 말하는 모습을 만들고 있어요" : "장면 그림을 그리고 있어요") : "영상을 만들고 있어요"}
         body={
           checking
             ? "다 되면 다시 알려 드려요."
+            : timLooking
+              ? "그림을 하나하나 보고, 이야기와 다른 것은 다시 그려서 보내 드려요."
             : cutting
               ? "장면마다 맞춰 나눠요. 그동안 그림도 그려요."
               : beforeReading
@@ -94,7 +99,21 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
           <>
             <li>
               <Icon name="clock" />
-              {late ? "조금 늦어지고 있어요. 다 되면 바로 알려 드려요" : <span>장면이 나오기까지 <b>보통 10~20분</b>쯤 걸려요</span>}
+              {late ? (
+                "조금 늦어지고 있어요. 다 되면 바로 알려 드려요"
+              ) : timLooking ? (
+                <span>
+                  담당자가 확인을 마치면 보내 드려요 (<b>보통 하루 안에</b>)
+                </span>
+              ) : timGate ? (
+                <span>
+                  그림을 그린 뒤 담당자가 하나하나 확인해서 보내 드려요 (<b>보통 하루 안에</b>)
+                </span>
+              ) : (
+                <span>
+                  장면이 나오기까지 <b>보통 10~20분</b>쯤 걸려요
+                </span>
+              )}
             </li>
             <li>
               <Icon name="check" />

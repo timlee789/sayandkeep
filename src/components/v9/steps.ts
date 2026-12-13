@@ -88,7 +88,7 @@ export function step7Of(status: string, readerPicked: boolean): { at: number; co
   if (status === "reading") return { at: 2, complete: false };
   if (status === "delivered" || status === "done") return { at: 5, complete: true };
   if (/^(video_|youtube_)/.test(status)) return { at: 5, complete: false };
-  if (/^(scenario_(generating|tim_review|failed|approved|customer_review|revising|revision_tim)|scene_|collecting_assets|voice_cutting|pictures_review|assets_ready)/.test(status))
+  if (/^(scenario_(generating|tim_review|failed|approved|customer_review|revising|revision_tim)|scene_|collecting_assets|voice_cutting|pictures_tim_review|pictures_review|assets_ready)/.test(status))
     return { at: 4, complete: false };
   return { at: 1, complete: false };
 }

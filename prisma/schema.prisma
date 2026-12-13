@@ -16,6 +16,7 @@ model Project {
   gatePlan       Boolean   @default(true) // Tim checks the plan before the customer sees it
   gateDraft      Boolean   @default(true) // Tim checks the draft before the customer sees it
   gateScenario   Boolean   @default(true) // Tim checks the video scenario before the customer sees it
+  gatePictures   Boolean   @default(true) // Tim 2026-12-12: Tim looks at the scene pictures (redraws odd ones) before the customer sees them
   targetSec      Int       @default(180) // video length the scenario aims for (DEC-007: 3 minutes)
   narrationVoice String? // who reads: typecast (narrator) | self_read (the customer reads, 30-second blocks) | self_original (their first recording, cut per scene) — DEC-042 D2; older: self | mix
   aiRefConsent   Boolean? // stage 7: may the customer's photos be used as a reference for AI pictures

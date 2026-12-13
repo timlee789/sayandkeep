@@ -39,6 +39,7 @@ export const STATUS: Record<string, { label: string; next: "customer" | "tim" | 
   video_customer_review: { label: "고객이 영상 보는 중", next: "customer" },
   video_comment: { label: "영상에 고객 의견 (Tim 확인)", next: "tim" },
   video_approved: { label: "영상 승인 완료", next: "wait" },
+  pictures_tim_review: { label: "장면 그림 Tim 확인 대기 (다시 그릴 것 고르고 고객에게 보내기)", next: "tim" },
   pictures_review: { label: `고객이 장면 그림 보는 중 (${PICTURE_HOURS}시간)`, next: "customer" },
   delivered: { label: "완성 · 문자로 보냄", next: "wait" },
   // Customer UI v9 (design v9)

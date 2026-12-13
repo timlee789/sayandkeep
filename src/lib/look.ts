@@ -93,6 +93,7 @@ export const MAKING_STATUSES = [
   "scene_preparing",
   "voice_cutting",
   "collecting_assets",
+  "pictures_tim_review", // Tim 2026-12-12: Tim looks at the pictures first
   "assets_ready",
   "video_rendering",
   "video_failed",
