@@ -49,7 +49,6 @@ export type Kind = (typeof KINDS)[number];
 export const KIND_NAME: Record<Kind, string> = { people: "사람", scenery: "풍경", food: "음식·물건", travel: "이동", arrival: "도착·간판" };
 export const REJECTS = ["shake", "blur", "mistake", "sky", "glare", "stranger"] as const;
 export type Reject = (typeof REJECTS)[number];
-export const REJECT_NAME: Record<Reject, string> = { shake: "흔들림", blur: "흐림·노출", mistake: "실수 장면", sky: "하늘만", glare: "앞유리 반사", stranger: "남의 얼굴·번호판" };
 
 /** What the look step writes for every 3–8 s segment (and for a photo). */
 export type Segment = {

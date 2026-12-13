@@ -257,19 +257,6 @@ export async function pickReader(token: string, who: string, then?: string) {
 }
 
 /**
- * 4 영상 준비 (DEC-045): 그림 영상 / 말하는 영상. The price follows (DEC-043). ② has no narrator — the customer's own
- * voice — so a picked 성우 is cleared and 3 대본 녹음 asks again when there is more than one way to read.
- */
-export async function pickKind(token: string, kind: string) {
-  const { project } = await ctx(token, "look_confirm");
-  if (!project.steps7 || (kind !== "pictures" && kind !== "talking") || project.paidAt) return;
-  const clear = kind === "talking" && (project.narrationVoice === "typecast" || !project.narrationVoice);
-  await db.project.update({ where: { id: project.id }, data: { videoKind: kind, ...(clear ? { narrationVoice: null } : {}) } });
-  await logEvent(project.id, "kind_picked", { kind });
-  refresh();
-}
-
-/**
  * Tim 2026-12-06: 4 영상 준비 — the popup of 애니메이션 영상 or 내가 들어가는 영상 ends with one button: it sets
  * the kind and goes on to the payment (lockLook). 내가 들어가는 영상 keeps the voice picked at 3 대본 녹음
  * (성우 too), or the customer goes back to read it in their own voice (talkOwnVoice).
@@ -542,16 +529,6 @@ export async function buyAddon(token: string, kind: "long" | "clips") {
   }
   const pay = await openAddon(project.accountId, project.id, kind);
   redirect(`/pay/checkout?id=${pay.id}&m=card`);
-}
-
-// ② 대본 읽기 (DEC-038) ------------------------------------------------------------
-
-/** [좋아요, 이걸로 할게요] on one scene's recording. */
-export async function okReading(token: string, assetId: string) {
-  const { project } = await ctx(token, "reading");
-  const n = await db.sceneAsset.updateMany({ where: { id: assetId, kind: "narration", status: "review", scene: { scenario: { projectId: project.id, status: "approved" } } }, data: { status: "ok" } });
-  if (n.count) await logEvent(project.id, "reading_ok", { assetId });
-  refresh();
 }
 
 /** [다 읽었어요 · 넘어가기] */

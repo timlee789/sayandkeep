@@ -1,36 +1,6 @@
 import { db } from "../db";
 import { FIX_CENTS, FREE_FIXES } from "../extras";
 
-/**
- * DEC-050 ③ 영상 편집 (videoKind "clips") — 설계 v2 (2026-12-09), built after V0 (T48) and T49.
- * The customer uploads their own clips and photos, answers a few questions and pays; the Mac worker looks at
- * every clip, Claude picks and trims, code puts the shots in SHOOTING-TIME order, and a draft (no voice) is shown.
- * After the edit is approved (or 48 h) the video is finished with music only (DEC-052); only if the customer then asks
- * for a voice (their own or a narrator) is it added per chapter and the video made again.
- *
- * Statuses (설계 11절):
- *   clips_upload → clips_questions → (결제) → clips_looking → edit_making → edit_review (48 h)
- *   → final_making (music only) → clips_final_review → delivered
- *   clips_final_review [목소리 넣기] → voice_pick → voice_script → voice_reading | voice_typecast → final_making → …
- *   Failures: clips_failed (Tim looks).
- */
-export const CLIP_STATUSES = [
-  "clips_upload",
-  "clips_questions",
-  "clips_looking",
-  "edit_making",
-  "edit_review",
-  "voice_pick",
-  "voice_script",
-  "voice_reading",
-  "voice_typecast",
-  "final_making",
-  "clips_final_review",
-  "clips_failed",
-] as const;
-/** We work, the customer waits (the page refreshes itself). */
-export const CLIP_WAIT = new Set(["clips_looking", "edit_making", "voice_typecast", "final_making", "clips_failed"]);
-
 // --- 2절 올리기 한도 (DEC-050) ------------------------------------------------------------------
 export const CLIP_MAX_FILES = 150;
 export const CLIP_MAX_BYTES = 4 * 1024 ** 3; // one file: 4 GB
@@ -77,13 +47,6 @@ export type ClipAsk = {
 };
 export const asAsk = (x: unknown): ClipAsk | null => (x && typeof x === "object" && "where" in (x as object) ? (x as ClipAsk) : null);
 export const moodName = (m?: string) => MOODS.find((x) => x.k === m)?.name ?? "잔잔하게";
-
-/** "올리신 영상이 40분이라 5분을 추천해요" */
-export function recommendLength(videoSec: number) {
-  if (videoSec <= 15 * 60) return 180;
-  if (videoSec <= 45 * 60) return 300;
-  return 600;
-}
 
 // --- 5절 편집표 -------------------------------------------------------------------------------------
 export type Shot = {
@@ -148,7 +111,6 @@ export function timeOrder(plan: Plan): Plan {
 export async function latestPlan(projectId: string) {
   return db.editPlan.findFirst({ where: { projectId, status: { not: "replaced" } }, orderBy: { version: "desc" } });
 }
-export const planOf = (row: { json: unknown } | null) => (row ? (row.json as Plan) : null);
 
 /** The steps on the 7-row screen for ③ (DEC-045 frame, own names). */
 export const STEPS7_CLIPS = ["영상 올리기", "몇 가지 물음", "편집 만들기", "편집 확인", "영상 완성", "영상 확인", "영상 리스트"];
@@ -161,5 +123,3 @@ export function step7OfClips(status: string): { at: number; complete: boolean } 
   if (status === "delivered" || status === "done") return { at: 5, complete: true };
   return { at: 5, complete: false }; // clips_final_review and the voice steps the customer chose there (DEC-052)
 }
-
-export const isClips = (p: { videoKind: string | null }) => p.videoKind === "clips";

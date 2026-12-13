@@ -9,26 +9,7 @@ import { db } from "@/lib/db";
 import { isAdmin } from "@/lib/access";
 import { asKind, CHOICE_COOKIE } from "@/lib/price";
 import { serviceOf } from "@/lib/services";
-import {
-  applyAddon,
-  couponCents,
-  childPayLink,
-  clearCustomerCookie,
-  currentAccount,
-  findCoupon,
-  linkFor,
-  markPaid,
-  normalizePhone,
-  openPayment,
-  paymentByChildToken,
-  homeFor,
-  startDraft,
-  stopDraft,
-  hideStory,
-  sendLoginCode,
-  smsTestMode,
-  verifyLoginCode,
-} from "@/lib/customer";
+import { applyAddon, clearCustomerCookie, currentAccount, linkFor, markPaid, normalizePhone, openPayment, paymentByChildToken, homeFor, startDraft, stopDraft, hideStory, sendLoginCode, smsTestMode, verifyLoginCode } from "@/lib/customer";
 
 const PHONE = "sk_phone"; // the number being logged in (not secret)
 const TESTCODE = "sk_testcode"; // test mode only: shown on the code page until an SMS service is connected
@@ -150,32 +131,6 @@ export async function pilotPay(paymentId: string) {
   redirect(await markPaid(pay.id, "pilot"));
 }
 
-/** 🎟 교회·단체에서 받은 번호. */
-export async function useCoupon(_prev: FormState, formData: FormData): Promise<FormState> {
-  const a = await needAccount();
-  const code = String(formData.get("code") ?? "").trim().toUpperCase();
-  const coupon = await findCoupon(code);
-  if (!coupon) return { error: "이 번호는 쓸 수 없어요. 받으신 번호를 다시 봐 주세요." };
-  const pay = await openPayment(a.id);
-  const cents = await couponCents(coupon.percentOff);
-  await db.payment.update({ where: { id: pay.id }, data: { amountCents: cents, couponCode: coupon.code } });
-  if (cents === 0) {
-    const link = await markPaid(pay.id, "coupon", { couponCode: coupon.code });
-    redirect(`/pay/done?to=${encodeURIComponent(link)}`);
-  }
-  redirect(`/pay?coupon=${encodeURIComponent(coupon.org)}`);
-}
-
-/** 👪 자녀에게 결제 부탁하기: a link for the son or daughter (test mode: shown on screen). */
-export async function askChild(_prev: FormState, formData: FormData): Promise<FormState> {
-  const a = await needAccount();
-  const phone = normalizePhone(String(formData.get("phone") ?? ""));
-  if (!phone) return { error: "자녀분 전화번호 10자리를 넣어 주세요." };
-  const pay = await openPayment(a.id);
-  const link = await childPayLink(pay.id, phone);
-  redirect(`/pay?sent=1&child=${encodeURIComponent(link)}`);
-}
-
 /** The son or daughter pays (fake checkout). Their parent finds the story under 내 이야기. */
 export async function childPays(token: string) {
   const pay = await paymentByChildToken(token);
@@ -211,12 +166,6 @@ export async function logout() {
 export async function newStory() {
   const a = await needAccount();
   redirect((await startDraft(a.id)) ?? "/new");
-}
-
-/** DEC-050 ③: /new [찍어 둔 영상 편집하기] — starts at 영상 올리기. */
-export async function newClips() {
-  const a = await needAccount();
-  redirect((await startDraft(a.id, "clips")) ?? "/new");
 }
 
 /** /new [그만두고 새로 시작]: the story being written is put aside (kept), and a new one starts. */

@@ -38,10 +38,6 @@ export function allowedMime(mime: string): boolean {
 
 export const allowedMimes = () => Object.keys(EXT);
 
-/** A new key for a project's file. */
-/** Keys are checked before any disk or Blob use. */
-export const isKey = (key: string) => /^[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+$/.test(key) && !key.includes("..");
-
 export function newKey(projectId: string, mime: string): string {
   const ext = EXT[mime.split(";")[0]] ?? "bin";
   return `${projectId}/${Date.now()}-${randomBytes(6).toString("hex")}.${ext}`;
