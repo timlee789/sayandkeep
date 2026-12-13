@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { checkMacAlive } from "@/lib/notify";
 import { Suspense } from "react";
 import { resolveTokenOnce } from "@/lib/access";
 import { Shell } from "@/components/v9/Shell";
@@ -16,6 +18,7 @@ export default function Page({ params, searchParams }: PageProps<"/p/[token]">) 
 async function Pick({ params, searchParams }: PageProps<"/p/[token]">) {
   const { token } = await params;
   const found = await resolveTokenOnce(token);
+  after(checkMacAlive); // Tim 2026-12-12: alert Tim's phone when the Mac worker has stopped
   if (found && found.project.flow === "v1") return <LegacyPage params={params} searchParams={searchParams} />;
   if (!found || found.participant.role !== "subject") {
     return (

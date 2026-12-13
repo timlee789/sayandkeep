@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import AdminShell from "@/components/AdminShell";
-import { pilotRows, summarize } from "@/lib/pilot";
+import { pilotFunnel, pilotRows, summarize } from "@/lib/pilot";
 
 export default function PilotPage({ searchParams }: PageProps<"/admin/pilot">) {
   return (
@@ -47,6 +47,8 @@ async function Pilot({ searchParams }: { searchParams: Promise<Record<string, st
           </a>
         </div>
       </header>
+
+      <Funnel />
 
       <section className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {[
@@ -140,5 +142,35 @@ async function Pilot({ searchParams }: { searchParams: Promise<Record<string, st
         때문에 누른 횟수입니다.
       </p>
     </div>
+  );
+}
+
+/** Tim 2026-12-12: the invited pilot customers, from link to family, at a glance. */
+async function Funnel() {
+  const f = await pilotFunnel();
+  const cells: [string, string | number][] = [
+    ["초대 링크 (연 사람 / 만든 수)", `${f.opened} / ${f.invites}`],
+    ["이야기 시작", f.started],
+    ["만들기 시작 (무료 시작 누름)", f.making],
+    ["완성 영상 받음", f.delivered],
+    ["완성 영상 열어 봄 (고객)", f.opened_video],
+    ["완성 영상 내려받음", f.downloaded],
+    ["YouTube 주소 넣음", f.youtube],
+    ["가족이 링크로 들어옴 (이야기 수)", f.familyVisit],
+    ["“우리 부모님도” 누름", f.familyWants],
+    ["무료로 해 드린 고치기", f.freeFixes],
+  ];
+  return (
+    <section className="rounded-xl border bg-white p-4">
+      <h2 className="mb-3 font-bold">초대 고객 시범 숫자</h2>
+      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {cells.map(([k, v]) => (
+          <div key={k} className="rounded-lg bg-stone-50 p-3">
+            <div className="text-xs text-stone-500">{k}</div>
+            <div className="text-xl font-bold">{v}</div>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }

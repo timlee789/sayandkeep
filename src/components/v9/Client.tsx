@@ -26,7 +26,7 @@ export function Sheet({ open, onClose, center, children }: { open: boolean; onCl
 
 /** [도움]: call or text the person in charge, bigger letters. No read-aloud (DEC-010).
  *  more: extra content under the contact buttons (the first page puts how it works, the price and the questions here). */
-export function HelpButton({ phone, later, more }: { phone: string; later?: boolean; more?: ReactNode }) {
+export function HelpButton({ phone, email = "", later, more }: { phone: string; email?: string; later?: boolean; more?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [big, setBig] = useState(false);
   // The class on <html> is set before the first paint by the script in the root layout;
@@ -49,9 +49,14 @@ export function HelpButton({ phone, later, more }: { phone: string; later?: bool
             <a className="k-btn k-white" href={`tel:${phone}`}>📞 담당자에게 전화하기</a>
             <a className="k-btn k-white" href={`sms:${phone}`}>💬 문자 보내기</a>
           </>
-        ) : (
-          <p className="k-mute">담당자 연락처를 준비하고 있어요.</p>
+        ) : null}
+        {/* Tim 2026-12-12: the pilot has an email only */}
+        {email && (
+          <a className="k-btn k-white" href={`mailto:${email}`}>
+            ✉️ 이메일 보내기 <span className="k-mute k-small">{email}</span>
+          </a>
         )}
+        {!phone && !email && <p className="k-mute">담당자 연락처를 준비하고 있어요.</p>}
         {more}
         {later && (
           <a className="k-btn k-white" href="/later">

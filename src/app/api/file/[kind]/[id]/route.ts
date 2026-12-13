@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { logEvent } from "@/lib/flow";
 import { db } from "@/lib/db";
 import { isAdmin, resolveToken } from "@/lib/access";
 import { loadFile, signedUrl, usesBlob } from "@/lib/storage";
@@ -55,7 +56,8 @@ export async function GET(request: Request, ctx: RouteContext<"/api/file/[kind]/
   }
   if (!file) return new NextResponse("Not found", { status: 404 });
 
-  let allowed = await isAdmin();
+  const admin = await isAdmin();
+  let allowed = admin;
   if (!allowed && token) {
     const found = await resolveToken(token);
     allowed = found?.project.id === file.projectId;
@@ -68,6 +70,8 @@ export async function GET(request: Request, ctx: RouteContext<"/api/file/[kind]/
     if (a) allowed = (await db.project.findUnique({ where: { id: file.projectId }, select: { accountId: true } }))?.accountId === a.id;
   }
   if (!allowed) return new NextResponse("Not found", { status: 404 });
+  // Tim 2026-12-12 시범 숫자: the customer opened or saved the finished video (not Tim; once per 30 minutes)
+  if (kind === "video" && !admin) after(() => countVideoOpen(file.projectId, download));
 
   // Production (Vercel Blob): the check above is done, so send the browser to a short-lived link.
   // Vercel functions cannot answer with more than 4.5 MB, and Blob handles byte ranges itself.
@@ -95,4 +99,10 @@ export async function GET(request: Request, ctx: RouteContext<"/api/file/[kind]/
     });
   }
   return new NextResponse(new Uint8Array(data), { headers: { ...headers, "Content-Length": String(data.length) } });
+}
+
+async function countVideoOpen(projectId: string, download: boolean) {
+  const type = download ? "video_downloaded" : "video_opened";
+  const recent = await db.event.findFirst({ where: { projectId, type, createdAt: { gt: new Date(Date.now() - 30 * 60_000) } }, select: { id: true } });
+  if (!recent) await logEvent(projectId, type);
 }

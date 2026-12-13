@@ -56,6 +56,8 @@ export const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 
 
 /** Help contact for [도움] (DEC-018: Tim's phone during the pilot). Empty until Tim sets HELP_PHONE. */
 export const helpPhone = () => (process.env.HELP_PHONE ?? "").trim();
+/** Tim 2026-12-12: during the pilot [도움] shows an email only (SUPPORT_EMAIL). */
+export const helpEmail = () => (process.env.SUPPORT_EMAIL ?? "").trim();
 
 /** Until an SMS service is set up, the code is shown on screen. */
 export const smsTestMode = () => !process.env.SMS_PROVIDER;
@@ -103,10 +105,23 @@ export async function currentAccount() {
 /** The same, read once per screen (the page and the [내 영상] link in the frame). Not for server actions. */
 export const currentAccountOnce = cache(currentAccount);
 
+/** Tim 2026-12-12: an invited pilot customer — no pay screen, no extras. */
+export async function isPilotFree(accountId: string | null | undefined) {
+  if (!accountId) return false;
+  const a = await db.account.findUnique({ where: { id: accountId }, select: { pilotFree: true } });
+  return !!a?.pilotFree;
+}
+
 // --- login code ------------------------------------------------------------
 
 /** Make a code for this phone. In test mode the code is returned so the page can show it. */
 export async function sendLoginCode(phone: string): Promise<{ testCode?: string }> {
+  // Tim 2026-12-12: in test mode the code is not texted, so a number alone would open that person's stories.
+  // Only Tim (admin) may log in by number until an SMS service is connected; customers use invite links.
+  if (smsTestMode()) {
+    const { isAdmin } = await import("./access");
+    if (!(await isAdmin())) throw new Error("지금은 받으신 문자의 링크로만 들어오실 수 있어요.");
+  }
   const account = await db.account.upsert({ where: { phone }, update: {}, create: { phone } });
   const recent = await db.loginCode.count({
     where: { accountId: account.id, createdAt: { gt: new Date(Date.now() - 60 * 60 * 1000) } },

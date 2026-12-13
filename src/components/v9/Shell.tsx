@@ -1,6 +1,6 @@
 import { Suspense, type ReactNode } from "react";
 import { MyVideosLink } from "./MyVideos";
-import { helpPhone } from "@/lib/customer";
+import { helpEmail, helpPhone } from "@/lib/customer";
 import Link from "next/link";
 import { BackHistory, HelpButton } from "./Client";
 import { StepMap } from "./StepMap";
@@ -55,7 +55,7 @@ export async function Shell({
             <Suspense fallback={null}>
               <MyVideosLink />
             </Suspense>
-            <HelpButton phone={helpPhone()} later={step >= 0} />
+            <HelpButton phone={helpPhone()} email={helpEmail()} later={step >= 0} />
           </span>
         </div>
         <div className="k-top">

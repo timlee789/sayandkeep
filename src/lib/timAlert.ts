@@ -3,6 +3,9 @@ import { db } from "./db";
 import { logEvent } from "./flow";
 import { TEXT_LABEL, type TextKind } from "./texts";
 import { collectProgress } from "./collect";
+import { pushOnce, pushPhone } from "./notify";
+import { relayAlive } from "./relay";
+import { ACTIVE } from "./aiGen";
 
 /**
  * Tim 2026-12-04: "AI가 문자 보낼 시점에 나한테 이메일 혹은 warning sign 같은 걸 보내 주어야 합니다."
@@ -16,6 +19,8 @@ import { collectProgress } from "./collect";
  */
 
 export function notifyMac(title: string, body: string) {
+  // Tim 2026-12-12: the same alert on Tim's phone (ntfy), when NTFY_TOPIC is set
+  void pushPhone(title, body);
   if (process.platform !== "darwin") return Promise.resolve(false);
   const q = (s: string) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
   const script = `display notification "${q(body)}" with title "SayAndKeep" subtitle "${q(title)}" sound name "Glass"`;
@@ -93,5 +98,35 @@ export async function timAlertTick() {
       shown.push(`clips:${p.code}`);
     }
   }
+  // 6. Tim 2026-12-12: the scene pictures are all drawn → Tim looks first (24 hours promised to the customer)
+  const pics = await db.project.findMany({ where: { status: "pictures_tim_review" }, select: { id: true, code: true } });
+  for (const p of pics) {
+    const at = await db.event.findFirst({ where: { projectId: p.id, type: "pictures_to_tim" }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+    if (await once(p.id, "tim_alert_pictures", at?.createdAt ?? null)) {
+      await notifyMac(`🖼 장면 그림 확인할 차례 · ${p.code}`, "그림을 보시고 엉뚱한 것은 다시 그린 뒤 [고객에게 보내기]를 눌러 주세요. 손님께 24시간 안에 보낸다고 했어요.");
+      shown.push(`pictures:${p.code}`);
+    }
+  }
+  // 7. Tim 2026-12-12: AI work stuck for 30 minutes (the RTX 5090 PC asleep or off, T13)
+  // (per story, the newest move among its waiting jobs: the jobs of one story run one after another)
+  const groups = await db.aiJob.groupBy({ by: ["projectId"], where: { step: { in: ACTIVE } }, _max: { updatedAt: true } });
+  for (const g of groups) {
+    const last = g._max.updatedAt;
+    if (!last || Date.now() - last.getTime() < STUCK_MIN * 60_000) continue;
+    const code = (await db.project.findUnique({ where: { id: g.projectId }, select: { code: true } }))?.code ?? "?";
+    if (await pushOnce(`ai-stuck:${g.projectId}:${last.toISOString()}`, `⚠️ 그림·영상 만들기가 멈췄어요 · ${code}`, `${STUCK_MIN}분 넘게 진행이 없어요. 5090 PC가 잠들었거나 꺼졌을 수 있어요.`, { urgent: true })) {
+      shown.push(`stuck:${code}`);
+    }
+  }
+  // 8. the relay to the PC stopped for 5 minutes
+  if (await relayAlive()) relayDownSince = null;
+  else {
+    relayDownSince ??= Date.now();
+    if (Date.now() - relayDownSince > 5 * 60_000 && (await pushOnce(`relay-down:${new Date(relayDownSince).toISOString().slice(0, 16)}`, "⚠️ PC 중계가 멈췄어요", "5분째 중계 신호가 없어요. Mac의 중계(com.tim.claude_relay)와 5090 PC를 확인해 주세요.", { urgent: true })))
+      shown.push("relay-down");
+  }
   return shown;
 }
+
+const STUCK_MIN = 30;
+let relayDownSince: number | null = null;

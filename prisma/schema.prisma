@@ -542,10 +542,32 @@ model Account {
   credits      Int         @default(0) // DEC-020: stories left from a 3-story bundle
   creditsUntil DateTime? // bundle stories must be used within 12 months
   lastLoginAt  DateTime?
+  pilotFree    Boolean     @default(false) // Tim 2026-12-12: invited pilot customer — everything is free (no pay screen, no extras)
   createdAt    DateTime    @default(now())
+  invites      Invite[]
   codes        LoginCode[]
   payments     Payment[]
   projects     Project[]
+}
+
+/// Tim 2026-12-12: a pilot customer's own link (/i/<token>). Opening it logs in to that account.
+/// Used instead of phone login until an SMS service is connected.
+model Invite {
+  id        String    @id @default(cuid())
+  token     String    @unique
+  accountId String
+  account   Account   @relation(fields: [accountId], references: [id])
+  name      String    @default("")
+  active    Boolean   @default(true)
+  opens     Int       @default(0)
+  openedAt  DateTime?
+  createdAt DateTime  @default(now())
+}
+
+/// One row per alert already sent to Tim's phone (ntfy), so the same thing is not sent twice.
+model Notice {
+  key String   @id
+  at  DateTime @default(now())
 }
 
 /// A 6-digit code sent by text message. Only its hash is stored.

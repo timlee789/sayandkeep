@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import Link from "next/link";
-import { helpPhone } from "@/lib/customer";
+import { helpEmail, helpPhone } from "@/lib/customer";
 import { PICTURE_HOURS_WORD } from "@/lib/hours";
 import { DIFFERENT_DAYS, KEEP_FILES_DAYS } from "@/lib/texts";
 import { FIX_RULE } from "@/lib/extras";
@@ -34,7 +34,7 @@ export function promises(phone: string) {
     ["말씀과 사진은 이 영상에만", "들려주신 이야기와 글, 보내 주신 사진은 고객님 영상을 만드는 데만 써요."],
     ["사진은 끝나면 지워요", "보내 주신 사진은 영상이 완성되면 지워요. 그림 속 인물과 배경을 그리는 데만 써요."],
     ["영상의 주인은 고객님", `YouTube에 올릴지, 누구에게 보낼지는 고객님이 정하세요. 완성된 영상 파일은 ${KEEP_FILES_DAYS >= 365 ? "1년" : `${KEEP_FILES_DAYS}일`} 동안 영상 리스트에서 받아 가실 수 있어요.`],
-    ["언제든 물어보세요", phone ? `궁금하시거나 어려우시면 ${phone}로 전화나 문자 주세요. 화면 위의 [도움]을 누르셔도 돼요.` : "궁금하시거나 어려우시면 화면 위의 [도움]을 눌러 주세요. 담당자가 도와 드려요."],
+    ["언제든 물어보세요", phone ? `궁금하시거나 어려우시면 ${phone}로 전화나 문자 주세요. 화면 위의 [도움]을 누르셔도 돼요.` : helpEmail() ? `궁금하시거나 어려우시면 ${helpEmail()}로 이메일 주세요. 화면 위의 [도움]을 누르셔도 돼요.` : "궁금하시거나 어려우시면 화면 위의 [도움]을 눌러 주세요. 담당자가 도와 드려요."],
   ] as const;
 }
 
@@ -91,11 +91,20 @@ export function MakerCard() {
 /** First page, the very bottom. */
 export function LandingFoot() {
   const phone = helpPhone();
+  const email = helpEmail();
   return (
     <footer className="foot">
       <Link href="/promise">우리의 약속</Link>
       <span aria-hidden>·</span>
       <Link href="/price">가격</Link>
+      <span aria-hidden>·</span>
+      <Link href="/privacy">개인정보 안내</Link>
+      {email && (
+        <>
+          <span aria-hidden>·</span>
+          <a href={`mailto:${email}`}>{email}</a>
+        </>
+      )}
       {phone && (
         <>
           <span aria-hidden>·</span>
