@@ -9,17 +9,7 @@ import { claudeModel, describeError, hasClaudeCredentials } from "./ai";
 import { logEvent } from "./flow";
 import { transcribeTelling, type Unsure } from "./transcribe";
 import { oneStep } from "./oneStep";
-import { generateScenario } from "./scenario";
-
-/**
- * Customer UI v9 — ① 이야기 and ② 글 다듬기 (design v9 §2–3, DEC-012…016).
- *
- * topic → story → (hearing) → unclear spots → own text (말씀 그대로)
- *   ├ own → approved → scenario
- *   └ polish → (Tim gate) → polished text → opinion → fixes one by one → … → approved → scenario
- */
-
-export const OPINION_LIMIT = 20; // DEC-013 4절 2 (hidden from the customer)
+import { generateScenario } from "./scenario"; // DEC-013 4절 2 (hidden from the customer)
 export const UNCLEAR_MAX = 8; // DEC-014 3절 2
 const fixModel = () => process.env.FIX_MODEL || "claude-sonnet-5-5"; // DEC-012 5절 2: a faster model, to be measured
 
@@ -32,20 +22,6 @@ export function splitSentences(text: string): string[] {
   return (text.match(/[^.!?。…]+(?:[.!?。…]+["”’)]*|$)/g) ?? [])
     .map((x) => x.trim())
     .filter(Boolean);
-}
-
-/** The sentences of a paragraph. If Tim edited the text in the admin screen, split it again. */
-export function sentencesOf(p: { text: string; sentences: unknown }): Sentence[] {
-  const arr = Array.isArray(p.sentences) ? (p.sentences as Sentence[]) : null;
-  if (arr && arr.map((x) => x.s).join(" ") === p.text) return arr;
-  return splitSentences(p.text).map((s) => ({ s }));
-}
-
-/** All sentences of a draft, numbered from 0 across paragraphs. */
-export function numbered(paragraphs: { text: string; sentences: unknown }[]) {
-  const out: { n: number; para: number; s: string; y: boolean }[] = [];
-  paragraphs.forEach((p, para) => sentencesOf(p).forEach((x) => out.push({ n: out.length, para, s: x.s, y: Boolean(x.y) })));
-  return out;
 }
 
 /** About how long the text takes to read aloud (Korean narration ≈ 5 syllables a second). */
@@ -207,19 +183,6 @@ export async function nameTopic(projectId: string, story: string) {
   await db.project.update({ where: { id: projectId }, data: { topic } });
   await logEvent(projectId, "topic", { topic, named: "from_story" });
   return topic;
-}
-
-export async function confirmTopic(projectId: string) {
-  const item = await db.scopeItem.findUnique({ where: { projectId_key: { projectId, key: "what" } } });
-  if (!item?.value) return;
-  await db.scopeItem.update({ where: { id: item.id }, data: { confirmed: true } });
-  await db.scopeItem.upsert({
-    where: { projectId_key: { projectId, key: "form" } },
-    update: { value: "YouTube 영상", confirmed: true },
-    create: { projectId, key: "form", value: "YouTube 영상", source: "answered", confirmed: true },
-  });
-  await db.project.update({ where: { id: projectId }, data: { topic: item.value, stage: 1, status: "telling" } });
-  await logEvent(projectId, "topic", { topic: item.value });
 }
 
 // --- ② A1/A2: hearing and unclear spots (DEC-014) ----------------------------
@@ -487,30 +450,6 @@ export async function polish(projectId: string) {
   }
 }
 
-// --- ② C/D: opinions and fixes (DEC-013) --------------------------------------
-
-const FixSchema = z.object({
-  found: z.boolean(),
-  fixes: z.array(
-    z.object({
-      kind: z.enum(["change", "insert", "delete"]),
-      n: z.number().int(),
-      after: z.string(),
-      said: z.string(),
-    }),
-  ),
-});
-
-const FIX_SYSTEM = `어르신이 다듬은 글을 읽고 의견을 말했습니다. 의견대로 고칠 문장을 찾아 고친 안을 냅니다.
-- 글의 문장마다 [번호]가 있습니다. 고칠 문장 번호(n)를 정확히 고릅니다.
-- kind: change(그 문장을 고침, after=고친 문장), delete(그 문장을 뺌, after=""), insert(n번 문장 뒤에 새 문장을 넣음, 맨 앞이면 n=-1, after=새 문장).
-- 고칠 곳만 고칩니다. 다른 문장은 건드리지 않습니다. 고친 문장도 고객의 말투 그대로.
-- 의견에도 원래 말씀에도 없는 이름·숫자·연도·장소를 새로 만들지 않습니다.
-- "더 짧게", "말투를 더 …" 같은 글 전체 의견이면 바뀌는 문장을 모두 냅니다(많아도 12개).
-- said: 그 고친 곳이 고객의 어느 말에서 왔는지 한 줄(고객 말 그대로 줄여서).
-- 고객이 누른 문장이 있으면 그 문장을 고치는 것입니다.
-- 어느 문장인지 알 수 없으면 found=false, fixes=[].`;
-
 /**
  * Tim 2026-12-04: the customer edits the text by hand (own words on B1, the polished text on B2).
  * A changed text becomes a new version made by the customer; the old one is kept (superseded).
@@ -545,138 +484,6 @@ export async function readingText(projectId: string) {
   });
 }
 
-/** The customer's opinion on the polished text. Over the hidden limit it goes to Tim. */
-export async function sendOpinion(projectId: string, text: string, sentenceNo: number | null) {
-  const draft = await readingText(projectId);
-  if (!draft || draft.kind !== "polished") throw new Error("지금은 고칠 수 없어요.");
-  const project = await db.project.update({ where: { id: projectId }, data: { opinionRounds: { increment: 1 } } });
-  const over = project.opinionRounds > OPINION_LIMIT;
-  const op = await db.opinion.create({
-    data: { projectId, draftId: draft.id, text: text.slice(0, 3000), sentenceNo, status: over ? "to_tim" : "working" },
-  });
-  await logEvent(projectId, over ? "opinion_over_limit" : "opinion", { opinionId: op.id });
-  if (over) {
-    await setStatus(projectId, "revision_tim");
-    return null;
-  }
-  await setStatus(projectId, "fixing");
-  return op.id;
-}
-
-/** Find the sentences the opinion is about and propose fixes. Background. */
-export async function findFixes(projectId: string, opinionId: string) {
-  const op = await db.opinion.findUniqueOrThrow({ where: { id: opinionId } });
-  try {
-    const draft = await db.draft.findUniqueOrThrow({ where: { id: op.draftId }, include: { paragraphs: { orderBy: { order: "asc" } } } });
-    const list = numbered(draft.paragraphs);
-    const own = await db.draft.findFirst({ where: { projectId, kind: "own" }, orderBy: { version: "desc" }, include: { paragraphs: true } });
-    const source = (own?.paragraphs ?? []).map((p) => p.text).join(" ");
-    const picked = op.sentenceNo != null && list[op.sentenceNo] ? `\n\n고객이 누른 문장: [${op.sentenceNo}] ${list[op.sentenceNo].s}` : "";
-    const out = await callClaude(
-      projectId,
-      "fixes",
-      FixSchema,
-      FIX_SYSTEM,
-      `글:\n${list.map((x) => `[${x.n}] ${x.s}`).join("\n")}\n\n원래 말씀(사실 확인용):\n${source}\n\n고객 의견:\n${op.text}${picked}`,
-      { model: fixModel(), effort: "medium", maxTokens: 8000 },
-    );
-    const facts = `${source} ${op.text}`;
-    const fixes = (out?.found ? out.fixes : [])
-      .filter((f) => (f.kind === "insert" ? f.n >= -1 && f.n < list.length : f.n >= 0 && f.n < list.length))
-      .filter((f) => f.kind === "delete" || (f.after.trim() && !newNumbers(f.after, facts).length))
-      .filter((f) => f.kind !== "change" || f.after.trim() !== list[f.n].s)
-      .slice(0, 12);
-    if (!fixes.length) {
-      await db.opinion.update({ where: { id: op.id }, data: { status: "not_found" } });
-      await setStatus(projectId, "draft_customer_review");
-      return;
-    }
-    await db.fix.createMany({
-      data: fixes.map((f, order) => ({
-        opinionId: op.id,
-        order,
-        kind: f.kind,
-        sentenceNo: f.n,
-        before: f.kind === "insert" ? "" : list[f.n].s,
-        after: f.kind === "delete" ? "" : f.after.trim(),
-        said: f.said.trim().slice(0, 200) || op.text.slice(0, 80),
-      })),
-    });
-    await setStatus(projectId, "fix_review");
-  } catch (error) {
-    await db.opinion.update({ where: { id: op.id }, data: { status: "not_found" } });
-    await setStatus(projectId, "draft_customer_review");
-    await logEvent(projectId, "fixes_failed", { error: describeError(error) });
-  }
-}
-
-/** The fixes being shown now ("고칠 곳 1 / 2"). */
-export async function openFixes(projectId: string) {
-  const op = await db.opinion.findFirst({ where: { projectId, status: "working" }, orderBy: { createdAt: "desc" }, include: { fixes: { orderBy: { order: "asc" } } } });
-  return op;
-}
-
-/** [좋아요] or [여기가 아니에요] on one fix. When none is left, the text is rebuilt. */
-export async function answerFix(projectId: string, fixId: string, answer: "ok" | "wrong") {
-  const fix = await db.fix.findFirst({ where: { id: fixId, status: "proposed", opinion: { projectId, status: "working" } } });
-  if (!fix) return "gone" as const;
-  await db.fix.update({ where: { id: fix.id }, data: { status: answer } });
-  const left = await db.fix.count({ where: { opinionId: fix.opinionId, status: "proposed" } });
-  if (left) return "next" as const;
-  await applyFixes(projectId, fix.opinionId);
-  return answer === "wrong" ? ("pick" as const) : ("done" as const);
-}
-
-const RedoSchema = z.object({ after: z.string() });
-
-/** [다르게 고쳐 주세요]: the customer says it again; only that sentence is rewritten. */
-export async function redoFix(projectId: string, fixId: string, words: string) {
-  const fix = await db.fix.findFirst({ where: { id: fixId, status: "proposed", opinion: { projectId } }, include: { opinion: true } });
-  if (!fix) return;
-  const out = await callClaude(
-    projectId,
-    "fix_redo",
-    RedoSchema,
-    `어르신의 글 한 문장을 고칩니다. 고객이 다시 말한 대로 고친 문장(after) 하나만 냅니다. 고객의 말투 그대로, 새 이름·숫자를 지어내지 않습니다.`,
-    `지금 문장: ${fix.before || "(새로 넣는 문장)"}\n처음 고친 안: ${fix.after}\n처음 의견: ${fix.opinion.text}\n고객이 다시 한 말: ${words}`,
-    { model: fixModel(), effort: "low", maxTokens: 2000 },
-  );
-  if (out?.after?.trim()) await db.fix.update({ where: { id: fix.id }, data: { after: out.after.trim(), said: words.slice(0, 200) } });
-}
-
-/** Put the confirmed fixes into a new version; changed sentences are yellow. */
-export async function applyFixes(projectId: string, opinionId: string) {
-  const op = await db.opinion.findUniqueOrThrow({ where: { id: opinionId }, include: { fixes: true } });
-  const draft = await db.draft.findUniqueOrThrow({ where: { id: op.draftId }, include: { paragraphs: { orderBy: { order: "asc" } } } });
-  const ok = op.fixes.filter((f) => f.status === "ok");
-  if (!ok.length) {
-    // nothing was changed: not counted as a round of fixes
-    await db.opinion.update({ where: { id: op.id }, data: { status: "dropped" } });
-    await setStatus(projectId, "draft_customer_review");
-    return;
-  }
-  const list = numbered(draft.paragraphs);
-  const byPara: Sentence[][] = draft.paragraphs.map(() => []);
-  const inserts = (n: number) => ok.filter((f) => f.kind === "insert" && f.sentenceNo === n).map((f) => ({ s: f.after, y: 1 as const }));
-  if (byPara.length) byPara[0].push(...inserts(-1));
-  for (const x of list) {
-    const f = ok.find((k) => k.kind !== "insert" && k.sentenceNo === x.n);
-    if (!f) byPara[x.para].push({ s: x.s });
-    else if (f.kind === "change") byPara[x.para].push({ s: f.after, y: 1 });
-    byPara[x.para].push(...inserts(x.n));
-  }
-  const paras = byPara.filter((p) => p.length);
-  const n = ok.length;
-  const d = await newDraft(projectId, "polished", draft.title, paras, `말씀하신 대로 ${n}곳을 고쳤어요. 고친 곳은 노란색이에요.`, []);
-  await db.$transaction([
-    db.draft.update({ where: { id: draft.id }, data: { status: "superseded" } }),
-    db.draft.update({ where: { id: d.id }, data: { status: "customer_review" } }),
-    db.opinion.update({ where: { id: op.id }, data: { status: "done" } }),
-  ]);
-  await setStatus(projectId, "draft_customer_review");
-  await logEvent(projectId, "fixes_applied", { count: n, draftId: d.id });
-}
-
 // --- ② E: decide ---------------------------------------------------------------
 
 /** "…정할까요?" → the chosen text is fixed and the video scenario starts (stage 6). */
@@ -705,12 +512,6 @@ export async function approveText(projectId: string, kind: "own" | "polished") {
 
 /** A text fits a length when it reads at most this much longer (a few sentences). */
 export const LENGTH_SLACK_SEC = 20;
-
-/** About how long the approved text is as a video (seconds). */
-export async function approvedSeconds(projectId: string) {
-  const draft = await db.draft.findFirst({ where: { projectId, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: true } });
-  return readSeconds((draft?.paragraphs ?? []).map((p) => p.text).join(" "));
-}
 
 type Para = { heading: string; text: string; sentences: unknown; sources: unknown; showingIds: unknown };
 const copyParas = (ps: Para[]) =>
@@ -812,15 +613,6 @@ export async function afterLongPaid(projectId: string) {
   return n.count > 0;
 }
 
-// --- "‹ 이전": one step back (customer UI v9) ---------------------------------------
-
-/** 본론 → 주제: the topic can be said again. What was told so far is kept. */
-export async function backToTopic(projectId: string) {
-  await db.project.update({ where: { id: projectId }, data: { topic: null, status: "telling", stage: 1 } });
-  await db.scopeItem.updateMany({ where: { projectId, key: "what" }, data: { confirmed: false } });
-  await logEvent(projectId, "back", { to: "topic" });
-}
-
 /** 잘 안 들린 곳: back to the one before (it can be answered again); from the first one, back to telling. */
 export async function backFromUnclear(projectId: string) {
   const spots = await db.unclearSpot.findMany({ where: { projectId }, orderBy: { order: "asc" } });
@@ -860,15 +652,6 @@ export async function unparkPolished(projectId: string) {
   await db.draft.update({ where: { id: d.id }, data: { status: "customer_review" } });
   await setStatus(projectId, "draft_customer_review");
   return true;
-}
-
-/** 이렇게 고칠게요 → 다듬은 글: fixes already liked are kept, the rest are dropped. */
-export async function stopFixes(projectId: string) {
-  const op = await db.opinion.findFirst({ where: { projectId, status: "working" }, orderBy: { createdAt: "desc" } });
-  if (!op) return setStatus(projectId, "draft_customer_review");
-  await db.fix.updateMany({ where: { opinionId: op.id, status: "proposed" }, data: { status: "wrong" } });
-  await applyFixes(projectId, op.id);
-  await logEvent(projectId, "back", { to: "polished" });
 }
 
 /** The decided script with its paragraphs, read once per screen (A7 확인 and the step rows both show it). Not for actions. */

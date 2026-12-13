@@ -2,7 +2,7 @@
 
 import { Icon } from "./Icons";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -170,18 +170,6 @@ export function BackHistory() {
       ‹ 이전
     </button>
   );
-}
-
-/** The fixed [시작하기] at the bottom appears only after the first one has scrolled away. */
-export function Dock({ children }: { children: ReactNode }) {
-  const [show, setShow] = useState(false);
-  useEffect(() => {
-    const on = () => setShow(window.scrollY > 520);
-    on();
-    window.addEventListener("scroll", on, { passive: true });
-    return () => window.removeEventListener("scroll", on);
-  }, []);
-  return <div className={`dock${show ? "" : " hide"}`}>{children}</div>;
 }
 
 /** Tim 2026-12-04: copy a YouTube title or description on the finished page. */

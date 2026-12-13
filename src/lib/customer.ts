@@ -1,5 +1,4 @@
 import { cache } from "react";
-import { VOICES } from "./voices";
 import { cookies } from "next/headers";
 import { randomInt } from "node:crypto";
 import { db } from "./db";
@@ -23,15 +22,6 @@ const envCents = (name: string, fallback: number) => {
   const n = Number(process.env[name]);
   return process.env[name] && Number.isFinite(n) && n >= 0 ? Math.round(n) : fallback;
 };
-
-/**
- * Prices (Tim 2026-12-04): a 3-minute video $15, 6 minutes $20 ($5 more); launch price $10 / $15 for the first ones.
- * Paid at the end, right before we start making it (after the text, the look and the last check).
- * The 3-story bundle is gone (its code stays for credits sold before).
- */
-export const priceCents = () => envCents("PRICE_CENTS", 1500);
-export const launchCents = () => envCents("LAUNCH_PRICE_CENTS", 1000);
-export const launchLimit = () => envCents("LAUNCH_LIMIT", 30);
 export const bundleCents = () => envCents("BUNDLE_CENTS", 11900);
 export const BUNDLE_STORIES = 3;
 /** DEC-021: the video is up to 3 minutes; "긴 이야기" makes it up to 6 (Tim 2026-12-04: $5 more); 3 more moving scenes for $9. */
@@ -43,14 +33,9 @@ export const AI_IMAGE_BASE = 12;
 export const AI_VIDEO_BASE = 3;
 export const CLIP_PACK = 3;
 export const BUNDLE_MONTHS = 12;
-
-/** DEC-039: prices live in lib/price.ts (two services × 3/6/9 minutes). These stay for older callers. */
-export const launchLeft = launchLeftNow;
 export async function storyPrice(long = false, kind: VideoKind = "pictures") {
   return priceOf(kind, long ? LONG_SEC : BASE_SEC);
 }
-/** What one story includes (DEC-017 4절 7). */
-export const INCLUDED = ["글 다듬기", `장면 그림 ${AI_IMAGE_BASE}장 · 움직이는 장면 ${AI_VIDEO_BASE}개까지 (6분은 두 배)`, "영상 만들기 전 그림 확인 · 5장면마다 1번 무료 고치기", VOICES.length ? `성우 목소리 (${VOICES.length}가지 중 고르기) 또는 고객님 목소리` : "성우 또는 고객님 목소리", "YouTube 올리기 준비"];
 
 export const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 
@@ -160,17 +145,6 @@ export async function verifyLoginCode(phone: string, code: string): Promise<"ok"
   return "ok";
 }
 
-// --- payment -----------------------------------------------------------------
-
-export async function findCoupon(code: string) {
-  const c = await db.coupon.findUnique({ where: { code: code.trim().toUpperCase() } });
-  if (!c || !c.active || (c.usesLeft !== null && c.usesLeft <= 0)) return null;
-  return c;
-}
-
-export const afterCoupon = (cents: number, percentOff: number) =>
-  Math.max(0, Math.round((cents * (100 - Math.min(100, Math.max(0, percentOff)))) / 100));
-
 /** A pending payment for one new story (or the 3-story bundle). Reuses the open one if there is one. */
 export async function openPayment(accountId: string, kind: "one" | "bundle" = "one") {
   const stories = kind === "bundle" ? BUNDLE_STORIES : 1;
@@ -205,30 +179,6 @@ export async function openStoryPayment(accountId: string, projectId: string) {
   return db.payment.create({ data: { accountId, projectId, amountCents: amount, stories: 1, status: "pending" } });
 }
 
-/** Tim 2026-12-04: a new story starts free (payment comes right before we make it). Kept for links made before DEC-039. */
-export async function startStory(accountId: string) {
-  const project = await createStory(accountId);
-  return linkFor(accountId, project.id);
-}
-
-/**
- * DEC-039: the customer picks the service and the length first and pays before telling the story.
- * Makes the story and its pending payment; returns the payment page path.
- */
-export async function startPaidStory(accountId: string, kind: VideoKind, sec: number) {
-  const len = lengthFor(sec) ?? BASE_SEC;
-  const pick = { videoKind: kind, targetSec: len, ...aiLimits(len) };
-  // a story picked but not paid and not begun (back button, a second tap) is used again, not doubled
-  const unpaid = await db.project.findFirst({
-    where: { accountId, paidAt: null, status: "telling", topic: null, tellings: { none: {} }, canceledAt: null, payment: { status: "pending" } },
-    orderBy: { createdAt: "desc" },
-  });
-  const project = unpaid ? await db.project.update({ where: { id: unpaid.id }, data: pick }) : await createStory(accountId, pick);
-  await logEvent(project.id, "service_chosen", { kind, sec: len });
-  const pay = await openStoryPayment(accountId, project.id);
-  return `/pay?id=${pay.id}`;
-}
-
 /** DEC-039: up to the moment Tim approves the scenes (the pictures start), the customer can cancel and get everything back. */
 const MAKING = new Set([
   "scene_preparing", "collecting_assets", "pictures_tim_review", "reading", "voice_cutting", "pictures_review", "assets_ready", "video_rendering", "video_failed",
@@ -257,26 +207,6 @@ export async function cancelStory(accountId: string, projectId: string) {
   ]);
   await logEvent(projectId, "canceled_refunded", { cents: pays.reduce((n, x) => n + x.amountCents, 0), payments: pays.length, provider: pays[0]?.provider ?? null });
   return true;
-}
-
-export async function couponCents(percentOff: number) {
-  return Math.min(afterCoupon(priceCents(), percentOff), (await storyPrice()).cents);
-}
-
-/** Bundle stories left (and not expired). */
-export async function creditsLeft(accountId: string) {
-  const a = await db.account.findUnique({ where: { id: accountId } });
-  if (!a || a.credits <= 0 || (a.creditsUntil && a.creditsUntil < new Date())) return 0;
-  return a.credits;
-}
-
-/** Start the next story of a bundle. Returns the customer link, or null when none is left. */
-export async function startBundleStory(accountId: string) {
-  if (!(await creditsLeft(accountId))) return null;
-  const n = await db.account.updateMany({ where: { id: accountId, credits: { gt: 0 } }, data: { credits: { decrement: 1 } } });
-  if (!n.count) return null;
-  const pay = await db.payment.create({ data: { accountId, amountCents: 0, stories: 1, status: "pending", method: "bundle" } });
-  return markPaid(pay.id, "bundle");
 }
 
 /** Mark paid and open the story. Returns the customer link path. */
@@ -424,16 +354,6 @@ export async function linkFor(accountId: string, projectId: string) {
     },
   });
   return `/p/${token}`;
-}
-
-/** For a son or daughter paying: a link sent by text message (test mode: shown on screen). */
-export async function childPayLink(paymentId: string, payerPhone: string) {
-  const token = newToken();
-  await db.payment.update({
-    where: { id: paymentId },
-    data: { payerPhone, payTokenHash: hashToken(token), method: "child" },
-  });
-  return `/pay/child/${token}`;
 }
 
 export async function paymentByChildToken(token: string) {

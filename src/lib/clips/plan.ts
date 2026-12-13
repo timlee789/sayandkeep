@@ -149,12 +149,6 @@ async function material(projectId: string) {
   return { ask, tz, all, rejected, clipSec, firstAt: ins[0]?.at };
 }
 
-/** The program's part alone (no AI): what the rules choose for a story — used by makePlan and scripts/clips-rules.ts. */
-export async function ruleChoice(projectId: string) {
-  const m = await material(projectId);
-  return { ...m, ...choose(m.all, m.clipSec, m.ask.lengthSec) };
-}
-
 type Maker = { n: number };
 const toShot = (c: Cand, sound: "original" | "music", mk: Maker): Shot => ({
   id: `s${++mk.n}`,

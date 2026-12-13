@@ -99,8 +99,6 @@ export const TAKE_END_FADE_SEC = 0.4;
 /** LongCat's mouth as Tim chose it (T35 640×640 take, the same measurement as talk-check) */
 export const MOUTH_REF_LONGCAT = { move: 11.8, open: 28.6, moveMin: 7, moveMax: 14, decision: "DEC-046" } as const;
 export const mouthRef = (model?: TalkModel | null) => ((model ?? "h3") === "longcat" ? MOUTH_REF_LONGCAT : MOUTH_REF_H3);
-/** the reference for new takes */
-export const MOUTH_REF = mouthRef(TALK_MODEL);
 
 /**
  * Dissolve the end of a LongCat take into the card (same length, sound kept): `card` is the 480 px input card,

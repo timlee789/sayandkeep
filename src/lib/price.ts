@@ -17,11 +17,6 @@ export const MAX_SEC = LENGTHS[LENGTHS.length - 1];
 export const CHOICE_COOKIE = "sk_choice";
 
 export const KIND_NAME: Record<VideoKind, string> = { pictures: "그림 영상", talking: "말하는 영상", clips: "영상 편집" };
-export const KIND_LINE: Record<VideoKind, string> = {
-  pictures: "이야기를 그림으로 그리고, 성우나 고객님 목소리로 읽어요.",
-  talking: "고객님 사진이 직접 말하는 모습으로 나오고, 고객님 목소리로 읽어요.",
-  clips: "여행·가족 행사에서 찍어 오신 영상과 사진을 찍은 순서대로 보기 좋게 편집해요. 원하시면 목소리도 넣어요.",
-};
 export const KIND_POINTS: Record<VideoKind, string[]> = {
   pictures: ["장면마다 애니메이션 그림", "목소리: 성우(샘플 듣고 고르기) 또는 고객님 목소리", "사진은 있으면 그림에 참고"],
   talking: ["장면마다 사진 같은 배경 그림", "고객님 사진이 고객님 목소리로 말해요 (화면 오른쪽 아래)", "글은 화면에 큰 자막으로", "사진 한 장과 목소리가 필요해요 (대본을 30초씩 읽거나, 처음 녹음 그대로)"],
@@ -49,10 +44,6 @@ const lists = (kind: VideoKind) => ({
 export const asKind = (x: unknown): VideoKind => (x === "talking" ? "talking" : x === "clips" ? "clips" : "pictures");
 /** The paid length that holds `sec` (3, 6 or 9 minutes); null when it is longer than 9 minutes. */
 export const lengthFor = (sec: number) => LENGTHS.find((l) => sec <= l) ?? null;
-export const asLength = (x: unknown) => {
-  const n = Number(x);
-  return (LENGTHS as readonly number[]).includes(n) ? n : LENGTHS[0];
-};
 export const minutes = (sec: number) => Math.round(sec / 60);
 
 const launchLimit = () => {

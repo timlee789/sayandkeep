@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { askChild, askCode, checkCode, useCoupon, type FormState } from "@/app/start/actions";
+import { askCode, checkCode, type FormState } from "@/app/start/actions";
 import { Submit } from "./Client";
 
 function Err({ s }: { s: FormState }) {
@@ -33,32 +33,6 @@ export function CodeForm() {
       <Err s={s} />
       <p className="k-mute" style={{ margin: "4px 0 8px" }}>문자가 오면 번호가 저절로 들어가요.</p>
       <Submit>확인</Submit>
-    </form>
-  );
-}
-
-export function CouponForm() {
-  const [s, act] = useActionState(useCoupon, null);
-  return (
-    <form action={act} className="k-stack">
-      <h3>받으신 번호를 넣어 주세요</h3>
-      <input className="k-input" name="code" autoCapitalize="characters" placeholder="ABCD-1234" aria-label="쿠폰 번호" required />
-      <p className="k-mute" style={{ margin: 0 }}>교회나 단체에서 받으신 번호예요.</p>
-      <Err s={s} />
-      <Submit>확인</Submit>
-    </form>
-  );
-}
-
-export function ChildForm() {
-  const [s, act] = useActionState(askChild, null);
-  return (
-    <form action={act} className="k-stack">
-      <h3>자녀분 전화번호</h3>
-      <input className="k-input" name="phone" type="tel" inputMode="numeric" placeholder="(678) 555-0188" aria-label="자녀분 전화번호" required />
-      <p className="k-mute" style={{ margin: 0 }}>결제 링크를 문자로 보내 드려요. 자녀분이 내시면 바로 시작하실 수 있어요.</p>
-      <Err s={s} />
-      <Submit>보내기</Submit>
     </form>
   );
 }

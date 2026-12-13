@@ -3,10 +3,9 @@ import { checkMacAlive } from "@/lib/notify";
 import { Suspense } from "react";
 import { resolveTokenOnce } from "@/lib/access";
 import { Shell } from "@/components/v9/Shell";
-import { LegacyPage } from "./Legacy";
 import { V9Story } from "./v9/Story";
 
-/** The customer link. Projects made before v9 keep the old screens; new ones get v9 (design v9). */
+/** The customer link (design v9). The old 8-stage screens (flow "v1") were removed 2026-12-13: no such story is left. */
 export default function Page({ params, searchParams }: PageProps<"/p/[token]">) {
   return (
     <Suspense fallback={<p style={{ padding: "80px 0", textAlign: "center", fontSize: 22 }}>여는 중…</p>}>
@@ -19,8 +18,7 @@ async function Pick({ params, searchParams }: PageProps<"/p/[token]">) {
   const { token } = await params;
   const found = await resolveTokenOnce(token);
   after(checkMacAlive); // Tim 2026-12-12: alert Tim's phone when the Mac worker has stopped
-  if (found && found.project.flow === "v1") return <LegacyPage params={params} searchParams={searchParams} />;
-  if (!found || found.participant.role !== "subject") {
+  if (!found || found.participant.role !== "subject" || found.project.flow === "v1") {
     return (
       <Shell who="SayAndKeep" back="/">
         <h1>이 링크는 쓸 수 없어요</h1>

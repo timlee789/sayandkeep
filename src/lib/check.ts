@@ -22,7 +22,6 @@ import { DEFAULT_SCOPE_PROMPTS, SCOPE_CHOICES, SCOPE_LABEL, type ScopeKey, type 
 
 export const MAX_OPEN = 3;
 export const MAX_ROUNDS = 3;
-export const NOT_SURE = "잘 모르겠어요";
 const UNSURE_VALUE = "아직 모르겠어요";
 /** Scope items the writer cannot do without. "who" and "range" may stay open. */
 const REQUIRED_SCOPE: ScopeKey[] = ["what", "form", "share"];
@@ -377,9 +376,4 @@ async function check(projectId: string) {
     data: { projectId, type: "check_done", detail: { round, asked: now.length, exceptions: toTim.length, found: found.length } },
   });
   if (!now.length) await generateDraft(projectId);
-}
-
-/** Called after every answer: when nothing is open any more, check again in the background. */
-export async function openCount(projectId: string) {
-  return db.followUp.count({ where: { projectId, status: "open" } });
 }

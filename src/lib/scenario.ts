@@ -33,14 +33,6 @@ export const SOUND_LABEL: Record<string, string> = {
 const SYLLABLES_PER_SEC = 4;
 const OVER_TARGET_SEC = 20;
 
-/** DEC-007: only customers who chose a book alone stop at stage 5. */
-export async function wantsVideo(projectId: string) {
-  const form = await db.scopeItem.findUnique({ where: { projectId_key: { projectId, key: "form" } } });
-  const v = form?.value ?? "";
-  const bookOnly = /책/.test(v) && !/영상|비디오|동영상|유튜브|youtube/i.test(v);
-  return !bookOnly;
-}
-
 const ScenarioSchema = z.object({
   scenes: z.array(
     z.object({

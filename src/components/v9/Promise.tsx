@@ -1,5 +1,4 @@
-import { existsSync } from "node:fs";
-import path from "node:path";
+
 import Link from "next/link";
 import { helpEmail, helpPhone } from "@/lib/customer";
 import { PICTURE_HOURS_WORD } from "@/lib/hours";
@@ -21,9 +20,7 @@ export const MAKER = {
   says: "애틀랜타에서 어르신들의 이야기를 영상으로 남겨 드려요. 지금은 시범 서비스예요.",
 };
 /** When these promises were last changed (shown at the bottom of /promise). */
-export const PROMISE_DATE = "2026년 12월 12일"; // Tim 2026-12-12: the one fix rule
-
-const makerPhoto = () => existsSync(path.join(process.cwd(), "public", "maker.jpg"));
+export const PROMISE_DATE = "2026년 12월 12일";
 
 /** The seven lines of /promise: a bold lead and one plain sentence. */
 export function promises(phone: string) {
@@ -36,56 +33,6 @@ export function promises(phone: string) {
     ["영상의 주인은 고객님", `YouTube에 올릴지, 누구에게 보낼지는 고객님이 정하세요. 완성된 영상 파일은 ${KEEP_FILES_DAYS >= 365 ? "1년" : `${KEEP_FILES_DAYS}일`} 동안 영상 리스트에서 받아 가실 수 있어요.`],
     ["언제든 물어보세요", phone ? `궁금하시거나 어려우시면 ${phone}로 전화나 문자 주세요. 화면 위의 [도움]을 누르셔도 돼요.` : helpEmail() ? `궁금하시거나 어려우시면 ${helpEmail()}로 이메일 주세요. 화면 위의 [도움]을 누르셔도 돼요.` : "궁금하시거나 어려우시면 화면 위의 [도움]을 눌러 주세요. 담당자가 도와 드려요."],
   ] as const;
-}
-
-/** First page, right under the service cards: three promises in one line. */
-export function PromiseStrip() {
-  const phone = helpPhone();
-  return (
-    <ul className="promise-strip" aria-label="약속">
-      <li>
-        <span aria-hidden>✓</span> 그림 그리기 전에는 <b>전액 환불</b>
-      </li>
-      <li>
-        <span aria-hidden>✓</span> 사진은 영상에만 쓰고 <b>끝나면 지워요</b>
-      </li>
-      <li>
-        <span aria-hidden>✓</span> 궁금하면{" "}
-        {phone ? (
-          <a href={`tel:${phone.replace(/[^\d+]/g, "")}`}>
-            <b>전화 {phone}</b>
-          </a>
-        ) : (
-          <b>[도움]을 눌러 물어보세요</b>
-        )}
-      </li>
-    </ul>
-  );
-}
-
-/** First page: who makes the videos. */
-export function MakerCard() {
-  return (
-    <section className="maker" aria-label="만든 사람">
-      {makerPhoto() ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img className="maker-pic" src="/maker.jpg" alt={`만든 사람 ${MAKER.name}`} />
-      ) : (
-        <span className="maker-pic" aria-hidden>
-          {MAKER.initial}
-        </span>
-      )}
-      <div>
-        <p className="maker-who">
-          만든 사람 · <b>{MAKER.name}</b>
-        </p>
-        <p className="maker-says">{MAKER.says}</p>
-        <Link className="maker-link" href="/promise">
-          우리의 약속 보기 ›
-        </Link>
-      </div>
-    </section>
-  );
 }
 
 /** First page, the very bottom. */

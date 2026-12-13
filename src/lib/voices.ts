@@ -29,7 +29,5 @@ export const VOICES: Voice[] = [
   { key: "f06", name: "인화", says: "중년 · 차분하게", typecast: "Inhwa tc_6296a815b958a8ed9610b189", gender: "f" },
 ];
 
-export const SAMPLE_LINE = "제 이야기를 들려 드릴게요. 그날 아침, 창밖으로 눈이 내리고 있었어요.";
-
 export const voiceOf = (key: string | null | undefined) => VOICES.find((v) => v.key === key) ?? null;
 export const voiceFile = (v: Voice) => `/voices/${v.key}.mp3`;
