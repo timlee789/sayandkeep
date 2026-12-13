@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { checkMacAlive } from "@/lib/notify";
 import Link from "next/link";
 import { Suspense } from "react";
 import { db } from "@/lib/db";
@@ -61,6 +63,7 @@ function Customer({ r }: { r: BoardRow }) {
 }
 
 async function Board() {
+  after(checkMacAlive); // Tim 2026-12-12: alert Tim's phone when the Mac worker has stopped
   const [{ rows, timTodo }, texts, templates] = await Promise.all([
     adminBoard(),
     dueTexts(),

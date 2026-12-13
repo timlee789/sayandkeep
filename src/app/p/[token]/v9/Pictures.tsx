@@ -148,7 +148,7 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
       )}
       {project.steps7 ? (
         // 견본 v09: few words — the rule is in the bar, the buttons are under each picture
-        <ExtraBar rule={`무료 고치기 ${freeLeft}번 남음 (${fx?.free ?? 0}번 중) · 그 뒤 ${dollars(PICTURE_FIX_CENTS)}`} cents={project.extraCents} />
+        <ExtraBar rule={`무료 고치기 ${freeLeft}번 남음 (${fx?.free ?? 0}번 중) · 그 뒤 ${dollars(PICTURE_FIX_CENTS)}`} cents={project.extraCents} accountId={project.accountId} />
       ) : (
         <>
       <p className="k-mute" style={{ margin: 0 }}>

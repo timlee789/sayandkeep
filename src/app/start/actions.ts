@@ -6,6 +6,7 @@ import { refresh } from "next/cache";
 import { after } from "next/server";
 import { afterLongPaid, startScenario } from "@/lib/story";
 import { db } from "@/lib/db";
+import { isAdmin } from "@/lib/access";
 import { asKind, CHOICE_COOKIE } from "@/lib/price";
 import { serviceOf } from "@/lib/services";
 import {
@@ -25,6 +26,7 @@ import {
   stopDraft,
   hideStory,
   sendLoginCode,
+  smsTestMode,
   verifyLoginCode,
 } from "@/lib/customer";
 
@@ -40,6 +42,9 @@ export type FormState = { error?: string } | null;
 export async function askCode(_prev: FormState, formData: FormData): Promise<FormState> {
   const phone = normalizePhone(String(formData.get("phone") ?? ""));
   if (!phone) return { error: "전화번호 10자리를 넣어 주세요. 예: 404 555 0123" };
+  // Tim 2026-12-12: no SMS service yet → a phone number alone would open anyone's stories.
+  // Pilot customers come in by their own invite link (/i/<token>); only Tim (admin) may still log in by number here.
+  if (smsTestMode() && !(await isAdmin())) return { error: "지금은 받으신 문자의 링크로만 들어오실 수 있어요." };
   let testCode: string | undefined;
   try {
     ({ testCode } = await sendLoginCode(phone));
@@ -128,6 +133,21 @@ export async function fakePay(paymentId: string, method: string) {
   }
   // Tim 2026-12-03: the "고맙습니다 → 이야기 시작하기" page in between was confusing → straight into the story
   redirect(await markPaid(pay.id, method === "wallet" ? "wallet" : "card"));
+}
+
+/** Tim 2026-12-12: an invited pilot customer — the same as paying, at $0 and with no checkout page. */
+export async function pilotPay(paymentId: string) {
+  const a = await needAccount();
+  if (!a.pilotFree) redirect(`/pay/checkout?id=${paymentId}&m=card`);
+  const pay = await db.payment.findFirst({ where: { id: paymentId, accountId: a.id, status: "pending" } });
+  if (!pay) redirect("/my");
+  await db.payment.update({ where: { id: pay.id }, data: { amountCents: 0 } });
+  if (pay.kind !== "story") {
+    const projectId = await applyAddon(pay.id, "pilot");
+    if ((pay.kind === "long" || pay.kind === "upgrade") && (await afterLongPaid(projectId))) after(() => startScenario(projectId));
+    redirect(await linkFor(a.id, projectId));
+  }
+  redirect(await markPaid(pay.id, "pilot"));
 }
 
 /** 🎟 교회·단체에서 받은 번호. */

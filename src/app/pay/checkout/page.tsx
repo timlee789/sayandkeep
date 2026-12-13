@@ -5,7 +5,7 @@ import { Shell } from "@/components/v9/Shell";
 import { Submit } from "@/components/v9/Client";
 import { db } from "@/lib/db";
 import { ADDON_LABEL, currentAccountOnce, dollars } from "@/lib/customer";
-import { fakePay } from "../../start/actions";
+import { fakePay, pilotPay } from "../../start/actions";
 
 /**
  * Fake checkout (DEC-018). Stands where the Stripe Checkout page will be.
@@ -19,6 +19,25 @@ async function CheckoutInner({ searchParams }: PageProps<"/pay/checkout">) {
   const method = sp.m === "wallet" ? "wallet" : "card";
   const pay = await db.payment.findFirst({ where: { id, accountId: a.id, status: "pending" } });
   if (!pay) redirect("/my");
+  if (a.pilotFree) {
+    // Tim 2026-12-12: invited pilot customers never see the test checkout
+    return (
+      <Shell who="시범 고객" back="history">
+        <h1>시범 고객이라 무료예요</h1>
+        <div className="k-price">
+          <div className="amt">
+            <span>{pay.kind !== "story" ? ADDON_LABEL[pay.kind] ?? pay.kind : "이야기 한 편"}</span>
+            <span>
+              <s className="k-mute" style={{ fontSize: "calc(var(--fs) * .7)", marginRight: 6 }}>{dollars(pay.amountCents)}</s>무료
+            </span>
+          </div>
+        </div>
+        <form action={pilotPay.bind(null, pay.id)} className="k-stack" style={{ marginTop: 16 }}>
+          <Submit>무료로 계속하기</Submit>
+        </form>
+      </Shell>
+    );
+  }
   return (
     <Shell who="결제 (시험 화면)" back={pay.kind !== "story" ? "history" : `/pay?id=${pay.id}`}>
       <p className="k-warn">

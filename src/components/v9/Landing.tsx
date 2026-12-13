@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { helpPhone } from "@/lib/customer";
+import { helpEmail, helpPhone } from "@/lib/customer";
 import { HelpButton } from "./Client";
 import { LandingFoot } from "./Promise";
 import { ServiceMenu } from "./ServiceMenu";
@@ -69,7 +69,7 @@ export async function Landing() {
               <Suspense fallback={null}>
                 <MyVideosLink />
               </Suspense>
-              <HelpButton phone={helpPhone()} more={<More />} />
+              <HelpButton phone={helpPhone()} email={helpEmail()} more={<More />} />
             </span>
           </span>
         </div>

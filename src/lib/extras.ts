@@ -53,6 +53,9 @@ export const VIDEO_FIX_CENTS = FIX_CENTS;
 
 export async function addExtra(projectId: string, cents: number, what: "picture" | "video" | "length", detail: Record<string, unknown> = {}) {
   if (cents <= 0) return;
+  // Tim 2026-12-12: pilot customers pay nothing — the fix is only written down
+  const p = await db.project.findUnique({ where: { id: projectId }, select: { account: { select: { pilotFree: true } } } });
+  if (p?.account?.pilotFree) return logEvent(projectId, "extra_free", { what, cents, ...detail });
   await db.project.update({ where: { id: projectId }, data: { extraCents: { increment: cents } } });
   await logEvent(projectId, "extra_added", { what, cents, ...detail });
 }

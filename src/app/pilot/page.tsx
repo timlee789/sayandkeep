@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { Opening, Shell } from "@/components/v9/Shell";
 import { Submit } from "@/components/v9/Client";
-import { helpPhone } from "@/lib/customer";
+import { helpEmail, helpPhone } from "@/lib/customer";
 import { safeNext } from "@/lib/pilotGate";
 import { enterPilot } from "./actions";
 
@@ -11,6 +11,7 @@ async function PilotInner({ searchParams }: PageProps<"/pilot">) {
   const wrong = q.wrong === "1";
   const next = safeNext(q.next);
   const help = helpPhone();
+  const email = helpEmail();
   return (
     <Shell who="SayAndKeep">
       <h1>시범 서비스 중이에요</h1>
@@ -24,6 +25,11 @@ async function PilotInner({ searchParams }: PageProps<"/pilot">) {
       {help && (
         <p className="k-mute" style={{ marginTop: 16 }}>
           코드를 모르시면 <a href={`tel:${help}`}>담당자에게 전화</a>해 주세요.
+        </p>
+      )}
+      {!help && email && (
+        <p className="k-mute" style={{ marginTop: 16 }}>
+          코드를 모르시면 <a href={`mailto:${email}`}>{email}</a>로 알려 주세요.
         </p>
       )}
     </Shell>

@@ -13,7 +13,7 @@ import { KIND_NAME, KIND_POINTS, asKind, minutes, priceOf } from "@/lib/price";
 // Tim 2026-12-11: the same names as the main page's three services
 const STEP4_NAME = { pictures: "이야기 그림 영상", talking: "내가 말하는 영상", clips: "영상·사진 편집" } as const;
 import { showMinutes } from "@/lib/story";
-import { goCheckout } from "../start/actions";
+import { goCheckout, pilotPay } from "../start/actions";
 import { oneStep } from "@/lib/oneStep";
 
 /**
@@ -38,8 +38,8 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
   // Tim 2026-12-11 이야기 넣기: the story page opens this page by itself, so ‹ 이전 goes to 영상 리스트 (no loop)
   const back = atEnd && oneStep(project) && project.videoKind !== "talking" ? "/my" : atEnd ? await linkFor(a.id, project.id) : "/new";
   return (
-    <Shell who="결제" back={back}>
-      <h1>{kind === "clips" ? "결제하고 편집을 시작해요" : atEnd ? "이제 영상을 만들어 드릴게요" : "결제하고 이야기를 시작해요"}</h1>
+    <Shell who={a.pilotFree ? "시작하기" : "결제"} back={back}>
+      <h1>{atEnd ? "이제 영상을 만들어 드릴게요" : `${a.pilotFree ? "" : "결제하고 "}${kind === "clips" ? "편집을" : "이야기를"} 시작해요`}</h1>
       <div className="k-price">
         <div className="amt">
           <span>
@@ -47,7 +47,13 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
           </span>
           <span>
             {!project.steps7 && pay.amountCents < price.list && <s className="k-mute" style={{ fontSize: "calc(var(--fs) * .7)", marginRight: 6 }}>{dollars(price.list)}</s>}
-            {dollars(pay.amountCents)}
+            {a.pilotFree ? (
+              <>
+                <s className="k-mute" style={{ fontSize: "calc(var(--fs) * .7)", marginRight: 6 }}>{dollars(pay.amountCents)}</s>무료
+              </>
+            ) : (
+              dollars(pay.amountCents)
+            )}
           </span>
         </div>
         {project.topic && <p className="k-mute" style={{ margin: "6px 0 0" }}>‘{project.topic}’</p>}
@@ -75,14 +81,19 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
               : "장면마다 그림으로 보여 드려요. 그림 속 인물은 실제와 다를 수 있어요."}
           </li>
           <li>장면 그림을 먼저 문자로 보내 드려요. {PICTURE_HOURS_WORD} 안에 봐 주세요.</li>
-          <li>그림을 만들기 시작하기 전에는 취소하고 전액 돌려받을 수 있어요.</li>
-          {/* DEC-043: the card is kept; fixes past the free ones are charged once, when the video is done (a text first) */}
-          <li>{FIX_RULE}이에요.</li>
-          {/* Tim 2026-12-06: say plainly that fixes past the free ones add a small charge, so the total can grow */}
-          <li>
-            무료보다 더 고치시면 그만큼 더해져 금액이 늘어날 수 있어요. 완성 때 한 번에 받고, 먼저
-            문자로 알려 드려요.
-          </li>
+          {/* Tim 2026-12-12: pilot customers pay nothing → no refund or extra-charge lines */}
+          {!a.pilotFree && (
+            <>
+              <li>그림을 만들기 시작하기 전에는 취소하고 전액 돌려받을 수 있어요.</li>
+              {/* DEC-043: the card is kept; fixes past the free ones are charged once, when the video is done (a text first) */}
+              <li>{FIX_RULE}이에요.</li>
+              {/* Tim 2026-12-06: say plainly that fixes past the free ones add a small charge, so the total can grow */}
+              <li>
+                무료보다 더 고치시면 그만큼 더해져 금액이 늘어날 수 있어요. 완성 때 한 번에 받고, 먼저
+                문자로 알려 드려요.
+              </li>
+            </>
+          )}
         </ol>
       ) : (
         <>
@@ -116,10 +127,27 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
           </div>
         </>
       )}
-      {/* Tim 2026-12-03: card only. Apple/Google Pay, church coupon and child pays are hidden (the code stays). */}
-      <form action={goCheckout.bind(null, "card", "one", pay.id)} style={{ marginTop: 16 }}>
-        <button className="k-btn k-primary">💳 카드로 {dollars(pay.amountCents)} 내기</button>
-      </form>
+      {a.pilotFree ? (
+        // Tim 2026-12-12: invited pilot customers — free, fixes included, no card
+        <>
+          <p className="k-note">
+            <b>시범 고객이라 모두 무료예요</b>
+            카드도 받지 않아요. 고치기도 무료예요. 다 보신 뒤 느끼신 점을 들려주시면 큰 도움이 돼요.
+          </p>
+          <form action={pilotPay.bind(null, pay.id)} style={{ marginTop: 16 }}>
+            <button className="k-btn k-primary">무료로 시작하기</button>
+          </form>
+        </>
+      ) : (
+        /* Tim 2026-12-03: card only. Apple/Google Pay, church coupon and child pays are hidden (the code stays). */
+        <form action={goCheckout.bind(null, "card", "one", pay.id)} style={{ marginTop: 16 }}>
+          <button className="k-btn k-primary">💳 카드로 {dollars(pay.amountCents)} 내기</button>
+        </form>
+      )}
+      {/* Tim 2026-12-12: what we do with voices, photos and stories, said before starting */}
+      <p className="k-mute k-small" style={{ textAlign: "center", marginTop: 12 }}>
+        시작하시면 <a href="/privacy">개인정보 안내</a>와 <a href="/promise">우리의 약속</a>대로 다뤄요.
+      </p>
     </Shell>
   );
 }

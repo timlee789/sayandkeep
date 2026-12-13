@@ -3,7 +3,8 @@ import { Opening } from "@/components/v9/Shell";
 import { redirect } from "next/navigation";
 import { GateDots, Shell } from "@/components/v9/Shell";
 import { PhoneForm } from "@/components/v9/Forms";
-import { currentAccountOnce, smsTestMode } from "@/lib/customer";
+import { currentAccountOnce, helpEmail, smsTestMode } from "@/lib/customer";
+import { isAdmin } from "@/lib/access";
 
 /** G1 — phone number. From here on the site uses the database and AI (DEC-017). */
 async function StartInner({ searchParams }: PageProps<"/start">) {
@@ -11,6 +12,21 @@ async function StartInner({ searchParams }: PageProps<"/start">) {
   const a = await currentAccountOnce();
   // logged in already: 내 이야기 (a new story starts from its button; payment comes at the end, Tim 2026-12-04)
   if (a) redirect("/my");
+  // Tim 2026-12-12: until an SMS service is connected, pilot customers come in by their own link
+  if (smsTestMode() && !(await isAdmin())) {
+    const email = helpEmail();
+    return (
+      <Shell who="시작하기" back="/">
+        <h1>받으신 문자의 링크를 눌러 주세요</h1>
+        <p className="k-mute">지금은 시범 기간이라, 초대받으신 분께 보내 드린 링크로 들어오실 수 있어요. 한 번 누르시면 이 폰에서는 계속 들어가져요.</p>
+        {email && (
+          <p className="k-mute">
+            링크가 없으시면 <a href={`mailto:${email}`}>{email}</a>로 알려 주세요.
+          </p>
+        )}
+      </Shell>
+    );
+  }
   return (
     <Shell who="시작하기" back="/">
       <GateDots n={0} back={back} />

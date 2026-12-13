@@ -391,7 +391,7 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
         <h1>영상이 나왔어요</h1>
         <p className="k-mute" style={{ margin: 0 }}>끝까지 보시고 괜찮으시면 [좋아요]를 눌러 주세요.</p>
         {project.steps7 && !c && (
-          <ExtraBar rule={videoFixes < FREE_VIDEO_FIXES ? `${FREE_VIDEO_FIXES}번 무료 · 그 뒤 ${dollars(VIDEO_FIX_CENTS)}` : `한 번에 ${dollars(VIDEO_FIX_CENTS)} · 완성 때 받아요`} cents={project.extraCents} />
+          <ExtraBar rule={videoFixes < FREE_VIDEO_FIXES ? `${FREE_VIDEO_FIXES}번 무료 · 그 뒤 ${dollars(VIDEO_FIX_CENTS)}` : `한 번에 ${dollars(VIDEO_FIX_CENTS)} · 완성 때 받아요`} cents={project.extraCents} accountId={project.accountId} />
         )}
         {project.making === "v4" && !project.steps7 && (
           <p className="k-note">
