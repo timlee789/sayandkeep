@@ -26,11 +26,14 @@ Tim은 이 프로젝트를 두 곳에서 Claude와 함께 작업한다.
 - **안드로이드 사진 선택 창:** 고르기 버튼이 `video/*,image/*`만 받게 바꿨다. 안드로이드에서 Google 포토가 들어 있는 사진 선택 창이 열리는지 실제 기기로 아직 확인 안 함.
 - **Google 심사:** 지금은 "테스트" 상태라 테스트 사용자만 로그인된다. 정식 심사에 개인정보처리방침 페이지가 필요한데 사이트에 아직 없다. 심사가 끝나면 Vercel에 `GOOGLE_PHOTOS_OPEN=all`을 넣어 모든 손님에게 버튼을 보인다.
 - **Google 포토 영상의 한계:** 장면 고르기([여기부터]/[여기까지])를 거치지 않고 바로 목록에 들어간다. Google이 주는 파일은 원본이 아니라 고화질 변환본(`=dv`). 가져오기가 5분(서버 함수 한도 300초)을 넘는 아주 긴 영상은 실패할 수 있다. Google 영상은 길이 검사도 아직 없다.
-- **시범 고객 준비 (배포 대기, DEC-057):** Mac 로컬 브랜치 `claude/pilot-ready`(push 안 함 — 마이그레이션이 있어 미리보기도 운영 DB를 바꿈). 초대 링크 `/i/<token>`(전화번호 로그인 닫음), 시범 동안 모두 무료(`Account.pilotFree`), 도움 이메일(`SUPPORT_EMAIL`), `/privacy`, ntfy 휴대폰 알림(`NTFY_TOPIC`), 시범 숫자, 가족 링크 `/r/<code>`. **배포 전에는 Duet이 `customer.ts`, `start/actions.ts`, `pay/`, `timAlert.ts`, `proxy.ts`, `ExtraBar.tsx`, `Cancel.tsx`를 고치지 말 것.** 남은 일: Tim이 이메일 주소를 정하고 배포를 승인 → 환경변수 → 배포 → Tim이 자기 링크로 한 편 끝까지 만들기.
+- **시범 고객 준비 (배포됨 2026-12-13, DEC-057):** main c9f4022. 초대 링크 `/i/<token>`(관리 [초대 링크]에서 만듦, 전화번호 로그인 닫음), 시범 동안 모두 무료(`Account.pilotFree`), 도움 이메일 sayandkeep@gmail.com(`SUPPORT_EMAIL`), `/privacy`, ntfy 휴대폰 알림(`NTFY_TOPIC`, Vercel과 `.env.worker` 둘 다), 시범 숫자, 가족 링크 `/r/<code>`. 남은 일: Tim이 자기 링크로 아이폰에서 한 편 끝까지 만들기. **시범 동안은 고장 고치기만 — 큰 변경은 Tim에게 먼저 물을 것.**
 - **장면 그림 Tim 확인 (배포됨 2026-12-12):** 그림이 다 나오면 관리 화면 "Tim 차례"로 온다 → 장면 확인·[다시 그리기] → [고객에게 보내기]. Tim에게 알림은 아직 없음(관리 목록으로만). 실제 운영 이야기로는 아직 안 돌려 봄. 손님 안내는 "24시간 안에" — 결제부터 24시간.
 - **남아 있는 브랜치:** `claude/clip-upload-fix`, `claude/google-photos`, `claude/tim-picture-check`(Mac 로컬)는 main에 모두 들어갔다. 지워도 된다. `seven-steps`, `v4-look-flow`는 예전 작업 브랜치.
 
 ## 작업 기록 (최신이 위)
+
+### 2026-12-13 · Mac — 배포: 시범 고객 준비
+- Tim 승인. 환경변수 SUPPORT_EMAIL·NTFY_TOPIC 넣고 `claude/pilot-ready`를 main에 합쳐 배포(c9f4022). 마이그레이션 `pilot_invites` 적용, Mac 일꾼 다시 시작, ntfy 시험 알림 보냄.
 
 ### 2026-12-12 · Mac — 시범 고객 준비 8가지 (배포 대기)
 - 초대 링크, 모두 무료, 도움 이메일, 개인정보 안내, ntfy 알림, 시범 숫자를 브랜치 `claude/pilot-ready`(7e97b67)에 만듦. 로컬에서 끝까지 확인함.
