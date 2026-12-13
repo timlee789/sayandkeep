@@ -3,7 +3,7 @@ import type { resolveToken } from "@/lib/access";
 import { Shell, Waiting } from "@/components/v9/Shell";
 import { LOOKS, isLook } from "@/lib/look";
 import { customerVoice } from "@/lib/reader";
-import { MAX_AI_REDOS } from "@/lib/collect";
+import { FIX_RULE } from "@/lib/extras";
 import { PICTURE_HOURS_WORD } from "@/lib/hours";
 import { notPictureText } from "@/lib/videoFix";
 import { Icon } from "@/components/v9/Icons";
@@ -115,7 +115,7 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
             </li>
             <li>
               <Icon name="redo" />
-              그림은 장면마다 {MAX_AI_REDOS}번까지 고쳐 드려요
+              {FIX_RULE}
             </li>
           </>
         ) : (

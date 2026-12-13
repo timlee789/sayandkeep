@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { Opening } from "@/components/v9/Shell";
 import { PICTURE_HOURS_WORD } from "@/lib/hours";
 import { EDIT_FIX_CENTS, EDIT_HOURS, FREE_EDIT_FIXES } from "@/lib/clips/common";
-import { SCENES_PER_FREE_FIX, FREE_VIDEO_FIXES, PICTURE_FIX_CENTS, VIDEO_FIX_CENTS } from "@/lib/extras";
+import { FIX_RULE } from "@/lib/extras";
 import { redirect } from "next/navigation";
 import { Shell } from "@/components/v9/Shell";
 import { currentAccountOnce, dollars, linkFor } from "@/lib/customer";
@@ -77,12 +77,10 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
           <li>장면 그림을 먼저 문자로 보내 드려요. {PICTURE_HOURS_WORD} 안에 봐 주세요.</li>
           <li>그림을 만들기 시작하기 전에는 취소하고 전액 돌려받을 수 있어요.</li>
           {/* DEC-043: the card is kept; fixes past the free ones are charged once, when the video is done (a text first) */}
-          <li>
-            그림은 {SCENES_PER_FREE_FIX}장면마다 1번(3분 이야기는 2번), 영상은 {FREE_VIDEO_FIXES}번 무료로 고쳐요.
-          </li>
+          <li>{FIX_RULE}이에요.</li>
           {/* Tim 2026-12-06: say plainly that fixes past the free ones add a small charge, so the total can grow */}
           <li>
-            그보다 더 고치시면 한 번에 그림 {dollars(PICTURE_FIX_CENTS)} · 영상 {dollars(VIDEO_FIX_CENTS)}씩 더해져, 금액이 늘어날 수 있어요. 완성 때 한 번에 받고, 먼저
+            무료보다 더 고치시면 그만큼 더해져 금액이 늘어날 수 있어요. 완성 때 한 번에 받고, 먼저
             문자로 알려 드려요.
           </li>
         </ol>

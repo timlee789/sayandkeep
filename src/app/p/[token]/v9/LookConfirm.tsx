@@ -13,7 +13,7 @@ import { SelfReadRow } from "./SelfRead";
 import { scriptParts } from "@/lib/scriptRead";
 import { ownVoicePossible, readerOf, readerOptions, readingSize, type Reader } from "@/lib/reader";
 import { VOICES, voiceFile, voiceOf } from "@/lib/voices";
-import { MAX_AI_REDOS } from "@/lib/collect";
+import { FIX_RULE } from "@/lib/extras";
 import { DIFFERENT_DAYS, PICTURE_HOURS } from "@/lib/texts";
 import { CheckThenGo } from "./Parts";
 import { Prepare7 } from "./Prepare7";
@@ -207,7 +207,7 @@ export async function LookConfirm({ token, found, who, exit, sp, frame }: { toke
         </li>
         <li>
           <Icon name="redo" />
-          장면마다 {MAX_AI_REDOS}번까지 고쳐 드려요
+          {FIX_RULE}
         </li>
       </ul>
       <details className="k-fold">
@@ -217,7 +217,7 @@ export async function LookConfirm({ token, found, who, exit, sp, frame }: { toke
           : reader === "self_original"
             ? "처음 녹음을 장면마다 잘라 써요. 녹음에서 또렷하게 찾지 못한 부분이 있으면 그 부분만 읽어 달라고 문자로 부탁드려요. 말씀하신 그대로라 ‘음’, 쉬는 소리가 조금 들어갈 수 있어요. "
             : "이 뒤로는 저희가 만들어요. "}
-        {talking ? "배경 그림과 말하는 모습" : "장면 그림"}을 먼저 문자로 보여 드려요. 고칠 곳은 장면마다 {MAX_AI_REDOS}번까지 고쳐 드리고, {PICTURE_HOURS}시간 안에 말씀이 없으시면 그대로 영상을 만들어요.
+        {talking ? "배경 그림과 말하는 모습" : "장면 그림"}을 먼저 문자로 보여 드려요. {FIX_RULE}이고, {PICTURE_HOURS}시간 안에 말씀이 없으시면 그대로 영상을 만들어요.
         영상이 완성되면 받아 가실 링크를 문자로 보내 드려요. 완성 뒤에는 확인하신 그림·이야기와 다르게 나온 곳만 {DIFFERENT_DAYS}일 안에 고쳐 드려요.
         {!talking && " 얼굴을 사진과 똑같이 바꿔 달라는 요청은 고치기에 들어가지 않아요."}
       </details>

@@ -8,6 +8,7 @@ import type { VideoKind } from "./price";
  *   3 영상·사진 편집   — 내 목소리 (성우 선택 가능, 목소리 없이도)
  * Every service: a base price up to 3 minutes, then a price per minute; a few fixes free, then a price per fix.
  * The voice does not change the price.
+ * Tim 2026-12-12: one price for all three — up to 3 minutes $25, then $2 a minute; fixes: 2 free, then $1 each.
  * DRAFT prices (Tim to decide). Each number changes without code: PRICE_<ID>_BASE / _PER_MIN / _FIX (cents), FREE_FIXES_<ID>.
  */
 
@@ -54,7 +55,7 @@ export const SERVICES: Service[] = [
       kind: "pictures",
       sample: { img: "/samples/pictures.jpg", video: "/samples/pictures.mp4" },
     },
-    [1500, 200, 2, 50],
+    [2500, 200, 2, 100],
   ),
   row(
     {
@@ -67,7 +68,7 @@ export const SERVICES: Service[] = [
       kind: "talking",
       sample: { img: "/samples/talking.jpg", video: "/samples/talking.mp4" },
     },
-    [3500, 300, 1, 100],
+    [2500, 200, 2, 100],
   ),
   row(
     {
@@ -80,7 +81,7 @@ export const SERVICES: Service[] = [
       kind: "clips",
       sample: null,
     },
-    [2500, 200, 1, 100],
+    [2500, 200, 2, 100],
   ),
 ];
 

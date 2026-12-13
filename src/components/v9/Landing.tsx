@@ -7,7 +7,7 @@ import { ServiceMenu } from "./ServiceMenu";
 import { MyVideosCard, MyVideosLink } from "./MyVideos";
 import { dollars } from "@/lib/customer";
 import { MAX_SCRIPT_SEC, MIN_SCRIPT_SEC, scriptPrice } from "@/lib/price";
-import { SCENES_PER_FREE_FIX, FREE_VIDEO_FIXES, PICTURE_FIX_CENTS, VIDEO_FIX_CENTS } from "@/lib/extras";
+import { FIX_RULE } from "@/lib/extras";
 
 /**
  * The first page for everyone. Tim 2026-12-04: "첫 화면은 아주 간단하게, 긴 설명과 비용은 [도움]을 눌렀을 때".
@@ -26,13 +26,14 @@ import { SCENES_PER_FREE_FIX, FREE_VIDEO_FIXES, PICTURE_FIX_CENTS, VIDEO_FIX_CEN
 
 
 /** The prices said in [도움]. */
-const P15 = dollars(scriptPrice("pictures", MIN_SCRIPT_SEC).cents);
-const P35 = dollars(scriptPrice("talking", MIN_SCRIPT_SEC).cents);
+// Tim 2026-12-12: one price for every service ($25 up to 3 minutes, then $2 a minute)
+const BASE = dollars(scriptPrice("pictures", MIN_SCRIPT_SEC).cents);
+const PER_MIN = dollars(scriptPrice("pictures", MIN_SCRIPT_SEC + 60).cents - scriptPrice("pictures", MIN_SCRIPT_SEC).cents);
 
 /** [도움]: the rules in one line each (견본 v09). */
 const RULES: [string, string][] = [
-  ["값", `대본 길이로 정해요. 3분까지 그림 영상 ${P15} · 말하는 영상 ${P35}, 가장 긴 영상은 ${MAX_SCRIPT_SEC / 60}분이에요.`],
-  ["고치기", `대본은 무료예요. 그림은 ${SCENES_PER_FREE_FIX}장면마다 1번(3분 이야기는 2번), 영상은 ${FREE_VIDEO_FIXES}번 무료예요. 그 뒤로는 그림 ${dollars(PICTURE_FIX_CENTS)} · 영상 ${dollars(VIDEO_FIX_CENTS)}이고, 영상이 완성될 때 한 번에 받아요.`],
+  ["값", `대본 길이로 정해요. 3분까지 ${BASE}, 1분 늘 때마다 ${PER_MIN}씩 더해요. 가장 긴 영상은 ${MAX_SCRIPT_SEC / 60}분이에요.`],
+  ["고치기", `대본은 무료예요. ${FIX_RULE}이고, 영상이 완성될 때 한 번에 받아요.`],
   ["환불", "그림을 그리기 시작하기 전에는 언제든 전액 돌려 드려요."],
   ["사진", "그림 주인공을 그리는 데만 쓰고, 영상을 받으신 뒤 지워요."],
   ["그림 확인", "그림을 보내 드리고 48시간 안에 말씀이 없으면 그대로 영상을 만들어요."],

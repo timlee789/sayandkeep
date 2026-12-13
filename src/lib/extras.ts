@@ -11,16 +11,22 @@ import { logEvent } from "./flow";
  * Fake payment for now (DEC-018); a failed charge never holds back the video (DEC-045 Q6).
  * Only the 7-step stories (steps7); older stories keep their redo limits.
  */
-export const PICTURE_FIX_CENTS = 50;
+/**
+ * Tim 2026-12-12: one fix rule for all three services — the pictures, the video and the edit (③) are each fixed
+ * 2 times free for the whole story, then $1 a time (was: pictures 1 free per 5 scenes then $0.50, video 1 free).
+ */
+export const FREE_FIXES = 2;
+export const FIX_CENTS = 100;
+/** The rule in words, for every screen that states it. */
+export const FIX_RULE = `고치기는 그림·영상 각각 ${FREE_FIXES}번까지 무료, 그 뒤로는 한 번에 $${FIX_CENTS / 100}`;
+export const PICTURE_FIX_CENTS = FIX_CENTS;
 export const MAX_PICTURE_FIXES = 6; // per scene, free and paid together — the PC's time has a limit too
 
 /**
- * Tim 2026-12-07: "총 10개의 컷이면 고객은 그중에 2개의 장면만 수정이 가능하도록 … 20개 컷이면 4개, 30개 컷이면
- * 6개 … 이를 넘어갈 경우 유료 수정". The free picture fixes belong to the whole story (not 2 per scene: a 10-minute
- * story has 50+ scenes, and every fix takes the one PC's time from the other customers). Any scene, any fix.
+ * The free picture fixes belong to the whole story, any scene (Tim 2026-12-07). Since Tim 2026-12-12: FREE_FIXES for
+ * every story (it was 1 for every 5 scenes) — Tim looks at the pictures first now (gatePictures).
  */
-export const SCENES_PER_FREE_FIX = 5;
-export const freePictureFixes = (scenes: number) => Math.max(1, Math.round(scenes / SCENES_PER_FREE_FIX));
+export const freePictureFixes = () => FREE_FIXES;
 /** Tim 2026-12-07: one customer fixes at most this many scenes at the same time (the PC is shared). */
 export const MAX_FIXING = 2;
 
@@ -33,17 +39,17 @@ export async function pictureFixes(projectId: string) {
   });
   const scenes = sc?.scenes.filter((s) => s.choice === "ai_image" || s.choice === "ai_video").length ?? 0;
   const used = sc ? await db.sceneAsset.count({ where: { kind: "visual", status: "redo", scene: { scenarioId: sc.id } } }) : 0;
-  const free = freePictureFixes(scenes);
+  const free = freePictureFixes();
   return { scenes, free, used, freeLeft: Math.max(0, free - used) };
 }
 
-/** After a picture fix is counted (the asset marked "redo"): past the story's free ones → $0.50, added up. */
+/** After a picture fix is counted (the asset marked "redo"): past the story's free ones → FIX_CENTS, added up. */
 export async function chargePictureFix(projectId: string, sceneId: string) {
   const f = await pictureFixes(projectId);
   if (f.used > f.free) await addExtra(projectId, PICTURE_FIX_CENTS, "picture", { sceneId, fix: f.used, free: f.free });
 }
-export const FREE_VIDEO_FIXES = 1;
-export const VIDEO_FIX_CENTS = 100;
+export const FREE_VIDEO_FIXES = FREE_FIXES;
+export const VIDEO_FIX_CENTS = FIX_CENTS;
 
 export async function addExtra(projectId: string, cents: number, what: "picture" | "video" | "length", detail: Record<string, unknown> = {}) {
   if (cents <= 0) return;
