@@ -1,5 +1,6 @@
 import { dollars } from "@/lib/customer";
 import { SERVICES, sampleYoutube } from "@/lib/services";
+import { FIX_CENTS, FREE_FIXES } from "@/lib/extras";
 import { SamplePop } from "./SamplePop";
 import { Icon } from "./Icons";
 
@@ -75,7 +76,7 @@ export function ServiceMenu({ id = "services" }: { id?: string }) {
           <Icon name="redo" />
           <span>
             <b>고치기 무료</b>
-            <small>1~2번, 그 뒤 $0.50~</small>
+            <small>{FREE_FIXES}번, 그 뒤 {dollars(FIX_CENTS)}</small>
           </span>
         </li>
         <li>

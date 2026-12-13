@@ -1,4 +1,5 @@
 import { db } from "../db";
+import { FIX_CENTS, FREE_FIXES } from "../extras";
 
 /**
  * DEC-050 ③ 영상 편집 (videoKind "clips") — 설계 v2 (2026-12-09), built after V0 (T48) and T49.
@@ -38,8 +39,8 @@ export const CLIP_PART_BYTES = 8 * 1024 * 1024; // one piece of a resumable uplo
 export const CLIP_KEEP_DAYS = 30; // the originals are deleted 30 days after the video is delivered
 export const CLIP_WARN_DAYS = 7; // a text 7 days before
 export const EDIT_HOURS = 48; // 6절: the edit check, then it is approved by itself
-export const FREE_EDIT_FIXES = 2; // DEC-043 way: 2 free re-made drafts, then $1 each
-export const EDIT_FIX_CENTS = 100;
+export const FREE_EDIT_FIXES = FREE_FIXES; // DEC-043 way: 2 free re-made drafts, then $1 each (Tim 2026-12-12: the one rule)
+export const EDIT_FIX_CENTS = FIX_CENTS;
 
 export const VIDEO_MIME = ["video/mp4", "video/quicktime"];
 export const PHOTO_MIME = ["image/jpeg", "image/png", "image/heic", "image/webp"];

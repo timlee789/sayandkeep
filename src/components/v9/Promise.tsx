@@ -4,7 +4,7 @@ import Link from "next/link";
 import { helpPhone } from "@/lib/customer";
 import { PICTURE_HOURS_WORD } from "@/lib/hours";
 import { DIFFERENT_DAYS, KEEP_FILES_DAYS } from "@/lib/texts";
-import { MAX_AI_REDOS } from "@/lib/collect";
+import { FIX_RULE } from "@/lib/extras";
 
 /**
  * DEC-042 D6 (설계 1-6): people pay first, so the first page says who makes the videos and what we
@@ -21,7 +21,7 @@ export const MAKER = {
   says: "애틀랜타에서 어르신들의 이야기를 영상으로 남겨 드려요. 지금은 시범 서비스예요.",
 };
 /** When these promises were last changed (shown at the bottom of /promise). */
-export const PROMISE_DATE = "2026년 12월 5일";
+export const PROMISE_DATE = "2026년 12월 12일"; // Tim 2026-12-12: the one fix rule
 
 const makerPhoto = () => existsSync(path.join(process.cwd(), "public", "maker.jpg"));
 
@@ -29,7 +29,7 @@ const makerPhoto = () => existsSync(path.join(process.cwd(), "public", "maker.jp
 export function promises(phone: string) {
   return [
     ["그림을 그리기 전에는 전액 환불", "장면 그림을 그리기 시작하기 전에는 언제든 취소하실 수 있고, 내신 돈을 모두 돌려 드려요."],
-    ["그림을 먼저 보여 드려요", `영상을 만들기 전에 장면 그림을 문자로 보여 드려요. ${PICTURE_HOURS_WORD} 안에 보시고, 장면마다 ${MAX_AI_REDOS}번까지 고치실 수 있어요.`],
+    ["그림을 먼저 보여 드려요", `영상을 만들기 전에 장면 그림을 문자로 보여 드려요. ${PICTURE_HOURS_WORD} 안에 보시고 고치실 수 있어요. ${FIX_RULE}이에요.`],
     ["완성 뒤에도 고쳐 드려요", `확인하신 그림·이야기와 다르게 나온 곳(이름을 잘못 읽음, 자막 틀림 같은 것)은 ${DIFFERENT_DAYS}일 안에 말씀하시면 고쳐 드려요.`],
     ["말씀과 사진은 이 영상에만", "들려주신 이야기와 글, 보내 주신 사진은 고객님 영상을 만드는 데만 써요."],
     ["사진은 끝나면 지워요", "보내 주신 사진은 영상이 완성되면 지워요. 그림 속 인물과 배경을 그리는 데만 써요."],

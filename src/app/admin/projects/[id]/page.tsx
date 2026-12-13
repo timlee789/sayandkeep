@@ -10,6 +10,7 @@ import ScenarioEditor from "@/components/ScenarioEditor";
 import LookPanel from "@/components/LookPanel";
 import ScenePlanEditor from "@/components/ScenePlanEditor";
 import AssetBoard from "@/components/AssetBoard";
+import PictureCheckPanel from "@/components/PictureCheckPanel";
 import ClipsPanel from "@/components/ClipsPanel";
 import { statusLabel } from "@/lib/status";
 import { OpenAsCustomerButton, ReissueLinkButton } from "@/components/AdminForms";
@@ -91,6 +92,8 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
       {row && <NowBox row={row} />}
 
       {/* The newest stage first: what Tim has to do now is at the top. */}
+      <PictureCheckPanel projectId={project.id} />
+
       <ClipsPanel projectId={project.id} />
 
       <AssetBoard projectId={project.id} />
@@ -248,6 +251,10 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
           <label className="flex items-center gap-2">
             <input type="checkbox" name="gateScenario" defaultChecked={project.gateScenario} className="h-5 w-5" />
             시나리오를 보내기 전에 확인
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" name="gatePictures" defaultChecked={project.gatePictures} className="h-5 w-5" />
+            장면 그림을 보내기 전에 확인
           </label>
           <label className="flex items-center gap-2">
             영상 길이

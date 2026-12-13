@@ -47,12 +47,49 @@ export async function picturesUnseen(projectId: string) {
   return (await db.event.count({ where: { projectId, type: "pictures_unseen" } })) > 0;
 }
 
-/** All scene pictures are in (none still being drawn): ask the customer to look. From maybeReady. */
+/**
+ * All scene pictures are in (none still being drawn): ask the customer to look. From maybeReady.
+ * Tim 2026-12-12 ("관리자가 먼저 보고 엉뚱한 것은 재작업을 해서 고객에게"): with gatePictures (on by default) the
+ * pictures go to Tim first (status pictures_tim_review); Tim redraws odd ones and sends them with
+ * sendPicturesToCustomer. The customer's hours (picturesAt) start only then.
+ */
 export async function picturesIn(projectId: string) {
-  const moved = await db.project.updateMany({ where: { id: projectId, status: "collecting_assets", picturesOkAt: null }, data: { status: "pictures_review" } });
+  const p = await db.project.findUnique({ where: { id: projectId }, select: { gatePictures: true } });
+  const toTim = p?.gatePictures ?? true;
+  const moved = await db.project.updateMany({
+    where: { id: projectId, status: "collecting_assets", picturesOkAt: null },
+    data: { status: toTim ? "pictures_tim_review" : "pictures_review" },
+  });
   if (!moved.count) return;
+  if (toTim) {
+    await logEvent(projectId, "pictures_to_tim");
+    return;
+  }
   await logEvent(projectId, "pictures_ready");
   await addText(projectId, "pictures_ready");
+}
+
+/** Tim's redraws (they are not the customer's fixes: not counted, not charged). */
+export const TIM_REDO = "tim_redo";
+
+/**
+ * Tim looked at every scene picture: [모두 좋아요 → 고객에게 보내기]. Waits while a redraw is still being made.
+ * Returns an error in words, or null when sent.
+ */
+export async function sendPicturesToCustomer(projectId: string): Promise<string | null> {
+  if (await busy(projectId)) return "아직 다시 그리는 그림이 있어요. 다 그려지면 보내 주세요.";
+  // a redraw that failed on the PC leaves the scene without a picture: not sent like that
+  const { collectProgress } = await import("./collect");
+  const prog = await collectProgress(projectId);
+  const empty = (prog?.rows ?? []).map((r, i) => ({ r, n: i + 1 })).filter(({ r }) => r.visual !== "review" && r.visual !== "done");
+  if (empty.length) return `장면 ${empty.map((e) => e.n).join(", ")}에 그림이 없어요. [다시 그리기]를 한 번 더 눌러 주세요.`;
+  const moved = await db.project.updateMany({ where: { id: projectId, status: "pictures_tim_review" }, data: { status: "pictures_review" } });
+  if (!moved.count) return "이미 보냈거나 지금은 보낼 수 없는 이야기예요. 화면을 새로 열어 주세요.";
+  const redos = await db.sceneAsset.count({ where: { kind: "visual", status: TIM_REDO, scene: { scenario: { projectId, status: "approved" } } } });
+  await logEvent(projectId, "pictures_tim_ok", { timRedos: redos });
+  await logEvent(projectId, "pictures_ready");
+  await addText(projectId, "pictures_ready");
+  return null;
 }
 
 /**

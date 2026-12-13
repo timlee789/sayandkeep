@@ -53,7 +53,7 @@ const PHASE_OF: Record<string, number> = {
   draft_pending: 1, draft_generating: 1, draft_tim_review: 1, draft_failed: 1, draft_customer_review: 1, revising: 1, revision_tim: 1, approved: 1,
   look_style: 2, look_photo: 2, look_confirm: 2,
   scenario_generating: 3, scenario_tim_review: 3, scenario_failed: 3, scenario_approved: 3, scene_preparing: 3, scene_planning: 3, scene_plan_tim: 3,
-  pictures_review: 4, reading: 4, voice_cutting: 4, canceled: 6,
+  pictures_tim_review: 4, pictures_review: 4, reading: 4, voice_cutting: 4, canceled: 6,
   assets_ready: 5, video_rendering: 5, video_failed: 5, video_tim_review: 5, video_customer_review: 5, video_approved: 5,
   youtube_preparing: 5, youtube_review: 5, youtube_failed: 5,
   delivered: 6, video_comment: 6, done: 6,
@@ -63,6 +63,7 @@ const PHASE_OF: Record<string, number> = {
 const TODO: Record<string, string> = {
   scenario_tim_review: "장면(시나리오) 보고 승인하기",
   scenario_failed: "장면 만들기 실패 — 열어서 다시 하기",
+  pictures_tim_review: "장면 그림 보고 [고객에게 보내기] (엉뚱한 것은 다시 그리기)",
   video_tim_review: "영상 보고 [고객에게 보내기]",
   video_failed: "영상 엮기 실패 — 열어서 확인",
   video_comment: "고객이 '다르게 나왔어요' — 읽고 고치기",

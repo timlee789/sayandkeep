@@ -108,6 +108,7 @@ const envCents = (name: string, fallback: number) => {
 /**
  * Tim 2026-12-11: the price is the main page's table (lib/services.ts) — up to 3 minutes the base, then each minute
  * (rounded) adds the per-minute price: 이야기 그림 영상 $15 + $2, 내가 말하는 영상 $35 + $3. 3 to 10 minutes as before.
+ * Tim 2026-12-12: all three services $25 + $2 a minute (services.ts).
  * (It was $5 / $10 per 3 more minutes, DEC-043; PRICE_PICTURES_* / PRICE_TALKING_* are no longer read: PRICE_STORY_* / PRICE_TALK_*.)
  */
 const serviceOfKind = (kind: VideoKind) => SERVICES.find((x) => x.kind === kind) ?? SERVICES[0];

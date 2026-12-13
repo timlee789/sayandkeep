@@ -3,7 +3,7 @@ import type { resolveToken } from "@/lib/access";
 import { Shell, Waiting } from "@/components/v9/Shell";
 import { LOOKS, isLook } from "@/lib/look";
 import { customerVoice } from "@/lib/reader";
-import { MAX_AI_REDOS } from "@/lib/collect";
+import { FIX_RULE } from "@/lib/extras";
 import { PICTURE_HOURS_WORD } from "@/lib/hours";
 import { notPictureText } from "@/lib/videoFix";
 import { Icon } from "@/components/v9/Icons";
@@ -36,6 +36,9 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
   // Tim 2026-12-06: say roughly how long the pictures take (they start without Tim's approval now). Local runs:
   // the scene split ~3 min, about 10 pictures 5~7 min once the PC is up. Not shown when Tim has to look first.
   const late = project.status === "scenario_tim_review" || project.status === "scenario_failed";
+  // Tim 2026-12-12: Tim looks at every scene picture first (gatePictures). The customer is not told about Tim's
+  // look, only: the pictures come within 24 hours, and the video is made once they approve them.
+  const timGate = project.gatePictures && !talking && !c;
   const now = checking || !pictures ? 3 : beforeReading || /^scen/.test(project.status) ? 0 : 1;
   const track = c ? ["글 나누기", "영상 준비", "사진 넣기", "영상"] : ["글 나누기", "그림", "그림 확인", "영상"];
   const lookKey = isLook(project.look) ? project.look : "watercolor";
@@ -94,7 +97,17 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
           <>
             <li>
               <Icon name="clock" />
-              {late ? "조금 늦어지고 있어요. 다 되면 바로 알려 드려요" : <span>장면이 나오기까지 <b>보통 10~20분</b>쯤 걸려요</span>}
+              {late ? (
+                "조금 늦어지고 있어요. 다 되면 바로 알려 드려요"
+              ) : timGate ? (
+                <span>
+                  <b>24시간 안에</b> 장면 그림을 보내 드려요. 보시고 승인하시면 영상을 만들어요
+                </span>
+              ) : (
+                <span>
+                  장면이 나오기까지 <b>보통 10~20분</b>쯤 걸려요
+                </span>
+              )}
             </li>
             <li>
               <Icon name="check" />
@@ -102,7 +115,7 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
             </li>
             <li>
               <Icon name="redo" />
-              그림은 장면마다 {MAX_AI_REDOS}번까지 고쳐 드려요
+              {FIX_RULE}
             </li>
           </>
         ) : (
