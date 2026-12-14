@@ -64,6 +64,16 @@ export async function registerKeepVoice(
   return { tellingId: telling.id };
 }
 
+/** What goes into the PDF. The date is the day the story was kept (Project.keptAt), so a later regeneration keeps it. */
+export function keepPdfInput(
+  project: { keptAt: Date | null },
+  draft: { title: string; paragraphs: { text: string }[] },
+  owner: string,
+  seconds: number,
+) {
+  return { owner, title: draft.title.trim() || "나의 이야기", keptAt: project.keptAt ?? new Date(), seconds, paragraphs: draft.paragraphs.map((x) => x.text) };
+}
+
 /**
  * The PDF of the approved words: latest approved Draft -> keep_<projectId>/story-v<version>.pdf, and Project.keepPdfKey points at it.
  * Older PDFs stay in storage (keep files are never deleted). Returns the key.
@@ -71,7 +81,7 @@ export async function registerKeepVoice(
 export async function makeKeepPdf(projectId: string): Promise<string> {
   const project = await db.project.findUniqueOrThrow({
     where: { id: projectId },
-    select: { account: { select: { name: true } }, participants: { where: { role: "subject" }, orderBy: { createdAt: "asc" }, take: 1, select: { name: true } } },
+    select: { keptAt: true, account: { select: { name: true } }, participants: { where: { role: "subject" }, orderBy: { createdAt: "asc" }, take: 1, select: { name: true } } },
   });
   const draft = await db.draft.findFirst({
     where: { projectId, status: "approved" },
@@ -82,13 +92,7 @@ export async function makeKeepPdf(projectId: string): Promise<string> {
   const real = (n?: string | null) => (n && n.trim() && n.trim() !== "고객" ? n.trim() : null);
   const owner = real(project.participants[0]?.name) ?? real(project.account?.name) ?? "나";
   const seconds = await storySeconds(projectId);
-  const bytes = await makeStoryPdf({
-    owner,
-    title: draft.title.trim() || "나의 이야기",
-    keptAt: new Date(),
-    seconds,
-    paragraphs: draft.paragraphs.map((x) => x.text),
-  });
+  const bytes = await makeStoryPdf(keepPdfInput(project, draft, owner, seconds));
   const key = `${KEEP_PREFIX}${projectId}/story-v${draft.version}.pdf`;
   await keepPut(key, bytes, "application/pdf");
   await db.project.update({ where: { id: projectId }, data: { keepPdfKey: key } });

@@ -9,7 +9,7 @@ if (/neon|vercel/i.test(process.env.DATABASE_URL ?? "")) {
 
 import { db } from "../db";
 import { openDraft } from "../customer";
-import { startKeep, keepInProgress, keepUsage, registerKeepVoice, makeKeepPdf } from "./story";
+import { startKeep, keepInProgress, keepUsage, registerKeepVoice, makeKeepPdf, keepPdfInput } from "./story";
 import { keepKey, keepPut, keepLoad } from "./store";
 import { mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -192,4 +192,16 @@ test("makeKeepPdf: the latest approved text becomes keep_<id>/story-v<n>.pdf and
 test("makeKeepPdf: no approved text is an error", async () => {
   const { project } = await keepStory();
   await assert.rejects(makeKeepPdf(project.id));
+});
+
+test("keepPdfInput: the date is Project.keptAt, not the time of making; makeKeepPdf still works with keptAt set", async () => {
+  const kept = new Date("2026-11-03T15:00:00Z");
+  const draft = { title: "제목", paragraphs: [{ text: "가" }] };
+  assert.equal(keepPdfInput({ keptAt: kept }, draft, "김", 60).keptAt, kept);
+  assert.ok(Math.abs(keepPdfInput({ keptAt: null }, draft, "김", 60).keptAt.getTime() - Date.now()) < 5000);
+  const { project } = await keepStory();
+  await db.project.update({ where: { id: project.id }, data: { keptAt: kept } });
+  await db.draft.create({ data: { projectId: project.id, version: 1, status: "approved", kind: "own", title: "t", createdBy: "ai", checks: [], paragraphs: { create: [{ order: 1, text: "가나다", sources: [], showingIds: [] }] } } });
+  const key = await makeKeepPdf(project.id);
+  assert.equal((await keepLoad(key)).subarray(0, 4).toString(), "%PDF");
 });
