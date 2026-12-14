@@ -49,7 +49,7 @@ function sections(email: string): [string, string[]][] {
     [
       "보관 기간",
       [
-        `완성된 영상: ${KEEP_FILES_DAYS >= 365 ? "1년" : `${KEEP_FILES_DAYS}일`} 동안 영상 리스트에서 받으실 수 있어요.`,
+        `완성된 영상: ${KEEP_FILES_DAYS >= 365 ? "1년" : `${KEEP_FILES_DAYS}일`} 동안 [내 영상]에서 받으실 수 있어요.`,
         "주인공·배경 사진: 완성 영상을 확인하시면 지워요.",
         `영상·사진 편집에 올리신 원본: 영상을 받으신 뒤 ${CLIP_KEEP_DAYS}일이 지나면 지워요.`,
         `쓰다 만 이야기: ${DRAFT_DAYS}일 동안 손대지 않으시면 치워 둬요.`,

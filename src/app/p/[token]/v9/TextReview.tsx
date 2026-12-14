@@ -4,7 +4,9 @@ import { Waiting } from "@/components/v9/Shell";
 import { SheetButton } from "@/components/v9/Client";
 import { AutoRefresh } from "@/components/v9/Recorder";
 import { readSeconds, readingText, showMinutes } from "@/lib/story";
-import { useOwnWords, usePolished, askPolish } from "../v9actions";
+import { useOwnWords, usePolished, askPolish, backTelling } from "../v9actions";
+import { oneStep } from "@/lib/oneStep";
+import { Submit } from "@/components/v9/Client";
 import { UnclearCard } from "./Parts";
 import { EditText } from "./EditText";
 import { asKind, scriptPrice, type VideoKind } from "@/lib/price";
@@ -44,6 +46,48 @@ export async function TextStage({ token, found, frame }: { token: string; found:
     const all = own.paragraphs.map((p) => p.text).join(" ");
     const sec = readSeconds(all);
     const said = (await db.telling.count({ where: { projectId: project.id, part: "story", excluded: false, kind: "voice" } })) > 0;
+    // B3 (Tim 2026-12-13): 이야기 넣기 lands here only when the story is too long for one video. AI polishing would
+    // quietly swap the customer's own voice for a 성우, and cutting a said story by hand would leave the recording
+    // long — so: a said story goes back to drop a recording; a written one is shortened by hand (no AI).
+    if (oneStep(project)) {
+      if (said) {
+        return frame(
+          <>
+            <h1>이야기가 영상 한 편보다 길어요</h1>
+            <p>
+              영상 한 편은 10분까지예요. 지금 말씀은 {showMinutes(sec)}쯤이에요. [이야기 넣기로 돌아가기]를 누르시고, 마지막 녹음을 지우신 뒤 [다 했어요]를 다시 눌러
+              주세요. 남은 이야기는 다음 편으로 만드시면 돼요.
+            </p>
+            <form action={backTelling.bind(null, token)} style={{ marginTop: 16 }}>
+              <Submit>이야기 넣기로 돌아가기</Submit>
+            </form>
+          </>,
+        );
+      }
+      return frame(
+        <>
+          <h1>글이 영상 한 편보다 길어요</h1>
+          <p className="k-mute" style={{ margin: 0 }}>영상 한 편은 10분까지예요. 아래 글을 줄여 주세요.</p>
+          <EditText
+            title={project.topic ?? ""}
+            initial={own.paragraphs.map((p) => p.text).join("\n\n")}
+            foot={
+              <p className="k-time">
+                <LengthLine sec={sec} target={project.targetSec} kind={asKind(project.videoKind)} />
+              </p>
+            }
+            choices={[
+              {
+                label: "이대로 쓸게요",
+                action: useOwnWords.bind(null, token),
+                primary: true,
+                confirm: { title: "이 글로 정할까요?", body: "쓰신 글을 성우가 읽어요. 그 뒤에는 글을 바꿀 수 없어요.", yes: "네, 정할게요" },
+              },
+            ]}
+          />
+        </>,
+      );
+    }
     return frame(
       <>
         {/* Tim 2026-12-06: no note above the text and no question under it — the two buttons say it */}

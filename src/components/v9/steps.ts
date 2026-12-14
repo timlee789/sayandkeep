@@ -63,13 +63,15 @@ export function partOf(status: string, hasTopic: boolean, making?: string) {
 export const isWaiting = (status: string) => /(_making|polishing|fixing|hearing$|_generating|_revising|_preparing|_rendering|_tim_review|_revision_tim|_tim$|_failed|scenario_approved|collecting_assets|assets_ready|voice_cutting|clips_looking|voice_typecast|clips_comment)/.test(status);
 
 /** DEC-045 (Tim 2026-12-06): the 7-step screen. Steps 1~6 belong to one story; 7 영상 리스트 is the account's one list. */
-export const STEPS7 = ["대본 작성", "대본 수정", "대본 녹음", "영상 준비", "장면 확인", "영상 확인", "영상 리스트"];
+export const STEPS7 = ["대본 작성", "대본 수정", "대본 녹음", "영상 준비", "장면 확인", "영상 확인", "내 영상"]; // A11 (Tim 2026-12-13): one name for the list
 /** screen C (C4): 5 is "사진 넣기" instead of checking scene pictures */
 export const STEPS7_PHOTOS = STEPS7.map((s, i) => (i === 4 ? "사진 넣기" : s));
-export const steps7For = (photos: boolean, one = false, kind?: string | null) => {
+export const steps7For = (photos: boolean, one = false, kind?: string | null, pilot = false) => {
   const names = photos ? STEPS7_PHOTOS : STEPS7;
   // Tim 2026-12-11: 4 영상 준비 is only the payment (그림 영상), or the face photo and the payment (말하는 영상)
-  return one ? names.map((s, i) => (i === 0 ? "이야기 넣기" : i === 3 ? (kind === "talking" ? "사진·결제" : "결제") : s)) : names;
+  // A4·C6 (Tim 2026-12-13): a pilot customer pays nothing — "시작하기"; the photo there is the face photo
+  const pay = pilot ? "시작하기" : "결제";
+  return one ? names.map((s, i) => (i === 0 ? "이야기 넣기" : i === 3 ? (kind === "talking" ? `얼굴 사진·${pay}` : pay) : s)) : names;
 };
 /** Tim 2026-12-11 (lib/oneStep.ts): 2 대본 수정 · 3 대본 녹음 are not shown; everything before 4 영상 준비 is "이야기 넣기". */
 export const hidden7 = (one: boolean, i: number) => one && (i === 1 || i === 2);
@@ -82,10 +84,11 @@ export const num7 = (one: boolean, i: number) => (one && i >= 3 ? i - 1 : i + 1)
  * 3 대본 녹음 and 4 영상 준비 are both "look_confirm": until the reader is picked it is 3, then 4.
  * The customer's own reading ("reading") comes after the payment (scenes first), so it shows as 3 with 4 done.
  */
-export function step7Of(status: string, readerPicked: boolean): { at: number; complete: boolean } {
+export function step7Of(status: string, readerPicked: boolean, one = false): { at: number; complete: boolean } {
   if (status === "telling") return { at: 0, complete: false };
   if (status.startsWith("look_")) return { at: readerPicked ? 3 : 2, complete: false };
-  if (status === "reading") return { at: 2, complete: false };
+  // C7 (Tim 2026-12-13): 이야기 넣기 stories read again only after the payment — it shows under 장면 확인, not back at 1
+  if (status === "reading") return { at: one ? 4 : 2, complete: false };
   if (status === "delivered" || status === "done") return { at: 5, complete: true };
   if (/^(video_|youtube_)/.test(status)) return { at: 5, complete: false };
   if (/^(scenario_(generating|tim_review|failed|approved|customer_review|revising|revision_tim)|scene_|collecting_assets|voice_cutting|pictures_tim_review|pictures_review|assets_ready)/.test(status))

@@ -7,6 +7,16 @@ import { createPortal } from "react-dom";
 import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
 
+/**
+ * A3 (Tim 2026-12-13): the message to show for a failed server action. In production Next replaces a thrown
+ * message with an English one ("An error occurred in the Server Components render…"), so only our own Korean
+ * words are shown; anything else becomes the fallback.
+ */
+export function userMessage(e: unknown, fallback: string) {
+  const m = e instanceof Error ? e.message : "";
+  return m && /[가-힣]/.test(m) && !/Server Components|digest/i.test(m) ? m : fallback;
+}
+
 /** Bottom sheet (or a dialog in the middle with center). */
 export function Sheet({ open, onClose, center, children }: { open: boolean; onClose: () => void; center?: boolean; children: ReactNode }) {
   if (!open) return null;
@@ -250,7 +260,7 @@ export function YoutubeLinkForm({ action }: { action: (f: FormData) => Promise<v
         try {
           await action(f);
         } catch (e) {
-          setErr(e instanceof Error ? e.message : "다시 한 번 눌러 주세요.");
+          setErr(userMessage(e, "잘 안 됐어요. 화면을 새로 열고 다시 해 주세요. 계속 안 되면 [도움]을 눌러 주세요."));
         }
       }}
     >

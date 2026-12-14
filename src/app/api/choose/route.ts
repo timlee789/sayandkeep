@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
   const sec = 180;
   // DEC-045: a new story opens at 1 대본 작성 (no payment first); one is still being written → /new asks first
   const account = await currentAccount();
-  if (account) return NextResponse.redirect(new URL((await startDraft(account.id, kind, service?.id)) ?? "/new", req.url), 303);
+  if (account) return NextResponse.redirect(new URL((await startDraft(account.id, kind, service?.id)) ?? (service ? `/new?service=${service.id}` : "/new"), req.url), 303);
   const res = NextResponse.redirect(new URL("/start", req.url), 303);
   res.cookies.set(CHOICE_COOKIE, [kind, sec, service?.id ?? "", voice ?? ""].join(":"), { httpOnly: true, sameSite: "lax", path: "/", maxAge: 24 * 3600 });
   return res;

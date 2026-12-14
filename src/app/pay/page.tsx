@@ -5,7 +5,8 @@ import { EDIT_FIX_CENTS, EDIT_HOURS, FREE_EDIT_FIXES } from "@/lib/clips/common"
 import { FIX_RULE } from "@/lib/extras";
 import { redirect } from "next/navigation";
 import { Shell } from "@/components/v9/Shell";
-import { currentAccountOnce, dollars, linkFor } from "@/lib/customer";
+import { currentAccountOnce, dollars, linkFor, scriptSecOf } from "@/lib/customer";
+import { Submit } from "@/components/v9/Client";
 import { db } from "@/lib/db";
 import { KIND_NAME, KIND_POINTS, asKind, minutes, priceOf } from "@/lib/price";
 
@@ -36,14 +37,21 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
   const price = await priceOf(kind, project.targetSec);
   const atEnd = project.status === "look_confirm"; // an older story, paid just before making
   // Tim 2026-12-11 이야기 넣기: the story page opens this page by itself, so ‹ 이전 goes to 영상 리스트 (no loop)
-  const back = atEnd && oneStep(project) && project.videoKind !== "talking" ? "/my" : atEnd ? await linkFor(a.id, project.id) : "/new";
+  // D10 (Tim 2026-12-13): an edit goes back to its questions (it went to /new before)
+  const back = kind === "clips" ? await linkFor(a.id, project.id) : atEnd && oneStep(project) && project.videoKind !== "talking" ? "/my" : atEnd ? await linkFor(a.id, project.id) : "/new";
+  // B4 (Tim 2026-12-13): the real length of the script (it said "대본 3분" for a 26-second one) and the script itself
+  const scriptSec = project.steps7 && kind !== "clips" ? await scriptSecOf(project.id) : 0;
+  const script = scriptSec
+    ? await db.draft.findFirst({ where: { projectId: project.id, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } })
+    : null;
+  const timGate = project.gatePictures && kind === "pictures";
   return (
     <Shell who={a.pilotFree ? "시작하기" : "결제"} back={back}>
       <h1>{atEnd ? "이제 영상을 만들어 드릴게요" : `${a.pilotFree ? "" : "결제하고 "}${kind === "clips" ? "편집을" : "이야기를"} 시작해요`}</h1>
       <div className="k-price">
         <div className="amt">
           <span>
-            {project.steps7 ? STEP4_NAME[kind] : KIND_NAME[kind]} 한 편 · {kind === "clips" ? "3분까지" : project.steps7 ? `대본 ${showMinutes(project.paidSec ?? project.targetSec)}` : `${minutes(project.targetSec)}분까지`}
+            {project.steps7 ? STEP4_NAME[kind] : KIND_NAME[kind]} 한 편 · {kind === "clips" ? "3분까지" : project.steps7 ? (scriptSec ? `대본 ${showMinutes(scriptSec)}쯤` : "3분까지") : `${minutes(project.targetSec)}분까지`}
           </span>
           <span>
             {!project.steps7 && pay.amountCents < price.list && <s className="k-mute" style={{ fontSize: "calc(var(--fs) * .7)", marginRight: 6 }}>{dollars(price.list)}</s>}
@@ -57,6 +65,14 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
           </span>
         </div>
         {project.topic && <p className="k-mute" style={{ margin: "6px 0 0" }}>‘{project.topic}’</p>}
+        {script && script.paragraphs.length > 0 && (
+          <details style={{ marginTop: 8 }}>
+            <summary>대본 보기</summary>
+            {script.paragraphs.map((x) => (
+              <p key={x.id} style={{ margin: "8px 0 0" }}>{x.text}</p>
+            ))}
+          </details>
+        )}
         {!project.steps7 && price.launch && !pay.couponCode && <p className="k-note" style={{ marginBottom: 0 }}>시작 기념가예요. 앞으로 {price.left}명까지 이 값이에요.</p>}
         {!project.steps7 && <p className="k-mute" style={{ margin: "6px 0 0" }}>{KIND_POINTS[kind].join(" · ")} · YouTube 올릴 준비</p>}
       </div>
@@ -64,11 +80,15 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
         // DEC-050 ③ 영상 편집
         <ol className="k-points">
           <li>올리신 영상과 사진에서 좋은 장면만 골라, 찍은 순서대로 이어요. 고르신 곳은 모두 넣어요.</li>
-          <li>값은 완성 길이로 정해요. 3분까지는 지금 내시는 {dollars(pay.amountCents)}, 1분 늘 때마다 $2(최대 20분). 늘어난 분은 편집본을 확정할 때 정해지고, 완성 때 저장된 카드로 받아요. 3분보다 짧아도 값은 같아요.</li>
+          {a.pilotFree ? (
+            <li>완성 길이는 최대 20분이에요. 편집본에서 길이를 보시고 확정하세요.</li>
+          ) : (
+            <li>값은 완성 길이로 정해요. 3분까지는 지금 내시는 {dollars(pay.amountCents)}, 1분 늘 때마다 $2(최대 20분). 늘어난 분은 편집본을 확정할 때 정해지고, 완성 때 저장된 카드로 받아요. 3분보다 짧아도 값은 같아요.</li>
+          )}
           <li>배경 음악만 넣은 편집본을 먼저 보내 드려요. {EDIT_HOURS}시간 안에 봐 주세요.</li>
-          <li>편집본은 {FREE_EDIT_FIXES}번까지 무료로 다시 만들어요. 그 뒤로는 한 번에 {dollars(EDIT_FIX_CENTS)}씩 더해지고, 완성 때 한 번에 받아요.</li>
+          <li>{a.pilotFree ? "편집본은 고쳐 달라고 하시면 다시 만들어요. 시범 기간이라 무료예요." : <>편집본은 {FREE_EDIT_FIXES}번까지 무료로 다시 만들어요. 그 뒤로는 한 번에 {dollars(EDIT_FIX_CENTS)}씩 더해지고, 완성 때 한 번에 받아요.</>}</li>
           <li>완성 영상은 배경 음악만 들어가요. 원하시면 내 목소리나 성우 목소리를 넣을 수 있어요(넣을 말은 직접 정하세요). 값은 같아요.</li>
-          <li>결제하면 바로 영상을 보기 시작해서, 취소는 할 수 없어요.</li>
+          <li>{a.pilotFree ? "시작하면 바로 영상을 보기 시작해요." : "결제하면 바로 영상을 보기 시작해서, 취소는 할 수 없어요."}</li>
           <li>영상을 받으신 뒤 30일이 지나면 올리신 원본은 지워요.</li>
         </ol>
       ) : project.steps7 ? (
@@ -80,7 +100,13 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
               ? `내 사진이 ${project.narrationVoice === "typecast" ? "성우 목소리" : "내 목소리"}로 말하는 모습을 AI로 만들어요.`
               : "장면마다 그림으로 보여 드려요. 그림 속 인물은 실제와 다를 수 있어요."}
           </li>
-          <li>장면 그림을 먼저 문자로 보내 드려요. {PICTURE_HOURS_WORD} 안에 봐 주세요.</li>
+          {/* B6·C4 (Tim 2026-12-13): the talking video has no scene pictures; the times as the waiting screen says them */}
+          <li>
+            {kind === "talking"
+              ? "말하는 모습이 준비되면 영상에 넣을 사진을 여쭤 봐요. 그다음 영상을 만들어 보여 드려요."
+              : `${timGate ? "24시간 안에 " : ""}장면 그림을 먼저 보여 드려요. 받으시면 ${PICTURE_HOURS_WORD} 안에 봐 주세요.`}
+          </li>
+          <li>다 되면 이 사이트 화면에 나오고, 문자로도 알려 드려요.</li>
           {/* Tim 2026-12-12: pilot customers pay nothing → no refund or extra-charge lines */}
           {!a.pilotFree && (
             <>
@@ -135,13 +161,14 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
             카드도 받지 않아요. 고치기도 무료예요. 다 보신 뒤 느끼신 점을 들려주시면 큰 도움이 돼요.
           </p>
           <form action={pilotPay.bind(null, pay.id)} style={{ marginTop: 16 }}>
-            <button className="k-btn k-primary">무료로 시작하기</button>
+            {/* A10 (Tim 2026-12-13): shows "잠시만요…" while it starts, so it is not pressed again */}
+            <Submit>무료로 시작하기</Submit>
           </form>
         </>
       ) : (
         /* Tim 2026-12-03: card only. Apple/Google Pay, church coupon and child pays are hidden (the code stays). */
         <form action={goCheckout.bind(null, "card", "one", pay.id)} style={{ marginTop: 16 }}>
-          <button className="k-btn k-primary">💳 카드로 {dollars(pay.amountCents)} 내기</button>
+          <Submit>💳 카드로 {dollars(pay.amountCents)} 내기</Submit>
         </form>
       )}
       {/* Tim 2026-12-12: what we do with voices, photos and stories, said before starting */}

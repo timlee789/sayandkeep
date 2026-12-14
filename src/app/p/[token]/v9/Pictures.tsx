@@ -49,9 +49,13 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
   const fixingScene = (id: string) => fixing.some((f) => f.sceneId === id);
   // Tim 2026-12-07: the free fixes belong to the whole story (1 for every 5 scenes); 2 scenes fixed at a time
   const fx = project.steps7 ? await pictureFixes(project.id) : null;
-  const freeLeft = fx?.freeLeft ?? 0;
+  // A4 (Tim 2026-12-13): a pilot customer pays nothing — never "$1"
+  const { isPilotFree } = await import("@/lib/customer");
+  const pilot = await isPilotFree(project.accountId);
+  const freeLeft = pilot ? Math.max(1, fx?.freeLeft ?? 0) : (fx?.freeLeft ?? 0);
   const fixFull = Boolean(project.steps7) && fixing.length >= MAX_FIXING;
-  const priceLine = (verb: string) => (freeLeft > 0 ? `무료 고치기가 ${freeLeft}번 남았어요 (이야기 전체).` : `더 ${verb} 한 번에 ${dollars(PICTURE_FIX_CENTS)} · 완성 때 한 번에 받아요.`);
+  const priceLine = (verb: string) =>
+    pilot ? "시범 기간이라 고치기는 모두 무료예요." : freeLeft > 0 ? `무료 고치기가 ${freeLeft}번 남았어요 (이야기 전체).` : `더 ${verb} 한 번에 ${dollars(PICTURE_FIX_CENTS)} · 완성 때 한 번에 받아요.`;
   const saying = (s: (typeof p.rows)[number]["scene"]) => (s.sound === "original" ? s.originalQuote : s.narration) || "";
 
   // One picture: the fix screen
@@ -293,7 +297,7 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
       <ConfirmButton
         label={project.steps7 ? "모두 좋아요" : "이 그림들로 영상 만들어 주세요"}
         title="이 그림들로 만들까요?"
-        body={`${talking ? `이제 말하는 모습에 ${voiceWord}를 맞추고 자막을 넣어 영상을 만들어요.` : `이제 움직임과 ${customerVoice(project.narrationVoice) ? "고객님" : "성우"} 목소리를 넣어 영상을 만들어요.`} 완성 뒤에는 확인하신 그림·이야기와 다르게 나온 곳만 고쳐 드려요.`}
+        body={`${talking ? `이제 말하는 모습에 ${voiceWord}를 맞추고 자막을 넣어 영상을 만들어요.` : `이제 움직임과 ${customerVoice(project.narrationVoice) ? "고객님" : "성우"} 목소리를 넣어 영상을 만들어요.`} 영상이 나오면 한 번 더 보시고 고칠 곳을 말씀하실 수 있어요.`} /* B8 (Tim 2026-12-13): the video check can fix pictures too */
         yes="네, 만들어 주세요"
         action={okPictures.bind(null, token)}
       />
@@ -489,7 +493,7 @@ export async function DeliveredStage({ token, found, who, exit }: { token: strin
         영상 파일은 {date(keepUntil)}까지 저장하실 수 있어요.
       </p>
       <Link className="k-btn k-white" href="/my" style={{ marginTop: 12 }}>
-        내 이야기로
+        내 영상으로
       </Link>
     </Shell>
   );

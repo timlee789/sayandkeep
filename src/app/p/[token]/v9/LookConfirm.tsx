@@ -1,3 +1,4 @@
+import { isPilotFree } from "@/lib/customer";
 import Link from "next/link";
 import { db } from "@/lib/db";
 import type { resolveToken } from "@/lib/access";
@@ -87,6 +88,7 @@ export async function LookConfirm({ token, found, who, exit, sp, frame }: { toke
           paid={Boolean(project.paidAt)}
           fixed={Boolean(project.service)}
           direct={oneStep(project)}
+          pilot={await isPilotFree(project.accountId)}
         />
       </Shell>
     );

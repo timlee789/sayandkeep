@@ -6,18 +6,19 @@ import { Submit } from "@/components/v9/Client";
 import { AutoRefresh } from "@/components/v9/Recorder";
 import { ClipUpload, TzInput } from "@/components/v9/ClipUpload";
 import { gpMode } from "@/lib/googlePhotos";
-import { ChapterRecorder, ChapterText } from "@/components/v9/ClipVoice";
+import { ChapterRecorder, ChapterText, VoiceChoice } from "@/components/v9/ClipVoice";
 import { EDIT_RULES } from "@/lib/clips/rules";
 import { VOICES, voiceFile } from "@/lib/voices";
 import { CLIPS_FREE_MIN, CLIPS_MAX_SEC, clipsBaseCents, clipsPrice } from "@/lib/price";
-import { clipsTarget } from "@/lib/clips/hearts";
-import { dollars } from "@/lib/customer";
+import { asPick, clipsTarget, piecesOf, piecesSec } from "@/lib/clips/hearts";
+import { dollars, isPilotFree } from "@/lib/customer";
+import { editDeadline, finalDeadline } from "@/lib/clips/clock";
+import { voicesMissing } from "@/lib/clips/voiceWeb";
 import {
   CLIP_KEEP_DAYS,
   CLIP_MAX_FILES,
   CLIP_MAX_VIDEO_SEC,
   EDIT_FIX_CENTS,
-  EDIT_HOURS,
   FREE_EDIT_FIXES,
   MOODS,
   WHO,
@@ -30,6 +31,7 @@ import {
 } from "@/lib/clips/common";
 import {
   backToUpload,
+  clearPick,
   editLength,
   editMove,
   editOk,
@@ -47,6 +49,7 @@ import {
   voiceBackToPick,
   voiceBackToTexts,
   voiceChoose,
+  voiceKeep,
   voiceStart,
   voiceSaveTexts,
 } from "../clipsActions";
@@ -69,13 +72,16 @@ const dayHour = (d: Date, tz = "America/New_York") => d.toLocaleString("ko-KR", 
 
 const WAIT: Record<string, [string, string, string]> = {
   clips_looking: ["🎞", "올리신 영상을 보고 있어요", "영상 길이에 따라 10~30분쯤 걸려요. 편집본이 되면 문자로 알려 드릴게요."],
-  edit_making: ["🎬", "편집본을 만들고 있어요", "몇 분이면 돼요. 다 되면 이 화면에 바로 나와요."],
+  // D3 (Tim 2026-12-13): the screen changes by itself (AutoRefresh) and a text goes out for every edit, the remade too
+  edit_making: ["🎬", "편집본을 만들고 있어요", "몇 분이면 돼요. 다 되면 이 화면이 저절로 바뀌고, 문자로도 알려 드려요."],
   voice_typecast: ["🎙", "성우 목소리를 준비하고 있어요", "다 되면 영상을 완성해서 알려 드릴게요."],
   final_making: ["🎬", "영상을 완성하고 있어요", "10~20분쯤 걸려요. 다 되면 문자로 알려 드릴게요."],
   clips_failed: ["🙏", "담당자가 확인하고 있어요", "조금 늦어지고 있어요. 다 되면 알려 드릴게요."],
   clips_comment: ["🙏", "담당자가 말씀하신 것을 보고 있어요", "고쳐서 다시 보여 드릴게요."],
 };
 const AUTO = new Set(["clips_looking", "edit_making", "voice_typecast", "final_making"]);
+// Tim 2026-12-13: the screens where Tim works (a stop, the customer's words) look again now and then too
+const SLOW = new Set(["clips_failed", "clips_comment"]);
 
 /** DEC-050 ③ 영상 편집 — every customer screen of a clips story. */
 export async function V9Clips({ token, found }: { token: string; found: Found }) {
@@ -83,8 +89,11 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
   const status = project.status;
   const who = `${participant.name && participant.name !== "고객" ? `${participant.name}님의` : "나의"} 영상`;
   const exit = project.accountId ? "/my" : "/";
-  const back: Back = status === "clips_questions" && !project.paidAt ? backToUpload.bind(null, token) : exit;
-  const at7 = step7OfClips(status).at;
+  // D14 (Tim 2026-12-13): 목소리 넣을까요? goes back to the finished video, nothing changed
+  const back: Back = status === "clips_questions" && !project.paidAt ? backToUpload.bind(null, token) : status === "voice_pick" ? voiceKeep.bind(null, token) : exit;
+  const at7 = step7OfClips(status, project).at;
+  // A4 (Tim 2026-12-13): an invited pilot customer pays nothing — no money on these screens
+  const pilot = await isPilotFree(project.accountId);
   const frame = (children: ReactNode) => (
     <Shell who={who} back={back} map={{ token, status, hasTopic: Boolean(project.topic), account: Boolean(project.accountId), at7 }}>
       {children}
@@ -96,8 +105,13 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
   if (status === "clips_upload") {
     const clips = await db.clip.findMany({ where: { projectId: project.id, status: { notIn: ["removed"] } }, orderBy: { createdAt: "asc" } });
     const done = clips.filter((c) => c.status !== "uploading");
-    const unfinished = clips.filter((c) => c.status === "uploading").map((c) => ({ name: c.name, size: Number(c.size) }));
+    // Tim 2026-12-13: a file that did not finish — from this phone (pick it again) or from Google 포토 (get it again) — with [빼기]
+    const unfinished = clips.filter((c) => c.status === "uploading").map((c) => ({ id: c.id, name: c.name, size: Number(c.size), google: Boolean((c.upload as { gp?: unknown } | null)?.gp) }));
     const videoSec = done.reduce((n, c) => n + (c.durationSec ?? 0), 0);
+    // D5 (Tim 2026-12-13): the parts picked in each file, from the server (the 고르기 screen keeps them only in this phone's memory)
+    const pickedOf = (c: (typeof done)[number]) => piecesSec(piecesOf(asPick(c.pick), c.durationSec, c.kind === "photo"));
+    const fromPhone = unfinished.filter((u) => !u.google);
+    const fromGoogle = unfinished.filter((u) => u.google);
     return frame(
       <>
         <h1>찍어 두신 영상과 사진을 올려 주세요</h1>
@@ -106,42 +120,76 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
           <ul className="k-small" style={{ margin: "6px 0 0", paddingLeft: 18 }}>
             <li>찍은 순서대로 이어요. 순서를 바꾸고 싶으시면 다음 물음에 적어 주세요.</li>
             <li>흔들리거나 겹치는 장면은 저희가 골라서 빼요.</li>
-            <li>영상은 모두 합해 {CLIP_MAX_VIDEO_SEC / 60}분, 파일은 {CLIP_MAX_FILES}개까지, 한 파일 4GB까지 받아요.</li>
+            <li>
+              mp4·mov 영상과 jpg·heic·png 사진을 받아요. 영상은 모두 합해 {CLIP_MAX_VIDEO_SEC / 60}분, 파일은 {CLIP_MAX_FILES}개까지, 한 파일 4GB까지예요.
+            </li>
             <li>올리다 멈춰도 다시 고르시면 이어서 올라가요.</li>
           </ul>
         </div>
-        <ClipUpload token={token} unfinished={unfinished} finish={uploadsDone.bind(null, token)} keepDays={CLIP_KEEP_DAYS} google={gpMode()} />
-        {done.length > 0 && (
-          <>
-            <p className="k-label">
-              올린 것 {done.length}개{videoSec ? ` · 영상 ${minutes(videoSec)}` : ""}
-            </p>
-            <ul className="k-cliplist">
-              {done.map((c) => (
-                <li key={c.id}>
-                  <span className="k-cliplist-t">
-                    <b>{c.name}</b>
-                    <small>
-                      {c.kind === "video" ? `영상${c.durationSec ? ` ${mmss(c.durationSec)}` : ""}` : "사진"} · {mb(c.size)}
-                    </small>
-                  </span>
-                  <form action={removeClip.bind(null, token, c.id)}>
-                    <button className="k-tlink">빼기</button>
-                  </form>
-                </li>
-              ))}
-            </ul>
-            <form action={uploadsDone.bind(null, token)} style={{ marginTop: 18 }}>
-              <label className="k-checkrow">
-                <input type="checkbox" name="consent" required />
-                <span>
-                  올린 영상과 사진은 이 영상을 만드는 데만 써요. 영상을 받으신 뒤 {CLIP_KEEP_DAYS}일이 지나면 원본은 지워요(7일 전에 문자로 알려 드려요). 이렇게 하는 데 동의해요.
-                </span>
-              </label>
-              <Submit>다 올렸어요</Submit>
-            </form>
-          </>
-        )}
+        <ClipUpload
+          token={token}
+          unfinished={unfinished}
+          finish={uploadsDone.bind(null, token)}
+          keepDays={CLIP_KEEP_DAYS}
+          google={gpMode()}
+          have={clips.length}
+          uploaded={done.length}
+        >
+          {unfinished.length > 0 && (
+            <div className="k-warn" style={{ marginTop: 12 }}>
+              {fromPhone.length > 0 && <p style={{ margin: 0 }}>다 올라가지 않은 파일이 {fromPhone.length}개 있어요. 같은 파일을 다시 고르시면 멈춘 곳부터 이어서 올려요.</p>}
+              {fromGoogle.length > 0 && (
+                <p style={{ margin: 0 }}>Google 포토에서 다 가져오지 못한 파일이 {fromGoogle.length}개 있어요. [Google 포토에서 가져오기]로 같은 것을 다시 고르시면 다시 가져와요.</p>
+              )}
+              <p className="k-small" style={{ margin: "4px 0 0" }}>필요 없으시면 [빼기]를 누르세요. 그대로 두셔도 이 파일은 빼고 만들어요.</p>
+              <ul className="k-cliplist">
+                {unfinished.map((u) => (
+                  <li key={u.id}>
+                    <span className="k-cliplist-t">
+                      <b>{u.name}</b>
+                      <small>{u.google ? "Google 포토" : mb(u.size)} · 다 올라가지 않았어요</small>
+                    </span>
+                    <form action={removeClip.bind(null, token, u.id)}>
+                      <button className="k-tlink">빼기</button>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {done.length > 0 && (
+            <>
+              <p className="k-label">
+                올린 것 {done.length}개{videoSec ? ` · 영상 ${minutes(videoSec)}` : ""}
+              </p>
+              <ul className="k-cliplist">
+                {done.map((c) => {
+                  const picked = pickedOf(c);
+                  return (
+                    <li key={c.id}>
+                      <span className="k-cliplist-t">
+                        <b>{c.name}</b>
+                        <small>
+                          {c.kind === "video" ? `영상${c.durationSec ? ` ${mmss(c.durationSec)}` : ""}` : "사진"} · {mb(c.size)}
+                          {picked > 0 && (c.kind === "photo" ? " · 꼭 넣을 사진" : ` · 고른 곳 ${minSec(picked)}`)}
+                        </small>
+                      </span>
+                      {picked > 0 && (
+                        <form action={clearPick.bind(null, token, c.id)}>
+                          <button className="k-tlink">고른 곳 지우기</button>
+                        </form>
+                      )}
+                      <form action={removeClip.bind(null, token, c.id)}>
+                        <button className="k-tlink">빼기</button>
+                      </form>
+                    </li>
+                  );
+                })}
+              </ul>
+              {done.some((c) => pickedOf(c) > 0) && <p className="k-mute k-small">[고른 곳 지우기]를 누르시면 그 파일은 저희가 골라요.</p>}
+            </>
+          )}
+        </ClipUpload>
       </>,
     );
   }
@@ -159,6 +207,7 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
     const a = ask;
     return frame(
       <form action={saveAsk.bind(null, token)}>
+        {/* D13 (Tim 2026-12-13): 8 questions (값 is not one); only 1 must be written */}
         <h1>몇 가지만 여쭤 볼게요</h1>
         <p className="k-mute">
           {[videos.length ? `영상 ${videos.length}개${known ? `(${minutes(videoSec)})` : ""}` : "", photos ? `사진 ${photos}장` : ""].filter(Boolean).join(" · ")}, 잘 받았어요.
@@ -177,33 +226,7 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
         </div>
         <input className="k-input k-input-left" name="whoNote" defaultValue={a?.whoNote ?? ""} placeholder="(적어도 되고 안 적어도 돼요) 예: 아내, 두 딸" maxLength={120} />
 
-        <p className="k-label">3. 값</p>
-        <p className="k-mute k-small" style={{ margin: 0 }}>
-          {CLIPS_FREE_MIN}분까지 {dollars(clipsBaseCents())}, 1분 늘 때마다 {dollars(clipsPrice(240).cents - clipsBaseCents())}. 길이는 편집본에서 정해져요.
-        </p>
-        {(() => {
-          // Tim 2026-12-10: the length it will likely be (not the least price length) — one sentence
-          const thin = videoSec < EDIT_RULES.thinUploadSec;
-          const ai = thin ? (videos.length ? 60 : Math.min(t.base, 60)) : EDIT_RULES.fillShare * t.base;
-          const est = Math.min(CLIPS_MAX_SEC, t.picked + ai);
-          if (!est || t.over) return null;
-          const say = thin && !t.picked ? "1~2분쯤" : est < 60 ? "1분 안쪽" : `${Math.round(est / 60)}분쯤`;
-          return (
-            <p className="k-note">
-              올리신 것으로 보면 {say} 될 거예요.{" "}
-              {clipsPrice(est).cents <= clipsBaseCents() ? `${CLIPS_FREE_MIN}분까지는 ${dollars(clipsBaseCents())}예요.` : `그러면 ${dollars(clipsPrice(est).cents)}예요.`}
-              {thin && " 더 올리시려면 [‹ 이전]을 눌러 주세요."}
-            </p>
-          );
-        })()}
-        {t.picked > 0 && (
-          <p className="k-note" style={t.over ? { color: "#b42318", borderColor: "#f3b3ac" } : undefined}>
-            고르신 곳이 {t.marked === files.length ? "" : `${t.marked}개 파일에 `}모두 {t.picked < 60 ? `${Math.round(t.picked)}초예요` : `약 ${minutes(Math.round(t.picked / 30) * 30)}이에요`}.{" "}
-            {t.over ? `${minutes(CLIPS_MAX_SEC)}까지 만들 수 있어요. [‹ 이전]에서 고른 곳을 줄여 주세요.` : "고르신 곳은 모두 넣어요."}
-          </p>
-        )}
-
-        <p className="k-label">4. 어떤 느낌으로 할까요? (배경 음악)</p>
+        <p className="k-label">3. 어떤 느낌으로 할까요? (배경 음악)</p>
         <div className="k-chips">
           {MOODS.map((m) => (
             <label key={m.k} className="k-chip">
@@ -212,13 +235,13 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
           ))}
         </div>
 
-        <p className="k-label">5. 꼭 넣고 싶은 장면이 있으세요?</p>
+        <p className="k-label">4. 꼭 넣고 싶은 장면이 있으세요?</p>
         <textarea className="k-input" name="must" defaultValue={a?.must ?? ""} rows={2} placeholder="예: 바다에서 아이들이 뛰는 장면" maxLength={300} />
 
-        <p className="k-label">6. 빼 주었으면 하는 것이 있으세요?</p>
+        <p className="k-label">5. 빼 주었으면 하는 것이 있으세요?</p>
         <textarea className="k-input" name="avoid" defaultValue={a?.avoid ?? ""} rows={2} placeholder="예: 식당 안에서 찍은 것" maxLength={300} />
 
-        <p className="k-label">7. 순서</p>
+        <p className="k-label">6. 순서</p>
         <label className="k-checkrow">
           <input type="radio" name="order" value="time" defaultChecked={(a?.order ?? "time") === "time"} />
           <span>찍은 순서대로 (추천)</span>
@@ -229,15 +252,55 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
         </label>
         <textarea className="k-input" name="orderNote" defaultValue={a?.orderNote ?? ""} rows={2} placeholder="다른 순서일 때만: 예: 마지막 날 불꽃놀이를 맨 처음에" maxLength={300} />
 
-        <p className="k-label">8. 크게 나오지 않았으면 하는 분이 있으세요?</p>
+        <p className="k-label">7. 크게 나오지 않았으면 하는 분이 있으세요?</p>
         <input className="k-input k-input-left" name="faces" defaultValue={a?.faces ?? ""} placeholder="(없으면 비워 두세요) 예: 빨간 모자 쓴 남자분" maxLength={300} />
 
-        <p className="k-label">9. 마지막 화면에 넣을 이름 (적어도 되고 안 적어도 돼요)</p>
+        <p className="k-label">8. 마지막 화면에 넣을 이름 (적어도 되고 안 적어도 돼요)</p>
         <input className="k-input k-input-left" name="name" defaultValue={a?.name ?? ""} placeholder="예: 김민수 가족" maxLength={60} />
         <TzInput />
 
+        <p className="k-label">{pilot ? "길이" : "길이와 값"}</p>
+        {(() => {
+          // D7 (Tim 2026-12-13): an honest range from the same rule as the edit (hearts.ts clipsTarget): the parts
+          // picked + the part left to us (3 · 5 · 10 minutes, filled up to about 80 % with good scenes), at most 20 minutes
+          const thin = videoSec < EDIT_RULES.thinUploadSec;
+          const hi = Math.min(CLIPS_MAX_SEC, t.target);
+          const lo = Math.min(hi, Math.round(t.picked + (thin ? Math.min(30, t.base) : EDIT_RULES.fillShare * t.base)));
+          if (!hi || t.over) return null;
+          const range = Math.round(lo / 60) >= Math.round(hi / 60) || hi < 60 ? `${minutes(hi)}쯤` : `${minutes(lo)}~${minutes(hi)}쯤`;
+          const pLo = clipsPrice(lo).cents;
+          const pHi = clipsPrice(hi).cents;
+          return (
+            <p className="k-note">
+              올리신 것으로 보면 {range} 될 거예요{thin ? ". 좋은 장면이 적으면 더 짧아져요" : ""}.{" "}
+              {!pilot && (pHi <= clipsBaseCents() ? `${CLIPS_FREE_MIN}분까지는 ${dollars(clipsBaseCents())}예요.` : `그러면 ${pLo === pHi ? dollars(pHi) : `${dollars(pLo)}~${dollars(pHi)}`}예요.`)}
+              <br />
+              <span className="k-small">
+                정확한 길이{pilot ? "는" : "와 값은"} 편집본에서 보여 드려요. [이대로 좋아요]를 누르시기 전에는 정해지지 않아요.
+                {thin && " 더 올리시려면 [‹ 이전]을 눌러 주세요."}
+              </span>
+              {!pilot && (
+                <>
+                  <br />
+                  <span className="k-small k-mute">
+                    {CLIPS_FREE_MIN}분까지 {dollars(clipsBaseCents())}, 1분 늘 때마다 {dollars(clipsPrice(240).cents - clipsBaseCents())}
+                  </span>
+                </>
+              )}
+            </p>
+          );
+        })()}
+        {t.picked > 0 && (
+          <p className="k-note" style={t.over ? { color: "#b42318", borderColor: "#f3b3ac" } : undefined}>
+            고르신 곳이 {t.marked === files.length ? "" : `${t.marked}개 파일에 `}모두 {t.picked < 60 ? `${Math.round(t.picked)}초예요` : `약 ${minutes(Math.round(t.picked / 30) * 30)}이에요`}.{" "}
+            {/* D5 (Tim 2026-12-13): the upload screen shows each file's picked length with [고른 곳 지우기] · [빼기] */}
+            {t.over ? `${minutes(CLIPS_MAX_SEC)}까지 만들 수 있어요. [‹ 이전]을 누르시고 파일마다 [고른 곳 지우기]나 [빼기]로 줄여 주세요.` : "고르신 곳은 모두 넣어요."}
+          </p>
+        )}
+
         <div style={{ marginTop: 20 }}>
-          <Submit disabled={t.over}>{project.paidAt ? "저장하기" : `${dollars(clipsBaseCents())} 결제하고 편집 시작하기`}</Submit>
+          <Submit disabled={t.over}>{project.paidAt ? "저장하기" : pilot ? "무료로 편집 시작하기" : `${dollars(clipsBaseCents())} 결제하고 편집 시작하기`}</Submit>
+          {t.over && <p className="k-warn k-small">고르신 곳을 줄이시면 눌러져요.</p>}
         </div>
       </form>,
     );
@@ -249,6 +312,7 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
     return frame(
       <>
         {AUTO.has(status) && <AutoRefresh every={8000} />}
+        {SLOW.has(status) && <AutoRefresh every={30000} />}
         <Waiting icon={icon} title={title} body={body} />
       </>,
     );
@@ -262,55 +326,76 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
     if (!shown) return frame(<Waiting icon="🎬" title="편집본을 준비하고 있어요" body="잠깐이면 돼요." />);
     const plan = (pending ?? shown).json as Plan;
     const thumbs = new Set(Array.isArray(shown.thumbs) ? (shown.thumbs as { shot: string }[]).map((t) => t.shot) : []);
-    const until = project.editAt ? new Date(project.editAt.getTime() + EDIT_HOURS * 3600000) : null;
+    // D9 (Tim 2026-12-13): the real deadline (48 hours from the text, lib/clips/clock.ts), not "48시간 안에"
+    const until = await editDeadline(project.id, project.editAt);
     const fixes = project.editFixes;
     const free = Math.max(0, FREE_EDIT_FIXES - fixes);
     const q = `?t=${encodeURIComponent(token)}`;
+    const shownSec = planSec(shown.json as Plan);
+    const fixRule = pilot
+      ? "시범 기간이라 다시 만들기도 모두 무료예요."
+      : `다시 만들기는 ${FREE_EDIT_FIXES}번까지 무료, 그 뒤로는 한 번에 ${dollars(EDIT_FIX_CENTS)}이에요. 지금까지 ${fixes}번 하셨어요.`;
     return frame(
       <>
         <h1>편집본을 보시고 알려 주세요</h1>
         <p className="k-mute">
-          배경 음악만 넣은 편집본이에요 ({mmss(planSec(shown.json as Plan))}). 목소리는 영상이 완성된 뒤에 원하시면 넣을 수 있어요.
-          {until && ` ${dayHour(until, ask?.tz || undefined)}까지 말씀이 없으면 이대로 다음으로 넘어가요.`}
+          배경 음악만 넣은 편집본이에요 ({mmss(shownSec)}). 목소리는 영상이 완성된 뒤에 원하시면 넣을 수 있어요.
+          {until && ` ${dayHour(until, ask?.tz || undefined)}까지 말씀이 없으면 이 편집본으로 영상을 완성해요.`}
         </p>
         {(() => {
-          // DEC-054: the length now and its price, after every tap ([빼기] · [조금 길게/짧게] are in the pending copy)
-          const sec = planSec(plan);
-          const now = clipsPrice(sec);
+          // DEC-054 · D4 (Tim 2026-12-13): the length (and price) of what [이대로 좋아요] confirms — the edit on screen;
+          // the taps not sent yet show apart, as what a remake would be
           const paid = clipsPrice(project.paidSec ?? 0);
-          const more = Math.max(0, now.cents - paid.cents);
+          const line = (sec: number) => {
+            const now = clipsPrice(sec);
+            const more = Math.max(0, now.cents - paid.cents);
+            if (pilot) return minSec(sec);
+            return `${minSec(sec)} · ${dollars(Math.max(now.cents, paid.cents))} ${more ? `(이미 내신 ${dollars(paid.cents)} + 완성 때 ${dollars(more)})` : `(이미 내신 ${dollars(paid.cents)}에 들어 있어요)`}`;
+          };
           return (
             <p className="k-note k-clips-price">
-              <b>
-                지금 {minSec(sec)} · {dollars(Math.max(now.cents, paid.cents))}
-              </b>{" "}
-              {more ? `(이미 내신 ${dollars(paid.cents)} + 완성 때 ${dollars(more)})` : `(이미 내신 ${dollars(paid.cents)}에 들어 있어요)`}
-              <br />
-              <span className="k-small">
-                {CLIPS_FREE_MIN}분까지 {dollars(clipsBaseCents())}, 1분 늘 때마다 {dollars(clipsPrice(240).cents - clipsBaseCents())} · 최대 {minutes(CLIPS_MAX_SEC)}
-              </span>
+              <b>이 편집본: {line(shownSec)}</b>
+              {pending && (
+                <>
+                  <br />
+                  손보신 대로 다시 만들면: 약 {line(planSec(pending.json as Plan))}
+                </>
+              )}
+              {!pilot && (
+                <>
+                  <br />
+                  <span className="k-small">
+                    {CLIPS_FREE_MIN}분까지 {dollars(clipsBaseCents())}, 1분 늘 때마다 {dollars(clipsPrice(240).cents - clipsBaseCents())} · 최대 {minutes(CLIPS_MAX_SEC)}
+                  </span>
+                </>
+              )}
             </p>
           );
         })()}
         <video className="k-video" controls playsInline preload="metadata" src={`/api/file/editdraft/${shown.id}${q}`} />
 
-        <form action={editOk.bind(null, token)} style={{ marginTop: 14 }}>
-          <Submit>이대로 좋아요</Submit>
-        </form>
-
-        {pending && (
-          <div className="k-note" style={{ marginTop: 16 }}>
-            <b>고친 것: {pending.why || "—"}</b>
+        {pending ? (
+          // D4 (Tim 2026-12-13): taps not sent yet are not dropped quietly — [이대로 좋아요] asks first
+          <div className="k-note" style={{ marginTop: 14 }}>
+            <b>손보신 것이 있어요: {pending.why || "—"}</b>
             <p className="k-small" style={{ margin: "4px 0 10px" }}>
-              다 고치셨으면 [고친 대로 다시 만들기]를 눌러 주세요. {free > 0 ? `${free}번 더 무료예요.` : `이번부터 ${dollars(EDIT_FIX_CENTS)}씩 더해져요(마지막에 한 번에).`}
+              아직 영상에는 들어가지 않았어요. 고친 대로 다시 만들까요, 손본 것을 버리고 위 편집본으로 정할까요?{" "}
+              {pilot ? "" : free > 0 ? `다시 만들기는 ${free}번 더 무료예요.` : `이번부터 ${dollars(EDIT_FIX_CENTS)}씩 더해져요(마지막에 한 번에).`}
             </p>
             <form action={editRemake.bind(null, token)}>
               <Submit>고친 대로 다시 만들기</Submit>
             </form>
+            <form action={editOk.bind(null, token)} style={{ marginTop: 8 }}>
+              <Submit className="k-btn k-white">손본 것 버리고 이 편집본으로 확정</Submit>
+            </form>
             <form action={editUndoRemove.bind(null, token)} style={{ marginTop: 8 }}>
-              <Submit className="k-btn k-white">고친 것 모두 취소</Submit>
+              <button className="k-tlink">손본 것만 취소하고 더 볼게요</button>
             </form>
           </div>
+        ) : (
+          <form action={editOk.bind(null, token)} style={{ marginTop: 14 }}>
+            <Submit>이대로 좋아요</Submit>
+          </form>
         )}
 
         <h2 style={{ marginTop: 26 }}>장면 고르기</h2>
@@ -347,7 +432,8 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
             </div>
             <div className="k-chap-btns">
               <form action={editLength.bind(null, token, i, true)}>
-                <button className="k-tlink" disabled={!c.spare.length}>
+                {/* Tim 2026-12-13: past 20 minutes the action would stop with an error page — the button is off */}
+                <button className="k-tlink" disabled={!c.spare.length || planSec(plan) + c.spare[0].out - c.spare[0].in > CLIPS_MAX_SEC}>
                   조금 길게
                 </button>
               </form>
@@ -374,9 +460,7 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
         {pending && <p className="k-mute k-small">글로 부탁하시면 위에서 고친 것은 빼고, 부탁하신 대로 다시 만들어요.</p>}
         <form action={editRequest.bind(null, token)}>
           <textarea className="k-input" name="text" rows={3} maxLength={500} placeholder="예: 둘째 날 해변 장면을 더 길게 해 주세요" required />
-          <p className="k-mute k-small">
-            다시 만들기는 {FREE_EDIT_FIXES}번까지 무료, 그 뒤로는 한 번에 {dollars(EDIT_FIX_CENTS)}이에요. 지금까지 {fixes}번 하셨어요.
-          </p>
+          <p className="k-mute k-small">{fixRule}</p>
           <Submit className="k-btn k-white">이렇게 고쳐 주세요</Submit>
         </form>
       </>,
@@ -390,41 +474,25 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
 
   // --- 목소리 넣을까요? (DEC-052: only after the music-only video, when the customer asks) ---
   if (status === "voice_pick") {
+    const voiced = Boolean(plan && (plan.voice === "self" || plan.voice === "typecast") && plan.chapters.some((c) => c.voice?.on));
     return frame(
       <form action={voiceChoose.bind(null, token)}>
         <h1>목소리를 넣을까요?</h1>
         <p className="k-mute">장면마다 짧게 한두 마디를 넣을 수 있어요. 넣을 말은 직접 쓰시거나 고쳐서 정하세요. 값은 같아요.</p>
-        <label className="k-checkrow">
-          <input type="radio" name="voice" value="none" defaultChecked />
-          <span>
-            <b>목소리 없이</b> — 지금처럼 배경 음악만
-          </span>
-        </label>
-        <label className="k-checkrow">
-          <input type="radio" name="voice" value="self" />
-          <span>
-            <b>내 목소리로</b> — {EDIT_RULES.aiVoiceDraft ? "저희가 초안을 드리면 고쳐서" : "넣을 말을 쓰시고"}, 휴대폰으로 장마다 읽어요
-          </span>
-        </label>
-        <label className="k-checkrow">
-          <input type="radio" name="voice" value="typecast" />
-          <span>
-            <b>성우 목소리로</b> — 아래에서 목소리를 골라 주세요
-          </span>
-        </label>
-        <div className="k-vlist k-tclist" style={{ marginTop: 10 }}>
-          {VOICES.map((v) => (
-            <label key={v.key} className="k-checkrow">
-              <input type="radio" name="pick" value={v.key} defaultChecked={v.key === (project.voicePick ?? "f05")} />
-              <span style={{ flex: 1 }}>
-                <b>{v.name}</b> <small className="k-mute">{v.says}</small>
-                <audio controls preload="none" src={voiceFile(v)} />
-              </span>
-            </label>
-          ))}
-        </div>
+        {/* D14 (Tim 2026-12-13): the narrators only under [성우 목소리로]; the choice starts at what the video has now */}
+        <VoiceChoice
+          initial={plan?.voice === "self" || plan?.voice === "typecast" ? plan.voice : "none"}
+          pick={project.voicePick ?? "f05"}
+          selfLine={`${EDIT_RULES.aiVoiceDraft ? "저희가 초안을 드리면 고쳐서" : "넣을 말을 쓰시고"}, 휴대폰으로 장마다 읽어요`}
+          voices={VOICES.map((v) => ({ key: v.key, name: v.name, says: v.says, src: voiceFile(v) }))}
+        />
         <div style={{ marginTop: 18 }}>
           <Submit>이렇게 할게요</Submit>
+        </div>
+        <div style={{ marginTop: 10 }}>
+          <button className="k-btn k-white" formAction={voiceKeep.bind(null, token)} formNoValidate>
+            {voiced ? "바꾸지 않고 지금 목소리 그대로 두기" : "목소리 넣지 않고 영상으로 돌아가기"}
+          </button>
         </div>
       </form>,
     );
@@ -436,7 +504,7 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
       return frame(
         <>
           <AutoRefresh every={6000} />
-          <Waiting icon="✂" title="장마다 넣을 글을 쓰고 있어요" body="1~2분쯤 걸려요." />
+          <Waiting icon="✂" title="장마다 넣을 말을 쓰고 있어요" body="1~2분쯤 걸려요." />
         </>,
       );
     }
@@ -487,6 +555,8 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
     const st = starts(plan);
     const chapters = plan.chapters.map((c, i) => ({ c, i })).filter(({ c }) => c.voice?.on);
     const done = chapters.filter(({ i }) => reads.some((r) => r.no === i + 1)).length;
+    // D8 (Tim 2026-12-13): the same check as readingDone — the button is off until every chapter is read
+    const left = (await voicesMissing(project.id, plan)).length;
     return frame(
       <>
         <h1>장마다 읽어 주세요</h1>
@@ -511,10 +581,10 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
           );
         })}
         <form action={readingDone.bind(null, token)} style={{ marginTop: 18 }}>
-          <Submit>{done >= chapters.length ? "다 읽었어요" : "다 읽으면 눌러 주세요"}</Submit>
+          <Submit disabled={left > 0}>{left > 0 ? `${left}장 더 읽으시면 눌러져요` : "다 읽었어요"}</Submit>
         </form>
         <form action={voiceBackToTexts.bind(null, token)} style={{ marginTop: 10 }}>
-          <Submit className="k-btn k-white">글 고치러 가기</Submit>
+          <Submit className="k-btn k-white">넣을 말 고치러 가기</Submit>
         </form>
       </>,
     );
@@ -523,12 +593,15 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
   // --- 10절 영상 확인 ---
   if (status === "clips_final_review") {
     const withVoice = Boolean(plan && (plan.voice === "self" || plan.voice === "typecast") && plan.chapters.some((c) => c.voice?.on));
+    // D6 (Tim 2026-12-13): what the text says is done by the worker now — this is the day
+    const until = await finalDeadline(project.id);
     return frame(
       <>
         <h1>완성된 영상이에요</h1>
         <p className="k-mute">{withVoice ? "넣으신 목소리와 배경 음악이 들어간 영상이에요." : "배경 음악만 넣은 영상이에요. 원하시면 목소리를 넣을 수 있어요."}</p>
         <video className="k-video" controls playsInline preload="metadata" src={`/api/file/video/${project.id}${q}`} />
-        {project.extraCents > 0 && <p className="k-mute k-small">추가 {dollars(project.extraCents)}은 받으실 때 한 번에 결제돼요.</p>}
+        {!pilot && project.extraCents > 0 && <p className="k-mute k-small">추가 {dollars(project.extraCents)}은 받으실 때 한 번에 결제돼요.</p>}
+        {until && <p className="k-mute k-small">{day(until, ask?.tz || undefined)}까지 말씀이 없으시면 이대로 마무리해요.</p>}
         <form action={finalOk.bind(null, token)} style={{ marginTop: 14 }}>
           <Submit>좋아요, 받을게요</Submit>
         </form>

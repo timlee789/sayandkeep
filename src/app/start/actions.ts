@@ -60,7 +60,8 @@ async function afterLogin(phone: string, back: boolean) {
   }
   // DEC-045: the first [시작하기] (or 🎤) → straight into a new story; coming back → where they have something to do
   const stories = await db.project.count({ where: { accountId: account.id } });
-  if (!stories && !back) return (await startDraft(account.id)) ?? "/new";
+  // A1 (Tim 2026-12-13): no story without a service — a first-timer without a choice picks one of the three
+  if (!stories && !back) return "/?home=1";
   return homeFor(account.id);
 }
 
@@ -164,8 +165,9 @@ export async function logout() {
  * A story still being written → /new asks [이어서 하기] / [그만두고 새로 시작] first (one unpaid story at a time).
  */
 export async function newStory() {
-  const a = await needAccount();
-  redirect((await startDraft(a.id)) ?? "/new");
+  await needAccount();
+  // A1 (Tim 2026-12-13): [+ 새 이야기] first asks which of the three services (it opened the old 7 steps before)
+  redirect("/new");
 }
 
 /** /new [그만두고 새로 시작]: the story being written is put aside (kept), and a new one starts. */
@@ -177,8 +179,10 @@ export async function resumeStory(projectId: string) {
   redirect(await linkFor(a.id, ("other" in r && r.other) || projectId));
 }
 
-export async function stopAndStart(projectId: string) {
+export async function stopAndStart(projectId: string, service?: string | null) {
   const a = await needAccount();
   await stopDraft(a.id, projectId);
-  redirect((await startDraft(a.id)) ?? "/my");
+  // A1 (Tim 2026-12-13): the service picked on the first page goes on; none picked → the three services
+  const s = serviceOf(service);
+  redirect(s ? ((await startDraft(a.id, s.kind, s.id)) ?? "/new") : "/new");
 }

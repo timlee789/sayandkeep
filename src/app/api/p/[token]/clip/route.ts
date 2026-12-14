@@ -9,7 +9,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { logEvent } from "@/lib/flow";
 import { diskRoot, fileInfo, newKey, removeFile, usesBlob } from "@/lib/storage";
 import { R2_PREFIX, r2Abort, r2Finish, r2Parts, r2SignParts, r2Start, usesR2 } from "@/lib/r2";
-import { CLIP_MAX_BYTES, CLIP_MAX_FILES, CLIP_MAX_VIDEO_SEC, CLIP_PART_BYTES, clipMime, kindOfMime } from "@/lib/clips/common";
+import { CLIP_MAX_BYTES, CLIP_MAX_FILES, CLIP_MAX_VIDEO_SEC, CLIP_PART_BYTES, REFUSE, clipMime, kindOfMime } from "@/lib/clips/common";
 
 /**
  * DEC-050 ③ 영상 편집 · 2절 올리기: many big files (one up to 4 GB), resumable.
@@ -18,6 +18,8 @@ import { CLIP_MAX_BYTES, CLIP_MAX_FILES, CLIP_MAX_VIDEO_SEC, CLIP_PART_BYTES, cl
  *        → { id, key, mode: "blob", token } — the browser uploads in parts straight to Vercel Blob (multipart)
  *        → { id, key, mode: "disk", have: [part numbers] } — development on the Mac: PUT each 8 MB part here
  *        The same file again (name + size, not finished) gives the same id: [이어서 올리기].
+ *        A file that cannot be taken → 415/413/400 { error, refused: true } with a short reason (D2, Tim 2026-12-13:
+ *        the phone shows "이 파일은 받을 수 없어요 (reason)" and goes on without it; the same words as limits.ts).
  *        → { id, key, mode: "r2", have: [part numbers] } — DEC-050: R2 set up (production): the original goes to R2
  *   POST {action:"sign", id, parts:[n…]} (R2) → { urls: [{ n, url }] } — the browser PUTs each 8 MB part to its link
  *   PUT  ?id=&part=n  (disk only) one part, raw bytes
@@ -33,6 +35,7 @@ async function story(token: string) {
   return found.project;
 }
 const bad = (msg: string, status = 400) => NextResponse.json({ error: msg }, { status });
+const refuse = (reason: string, status: number) => NextResponse.json({ error: reason, refused: true }, { status });
 const partsDir = (clipId: string) => path.join(diskRoot(), ".parts", clipId.replace(/[^A-Za-z0-9_-]/g, ""));
 
 async function havePartsOnDisk(clipId: string) {
@@ -98,9 +101,9 @@ export async function POST(req: Request, ctx: RouteContext<"/api/p/[token]/clip"
     const size = Number(body.size);
     const mime = clipMime(name, String(body.type ?? ""));
     const durationSec = Number(body.durationSec) > 0 ? Number(body.durationSec) : null;
-    if (!mime) return bad("영상(mp4·mov)과 사진(jpg·heic·png)만 올릴 수 있어요.", 415);
-    if (!Number.isFinite(size) || size <= 0) return bad("빈 파일이에요.");
-    if (size > CLIP_MAX_BYTES) return bad("파일 하나는 4 GB까지예요. 더 짧은 영상을 골라 주세요.", 413);
+    if (!mime) return refuse(REFUSE.type, 415);
+    if (!Number.isFinite(size) || size <= 0) return refuse(REFUSE.empty, 400);
+    if (size > CLIP_MAX_BYTES) return refuse(REFUSE.size, 413);
     // the same file again, not finished yet → go on with it
     const same = await db.clip.findFirst({ where: { projectId: p.id, name, size: BigInt(size), status: "uploading" } });
     const clip =
@@ -124,8 +127,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/p/[token]/clip"
           },
         });
       })());
-    if (clip === null) return bad(`한 편에 ${CLIP_MAX_FILES}개까지예요. 골라서 올려 주세요.`, 413);
-    if (clip === "long") return bad(`영상은 모두 합쳐 ${CLIP_MAX_VIDEO_SEC / 60}분까지예요. 골라서 올려 주세요.`, 413);
+    if (clip === null) return refuse(REFUSE.count, 413);
+    if (clip === "long") return refuse(REFUSE.long, 413);
     if (usesR2() && clip.key.startsWith(R2_PREFIX)) {
       // R2: one multipart upload per file, kept on the clip so a break can go on where it stopped
       const up = (clip.upload ?? {}) as { uploadId?: string; lastModified?: number | null };

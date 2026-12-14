@@ -145,3 +145,49 @@ export function ChapterText({ token, chapter, initial, on, roomSec, name, videoI
     </div>
   );
 }
+
+/**
+ * D14 (Tim 2026-12-13): 목소리 넣을까요? — the three choices; the narrators are listed only while [성우 목소리로] is
+ * chosen (they showed under [목소리 없이] too). The form fields stay "voice" and "pick" (voiceChoose).
+ */
+export function VoiceChoice({
+  initial,
+  pick,
+  selfLine,
+  voices,
+}: {
+  initial: "none" | "self" | "typecast";
+  pick: string;
+  selfLine: string;
+  voices: { key: string; name: string; says: string; src: string }[];
+}) {
+  const [kind, setKind] = useState(initial);
+  const row = (k: typeof kind, title: string, line: string) => (
+    <label className="k-checkrow">
+      <input type="radio" name="voice" value={k} checked={kind === k} onChange={() => setKind(k)} />
+      <span>
+        <b>{title}</b> — {line}
+      </span>
+    </label>
+  );
+  return (
+    <>
+      {row("none", "목소리 없이", "배경 음악만")}
+      {row("self", "내 목소리로", selfLine)}
+      {row("typecast", "성우 목소리로", "아래에서 목소리를 골라 주세요")}
+      {kind === "typecast" && (
+        <div className="k-vlist k-tclist" style={{ marginTop: 10 }}>
+          {voices.map((v) => (
+            <label key={v.key} className="k-checkrow">
+              <input type="radio" name="pick" value={v.key} defaultChecked={v.key === pick} />
+              <span style={{ flex: 1 }}>
+                <b>{v.name}</b> <small className="k-mute">{v.says}</small>
+                <audio controls preload="none" src={v.src} />
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}

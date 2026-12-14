@@ -2,26 +2,15 @@ import { db } from "../db";
 import { FIX_CENTS, FREE_FIXES } from "../extras";
 
 // --- 2절 올리기 한도 (DEC-050) ------------------------------------------------------------------
-export const CLIP_MAX_FILES = 150;
-export const CLIP_MAX_BYTES = 4 * 1024 ** 3; // one file: 4 GB
-export const CLIP_MAX_VIDEO_SEC = 60 * 60; // all videos together: 60 minutes
+// D2 (Tim 2026-12-13): the limits live in limits.ts (no server imports) so the upload screen checks a file first
+export { CLIP_MAX_FILES, CLIP_MAX_BYTES, CLIP_MAX_VIDEO_SEC, VIDEO_MIME, PHOTO_MIME, clipMime, kindOfMime, REFUSE, refuseReason } from "./limits";
 export const CLIP_PART_BYTES = 8 * 1024 * 1024; // one piece of a resumable upload
 export const CLIP_KEEP_DAYS = 30; // the originals are deleted 30 days after the video is delivered
 export const CLIP_WARN_DAYS = 7; // a text 7 days before
 export const EDIT_HOURS = 48; // 6절: the edit check, then it is approved by itself
+export const FINAL_DAYS = 7; // D6 (Tim 2026-12-13): 10절 완성본 확인 — no answer for 7 days → finished, as the text says
 export const FREE_EDIT_FIXES = FREE_FIXES; // DEC-043 way: 2 free re-made drafts, then $1 each (Tim 2026-12-12: the one rule)
 export const EDIT_FIX_CENTS = FIX_CENTS;
-
-export const VIDEO_MIME = ["video/mp4", "video/quicktime"];
-export const PHOTO_MIME = ["image/jpeg", "image/png", "image/heic", "image/webp"];
-/** The type from the file name when the phone does not say (HEIC often comes with an empty type). */
-export function clipMime(name: string, type: string): string | null {
-  const t = (type || "").split(";")[0].toLowerCase();
-  if (VIDEO_MIME.includes(t) || PHOTO_MIME.includes(t)) return t;
-  const ext = name.toLowerCase().split(".").pop() ?? "";
-  return ({ mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", heic: "image/heic", heif: "image/heic", webp: "image/webp" } as Record<string, string>)[ext] ?? null;
-}
-export const kindOfMime = (mime: string) => (mime.startsWith("video/") ? "video" : "photo");
 
 // --- 3절 몇 가지 물음 -----------------------------------------------------------------------------
 export type Mood = "calm" | "bright" | "film";
@@ -112,14 +101,21 @@ export async function latestPlan(projectId: string) {
   return db.editPlan.findFirst({ where: { projectId, status: { not: "replaced" } }, orderBy: { version: "desc" } });
 }
 
-/** The steps on the 7-row screen for ③ (DEC-045 frame, own names). */
-export const STEPS7_CLIPS = ["영상 올리기", "몇 가지 물음", "편집 만들기", "편집 확인", "영상 완성", "영상 확인", "영상 리스트"];
-export function step7OfClips(status: string): { at: number; complete: boolean } {
+/**
+ * The steps on the 7-row screen for ③ (DEC-045 frame, own names).
+ * D12 (Tim 2026-12-13): clearer names (편집본 · 완성본); a stop (clips_failed) shows at the step that broke, not at
+ * 5; a video made again after adding a voice stays at 6 (it does not go back to 5). 7 영상 리스트 is the link to all
+ * videos (as in the other services): a delivered video is "complete" with every row checked.
+ * `p` (optional): editOkAt (the edit was confirmed) and narrationVoice (set once the customer chose at 목소리).
+ */
+export const STEPS7_CLIPS = ["영상 올리기", "몇 가지 물음", "편집본 만들기", "편집본 확인", "완성본 만들기", "완성본 확인", "영상 리스트"];
+export function step7OfClips(status: string, p?: { editOkAt?: Date | null; narrationVoice?: string | null }): { at: number; complete: boolean } {
   if (status === "clips_upload") return { at: 0, complete: false };
   if (status === "clips_questions") return { at: 1, complete: false };
   if (status === "clips_looking" || status === "edit_making") return { at: 2, complete: false };
   if (status === "edit_review") return { at: 3, complete: false };
-  if (status === "final_making" || status === "clips_failed") return { at: 4, complete: false };
+  if (status === "clips_failed") return { at: p?.narrationVoice ? 5 : p?.editOkAt ? 4 : 2, complete: false };
+  if (status === "final_making") return { at: p?.narrationVoice ? 5 : 4, complete: false };
   if (status === "delivered" || status === "done") return { at: 5, complete: true };
-  return { at: 5, complete: false }; // clips_final_review and the voice steps the customer chose there (DEC-052)
+  return { at: 5, complete: false }; // clips_final_review, clips_comment and the voice steps the customer chose there (DEC-052)
 }

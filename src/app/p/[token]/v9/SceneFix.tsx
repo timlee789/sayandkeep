@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { approveAsset } from "../actions";
 import { acceptFixGuess, confirmSceneFix, keepBeforeFix, planSceneFix, redoPicture, warmUpForFix } from "../v9actions";
 import { SayOrWrite } from "./Parts";
+import { userMessage } from "@/components/v9/Client";
 
 /**
  * Feature A (설계 v2 2절, DEC-031): look at an AI picture, circle what to change, say it,
@@ -160,6 +161,7 @@ export function SceneFix({
   const [show, setShow] = useState<"after" | "before">("after");
   const [flash, setFlash] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  const [wholeWords, setWholeWords] = useState<string | null>(null); // B9 (Tim 2026-12-13): asked once before a fix is counted
   const [pending, start] = useTransition();
   const alt = `장면 ${sceneNo} 그림`;
   useEffect(() => {
@@ -179,7 +181,7 @@ export function SceneFix({
       try {
         await f();
       } catch (e) {
-        setErr(e instanceof Error ? e.message : "잘 안 됐어요. 한 번 더 해 주세요.");
+        setErr(userMessage(e, "잘 안 됐어요. 한 번 더 해 주세요."));
       }
     });
   const warn = err && <p className="k-warn">{err}</p>;
@@ -244,7 +246,23 @@ export function SceneFix({
           <Pic src={compare && show === "before" ? before! : src} alt={compare && show === "before" ? `${alt} (고치기 전)` : alt} />
         </div>
         <p className="k-mute" style={{ margin: 0 }}>예: “더 밝게” · “가게 앞이 보이게”. 말씀대로 그림을 새로 만들어요.</p>
-        <SayOrWrite token={token} k={`${pid}:whole:${assetId}`} busy={pending} onWords={(w) => run(async () => { const r = await redoPicture(token, assetId, w); if (r.refused) return setErr(r.refused); router.refresh(); })} />
+        {wholeWords ? (
+          <>
+            <div className="k-q" style={{ marginTop: 0 }}>“{wholeWords}”</div>
+            <p className="k-mute k-small" style={{ margin: 0 }}>이렇게 그림을 새로 그릴까요? {extraNote ?? ""}</p>
+            <button
+              type="button"
+              className="k-btn k-primary"
+              disabled={pending}
+              onClick={() => run(async () => { const r = await redoPicture(token, assetId, wholeWords); setWholeWords(null); if (r.refused) return setErr(r.refused); router.refresh(); })}
+            >
+              {pending ? "잠시만요…" : "네, 새로 그려 주세요"}
+            </button>
+            <button type="button" className="k-btn k-white" disabled={pending} onClick={() => setWholeWords(null)}>다시 말하기</button>
+          </>
+        ) : (
+          <SayOrWrite token={token} k={`${pid}:whole:${assetId}`} busy={pending} onWords={(w) => setWholeWords(w)} />
+        )}
         {direct && <p className="k-mute k-small" style={{ margin: 0 }}>{left}</p>}
         {warn}
         <button type="button" className="k-link" onClick={() => setStep("a2")}>한 곳만 고칠래요</button>

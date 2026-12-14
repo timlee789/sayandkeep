@@ -61,7 +61,7 @@ async function MyInner() {
         </form>
       }
     >
-      <h1>{projects.length ? "내 영상" : "아직 시작한 이야기가 없어요"}</h1>
+      <h1>{projects.length ? "내 영상" : "아직 만든 영상이 없어요"}</h1>
       {projects.some((p) => p.steps7) && <p className="k-mute" style={{ margin: 0 }}>완성 뒤 1년 동안 보관해요</p>}
       {waiting && <p className="k-note">자녀분께 결제를 부탁하셨어요. 자녀분이 내시면 여기에 이야기가 생겨요.</p>}
       {finished.length > 0 && (
@@ -72,7 +72,7 @@ async function MyInner() {
           ))}
         </section>
       )}
-      {finished.length > 0 && list.length > 0 && <h2 className="k-done-h">만드는 이야기</h2>}
+      {finished.length > 0 && list.length > 0 && <h2 className="k-done-h">만드는 영상</h2>}
       {list.map((p) => {
         const step = stepOf(p.status, Boolean(p.topic), p.making);
         const title = (
@@ -84,7 +84,7 @@ async function MyInner() {
             </span>
           </>
         );
-        if (p.steps7) return <Row7 key={p.id} p={p} />;
+        if (p.steps7) return <Row7 key={p.id} p={p} pilot={a.pilotFree} />;
         if (p.canceledAt) {
           return (
             <div key={p.id} className="k-card">
@@ -214,15 +214,15 @@ function Finished({ p }: { p: P & { autoVideoPath: string | null; targetSec: num
   );
 }
 
-type P = { id: string; topic: string | null; status: string; videoKind: string | null; layoutC: boolean; paidAt: Date | null; canceledAt: Date | null; stoppedAt: Date | null; narrationVoice: string | null; service?: string | null; steps7?: boolean; deliveredAt: Date | null; updatedAt: Date };
+type P = { editOkAt?: Date | null; id: string; topic: string | null; status: string; videoKind: string | null; layoutC: boolean; paidAt: Date | null; canceledAt: Date | null; stoppedAt: Date | null; narrationVoice: string | null; service?: string | null; steps7?: boolean; deliveredAt: Date | null; updatedAt: Date };
 
 /** One 7-step story in 영상 리스트: a mark, the name, where it is, one button. */
-function Row7({ p }: { p: P }) {
+function Row7({ p, pilot = false }: { p: P; pilot?: boolean }) {
   const clips = p.videoKind === "clips"; // DEC-050 ③
   const one = !clips && oneStep(p); // Tim 2026-12-11: 이야기 넣기 · 5 steps
-  const found = clips ? step7OfClips(p.status) : step7Of(p.status, Boolean(p.narrationVoice));
+  const found = clips ? step7OfClips(p.status, p) : step7Of(p.status, Boolean(p.narrationVoice), one);
   const [at, complete] = [at7For(one, found.at), found.complete];
-  const names = clips ? STEPS7_CLIPS : steps7For(screenC(p), one, p.videoKind);
+  const names = clips ? STEPS7_CLIPS : steps7For(screenC(p), one, p.videoKind, pilot);
   const open = continueStory.bind(null, p.id);
   const btn = (label: React.ReactNode, white = false) => (
     <form action={open}>
@@ -232,12 +232,13 @@ function Row7({ p }: { p: P }) {
   let line: string;
   let action: React.ReactNode = null;
   let dim = false;
-  if (p.canceledAt) [line, dim] = ["취소 · 전액 돌려 드렸어요", true];
-  else if (p.stoppedAt && !p.paidAt) [line, action, dim] = ["쉬는 이야기 · 글은 그대로 있어요", btn("보기", true), true];
+  // A5 (Tim 2026-12-13): a pilot customer paid nothing
+  if (p.canceledAt) [line, dim] = [pilot ? "그만둔 영상" : "취소 · 전액 돌려 드렸어요", true];
+  else if (p.stoppedAt && !p.paidAt) [line, action, dim] = [clips ? "쉬는 영상 · 올리신 것은 그대로 있어요" : "쉬는 이야기 · 글은 그대로 있어요", btn("보기", true), true];
   else if (complete) {
     const until = new Date((p.deliveredAt ?? p.updatedAt).getTime() + KEEP_FILES_DAYS * 24 * 3600 * 1000);
     line = `완성 · ${day(until)}까지 보관`;
-    action = btn(<><Icon name="download" /> 받기</>);
+    action = btn(<><Icon name="play" /> 보기 · 받기</>); // A11 (Tim 2026-12-13): it opens the video page (watch, download there)
   } else if (p.status === "pictures_review") [line, action] = [screenC(p) ? "영상에 넣을 사진을 골라 주세요 (안 넣으셔도 돼요)" : "장면 그림이 나왔어요 · 확인해 주세요", btn("열기")];
   else if (p.status === "video_customer_review") [line, action] = ["영상이 나왔어요 · 확인해 주세요", btn("열기")];
   else if (p.status === "reading") [line, action] = ["대본을 읽어 녹음해 주세요", btn("열기")];

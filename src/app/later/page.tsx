@@ -7,7 +7,7 @@ import { currentAccountOnce } from "@/lib/customer";
 async function LaterInner() {
   const a = await currentAccountOnce();
   return (
-    <Shell who="SayAndKeep" back="history" foot={<Link className="k-btn k-primary" href={a ? "/my" : "/"}>{a ? "내 이야기로" : "처음으로"}</Link>}>
+    <Shell who="SayAndKeep" back="history" foot={<Link className="k-btn k-primary" href={a ? "/my" : "/"}>{a ? "내 영상으로" : "처음으로"}</Link>}>
       <div className="k-wait" style={{ paddingTop: 10 }}>
         <div className="big">💾</div>
         <h1>잘 저장됐어요</h1>

@@ -178,12 +178,16 @@ const BASE = dollars(scriptPrice("pictures", MIN_SCRIPT_SEC).cents);
 const PER_MIN = dollars(scriptPrice("pictures", MIN_SCRIPT_SEC + 60).cents - scriptPrice("pictures", MIN_SCRIPT_SEC).cents);
 
 /** Under the panels: what is the same for all three, once (Tim 2026-12-13: the price is said here only). */
-export function SameForAll() {
+export function SameForAll({ pilot = false }: { pilot?: boolean }) {
+  // A7 (Tim 2026-12-13): true for all three services (the talking video has no narrator, the edit no pictures);
+  // A4: a pilot customer reads "무료" instead of prices
   const rows: [ReactNode, string, string][] = [
-    [<g key="i"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></g>, "값", `3분까지 ${BASE}, 1분 늘 때마다 ${PER_MIN}`],
-    [<path key="i" d="M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7" />, "목소리", "내 목소리도, 성우 목소리도 같은 값"],
-    [<path key="i" d="M4 12a8 8 0 0 1 14-5.3M20 4v5h-5M20 12a8 8 0 0 1-14 5.3M4 20v-5h5" />, "고치기", `${FREE_FIXES}번까지 무료, 그 뒤 한 번에 ${dollars(FIX_CENTS)}`],
-    [<path key="i" d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM8.5 12l2.5 2.5 4.5-5" />, "환불", "그림을 그리기 전에는 언제든 전액"],
+    [<g key="i"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></g>, "값", pilot ? "시범 기간이라 모두 무료예요" : `3분까지 ${BASE}, 1분 늘 때마다 ${PER_MIN}`],
+    [<path key="i" d="M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7" />, "목소리", "내 목소리 그대로 (그림·편집 영상은 성우도 같은 값)"],
+    [<path key="i" d="M4 12a8 8 0 0 1 14-5.3M20 4v5h-5M20 12a8 8 0 0 1-14 5.3M4 20v-5h5" />, "고치기", pilot ? "시범 기간이라 무료예요" : `그림·영상 각각 ${FREE_FIXES}번까지 무료, 그 뒤 한 번에 ${dollars(FIX_CENTS)}`],
+    ...(pilot
+      ? []
+      : ([[<path key="i" d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM8.5 12l2.5 2.5 4.5-5" />, "환불", "만들기 시작 전에는 전액 (편집은 결제하면 바로 시작해요)"]] as [ReactNode, string, string][])),
   ];
   return (
     <section className="hv-facts" aria-labelledby="hv-facts-h">
@@ -192,7 +196,7 @@ export function SameForAll() {
         <i />
         <i />
       </div>
-      <h2 id="hv-facts-h">세 가지 모두 같아요</h2>
+      <h2 id="hv-facts-h">{pilot ? "시범 고객이세요" : "세 가지 모두 같아요"}</h2>
       <dl>
         {rows.map(([icon, k, v]) => (
           <div key={k}>

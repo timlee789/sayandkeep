@@ -6,6 +6,7 @@ import { CLIP_KEEP_DAYS, CLIP_WARN_DAYS, EDIT_HOURS, latestPlan, type Plan } fro
 import { dropWorkFiles, lookAll } from "./look";
 import { EDIT_RULES } from "./rules";
 import { approveEdit } from "./approve";
+import { editDeadline, finalDeadline, finishClips } from "./clock";
 
 export { approveEdit };
 import { makePlan, revisePlan } from "./plan";
@@ -16,10 +17,11 @@ import { chapterVoices, typecastAll, voicesMissing, writeVoiceScript } from "./v
  * DEC-050 ③ 영상 편집 — the Mac worker's part (scripts/worker.ts calls clipsTick every 2 s):
  *   clips_looking  → look at every file (4절) → edit_making
  *   edit_making    → the first plan, or the customer's one-line request (6절), then the 720p draft → edit_review
- *   edit_review    → after 48 h without an answer: approved → final_making (DEC-052: music only)
+ *   edit_review    → 48 h after the edit_ready text without an answer: approved → final_making (DEC-052: music only)
  *   voice_script   → (only when the customer asked for a voice) a draft of the chapter texts from their own facts
  *   voice_typecast → Typecast (API key) or Tim's to-do; when every chapter has its voice → final_making
  *   final_making   → the 1080p video (music only, or with the voice the customer added) → clips_final_review
+ *   clips_final_review → 7 days without an answer: finished like [좋아요, 받을게요] → delivered (D6, Tim 2026-12-13)
  *   delivered      → 23 days later a text, 30 days later the originals are deleted (2절 보관)
  * One job per story at a time; a failed step marks the story clips_failed (Tim looks) and is not retried in a loop.
  */
@@ -51,8 +53,10 @@ async function renderDraft(projectId: string, log: (m: string) => void) {
     db.editPlan.update({ where: { id: row.id }, data: { status: "shown", draftKey: r.key, thumbs: r.thumbs, error: null } }),
     db.project.update({ where: { id: projectId }, data: { status: "edit_review", editAt: new Date() } }),
   ]);
-  const first = (await db.editPlan.count({ where: { projectId } })) === 1;
-  if (first) await addText(projectId, "edit_ready");
+  // D3 (Tim 2026-12-13): a remade edit gets the same text as the first one (it is approved by itself 48 h after it
+  // too); an older one Tim has not sent yet is not needed any more
+  await db.textTodo.updateMany({ where: { projectId, kind: "edit_ready", status: "due" }, data: { status: "skipped" } });
+  await addText(projectId, "edit_ready");
   await logEvent(projectId, "edit_draft_ready", { version: row.version, sec: Math.round(r.seconds) });
 }
 
@@ -82,9 +86,13 @@ export async function clipsTick(log: (m: string) => void = console.log) {
       await renderDraft(p.id, log);
     });
   }
-  // 3. 48 h without an answer → approved
-  const due = await db.project.findMany({ where: { videoKind: "clips", status: "edit_review", editAt: { lt: new Date(Date.now() - EDIT_HOURS * 3600 * 1000) } }, select: { id: true } });
-  for (const p of due) if (await approveEdit(p.id, "time")) log(`③ 편집 48시간 지나 확정 ${p.id}`);
+  // 3. 48 h without an answer → approved. D9 (Tim 2026-12-13): counted from the edit_ready text (clock.ts), the same
+  // deadline the customer's screen shows
+  const due = await db.project.findMany({ where: { videoKind: "clips", status: "edit_review", editAt: { lt: new Date(Date.now() - EDIT_HOURS * 3600 * 1000) } }, select: { id: true, editAt: true } });
+  for (const p of due) {
+    const until = await editDeadline(p.id, p.editAt);
+    if (until && until.getTime() <= Date.now() && (await approveEdit(p.id, "time"))) log(`③ 편집 48시간 지나 확정 ${p.id}`);
+  }
 
   // 4. chapter texts
   for (const p of await db.project.findMany({ where: { videoKind: "clips", status: "voice_script" }, select: { id: true } })) {
@@ -121,8 +129,14 @@ export async function clipsTick(log: (m: string) => void = console.log) {
       await db.editPlan.update({ where: { id: row.id }, data: { finalKey: r.key } });
       await db.project.update({ where: { id: p.id }, data: { status: "clips_final_review", autoVideoPath: r.key } });
       await logEvent(p.id, "clips_final_ready", { sec: Math.round(r.seconds), voices: voices.size, notes: r.notes });
-      await addText(p.id, "video_check");
+      await db.textTodo.updateMany({ where: { projectId: p.id, kind: { in: ["video_check", "clips_video_check"] }, status: "due" }, data: { status: "skipped" } });
+      await addText(p.id, "clips_video_check"); // D15: ③'s own words
     });
+  }
+  // 6-1. D6 (Tim 2026-12-13): the finished video, 7 days without an answer → finished, like [좋아요, 받을게요]
+  for (const p of await db.project.findMany({ where: { videoKind: "clips", status: "clips_final_review" }, select: { id: true } })) {
+    const until = await finalDeadline(p.id);
+    if (until && until.getTime() <= Date.now() && (await finishClips(p.id, "time"))) log(`③ 완성본 7일 지나 마무리 ${p.id}`);
   }
   // 7. 2절 보관: the originals 30 days after delivery (a text 7 days before)
   const old = await db.project.findMany({

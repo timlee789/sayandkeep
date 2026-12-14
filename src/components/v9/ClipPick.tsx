@@ -76,6 +76,11 @@ export function ClipPick({
   keepDays,
   progress,
   stopped = 0,
+  refused = 0,
+  others = 0,
+  agree,
+  setAgree,
+  finishError = "",
 }: {
   items: PickItem[];
   at: number; // items.length = the summary
@@ -90,8 +95,15 @@ export function ClipPick({
   progress: string;
   /** files that could not be sent (Tim 2026-12-12): said at the top, with the way to the list */
   stopped?: number;
+  /** D2 (Tim 2026-12-13): files that cannot be taken — left out, said once */
+  refused?: number;
+  /** D11 (Tim 2026-12-13): files up on the server that are not on this screen (Google 포토, an earlier visit) — ours to pick */
+  others?: number;
+  /** D11: the consent, kept by the upload screen (asked once for both finishes) */
+  agree: boolean;
+  setAgree: (on: boolean) => void;
+  finishError?: string;
 }) {
-  const [agree, setAgree] = useState(false);
   const it = items[at];
   const video = useRef<HTMLVideoElement>(null);
   const file = it?.file;
@@ -169,7 +181,7 @@ export function ClipPick({
       </div>
       {stopped > 0 && (
         <div className="k-warn" role="alert" style={{ marginBottom: 10 }}>
-          영상 {stopped}개가 올라가지 않았어요.{" "}
+          영상 {stopped}개가 올라가지 않았어요. 다시 고르시거나 목록에서 [빼기]를 눌러 주세요.{" "}
           <button type="button" className="k-link" onClick={onClose}>
             올린 파일 목록 보기
           </button>
@@ -180,19 +192,26 @@ export function ClipPick({
         <div className="k-pick-end">
           <h2>다 보셨어요</h2>
           <p>
-            고르신 곳 {partCount}곳{pickedSec >= 60 ? ` (약 ${Math.round(pickedSec / 60)}분)` : ""} · 뺀 {droppedN ? `영상 ${droppedN}개` : "것 없음"} · 나머지 {leftN}개는 저희가 골라요
+            고르신 곳 {partCount}곳{pickedSec >= 60 ? ` (약 ${Math.round(pickedSec / 60)}분)` : ""} · 뺀 {droppedN ? `영상 ${droppedN}개` : "것 없음"} · 나머지 {leftN + others}개는 저희가 골라요
+            {others > 0 && <small className="k-mute"> (Google 포토·먼저 올리신 것 {others}개 포함)</small>}
           </p>
+          {refused > 0 && <p className="k-mute k-small">받을 수 없는 파일 {refused}개는 빼고 만들어요.</p>}
           {overMax && <p className="k-note">{Math.round(MARK.maxSec / 60)}분까지 만들 수 있어요. [← 이전]으로 가서 고른 곳을 줄여 주세요.</p>}
-          <label className="k-checkrow" style={{ marginTop: 12 }}>
-            <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} disabled={!!finishing} />
-            <span className="k-small">
-              올린 영상과 사진은 이 영상을 만드는 데만 써요. 영상을 받으신 뒤 {keepDays}일이 지나면 원본은 지워요(7일 전에 문자로 알려 드려요). 이렇게 하는 데 동의해요.
-            </span>
-          </label>
+          {agree ? (
+            <p className="k-mute k-small">✓ 원본은 이 영상에만 쓰고, 받으신 뒤 {keepDays}일에 지우는 데 동의하셨어요.</p>
+          ) : (
+            <label className="k-checkrow" style={{ marginTop: 12 }}>
+              <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} disabled={!!finishing} />
+              <span className="k-small">
+                올린 영상과 사진은 이 영상을 만드는 데만 써요. 영상을 받으신 뒤 {keepDays}일이 지나면 원본은 지워요(7일 전에 문자로 알려 드려요). 이렇게 하는 데 동의해요.
+              </span>
+            </label>
+          )}
           <button type="button" className="k-btn k-primary" onClick={onFinish} disabled={!agree || overMax || !!finishing}>
             {finishing ? "잠시만요…" : "이대로 편집 맡기기"}
           </button>
           {finishing && <p className="k-mute k-small">{finishing}</p>}
+          {finishError && <p className="k-warn">{finishError}</p>}
           {!agree && !finishing && <p className="k-mute k-small">동의에 표시하시면 눌러져요.</p>}
           <button type="button" className="k-pick-prev" onClick={onClose}>
             올린 파일 목록 보기

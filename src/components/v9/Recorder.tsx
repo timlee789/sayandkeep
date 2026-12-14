@@ -87,7 +87,8 @@ export function Recorder({
         if (secs.current >= maxSec) stop();
       }, 1000);
     } catch {
-      setError("마이크를 쓸 수 없어요. [글로 쓰기]나 [도움]을 눌러 주세요.");
+      // C3 (Tim 2026-12-13): how to allow the mic — the talking video has no [글로 쓰기] to fall back on
+      setError("마이크를 쓸 수 없어요. 휴대폰 설정에서 이 브라우저(Safari 등)의 마이크를 ‘허용’으로 바꾸고 이 화면을 새로 열어 주세요. 그래도 안 되면 [도움]을 눌러 주세요.");
     }
   }
 

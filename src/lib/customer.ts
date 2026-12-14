@@ -342,10 +342,16 @@ export async function linkFor(accountId: string, projectId: string) {
     where: { projectId, role: "subject", project: { accountId } },
   });
   const token = newToken();
-  await db.accessLink.updateMany({
-    where: { participantId: subject.id, revokedAt: null, expiresAt: { not: null } },
-    data: { revokedAt: new Date() },
+  // A6 (Tim 2026-12-13): only this browser's older links are switched off, and only after a day — a second tab
+  // or an upload still running keeps working. Links in texts (lib/texts textLinkPath: a longer life,
+  // TEXT_LINK_DAYS) are never switched off here.
+  const day = 24 * 3600 * 1000;
+  const old = await db.accessLink.findMany({
+    where: { participantId: subject.id, revokedAt: null, expiresAt: { not: null }, createdAt: { lt: new Date(Date.now() - day) } },
+    select: { id: true, createdAt: true, expiresAt: true },
   });
+  const mine = old.filter((l) => l.expiresAt && +l.expiresAt - +l.createdAt <= (KEEP_DAYS + 1) * day).map((l) => l.id);
+  if (mine.length) await db.accessLink.updateMany({ where: { id: { in: mine } }, data: { revokedAt: new Date() } });
   await db.accessLink.create({
     data: {
       participantId: subject.id,
@@ -363,7 +369,8 @@ export async function paymentByChildToken(token: string) {
 // --- DEC-045 (Tim 2026-12-06): one unpaid story at a time; each story has its own 7-step screen ------------
 
 /** Paid stories waiting for the customer (pictures to check, a video to see, the script to read). */
-export const NEEDS_YOU = ["reading", "pictures_review", "video_customer_review"];
+// clips (Tim 2026-12-13): the edit, the finished video and the voice steps wait for the customer too
+export const NEEDS_YOU = ["reading", "pictures_review", "video_customer_review", "edit_review", "clips_final_review", "voice_pick", "voice_script", "voice_reading"];
 
 /** The one story still being written (not paid, not canceled, not put aside). */
 export async function openDraft(accountId: string) {
@@ -446,6 +453,8 @@ export async function homeFor(accountId: string) {
   if (waiting.length === 1) return linkFor(accountId, waiting[0].id);
   if (waiting.length > 1) return "/my";
   const draft = await openDraft(accountId);
+  // A9 (Tim 2026-12-13): a story with nothing in it (a service picked, then back) is not taken up again — the three services
+  if (draft && (await emptyDraft(draft.id))) return "/?home=1";
   return draft ? linkFor(accountId, draft.id) : "/my";
 }
 

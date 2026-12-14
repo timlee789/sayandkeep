@@ -19,6 +19,9 @@ export const FREE_FIXES = 2;
 export const FIX_CENTS = 100;
 /** The rule in words, for every screen that states it. */
 export const FIX_RULE = `고치기는 그림·영상 각각 ${FREE_FIXES}번까지 무료, 그 뒤로는 한 번에 $${FIX_CENTS / 100}`;
+/** A4 (Tim 2026-12-13): a pilot customer pays nothing — no "$1" in the rule they read. */
+export const PILOT_FIX_RULE = "시범 기간이라 고치기는 모두 무료예요";
+export const fixRuleFor = (pilot: boolean) => (pilot ? PILOT_FIX_RULE : FIX_RULE);
 export const PICTURE_FIX_CENTS = FIX_CENTS;
 export const MAX_PICTURE_FIXES = 6; // per scene, free and paid together — the PC's time has a limit too
 

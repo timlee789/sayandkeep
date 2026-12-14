@@ -4,7 +4,7 @@ import { Icon } from "@/components/v9/Icons";
 
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Sheet } from "@/components/v9/Client";
+import { Sheet, userMessage } from "@/components/v9/Client";
 import { Recorder } from "@/components/v9/Recorder";
 import { useKeptText } from "@/components/v9/Keep";
 import { aiBackground, unclearFix, unclearOk, unclearRemove } from "../v9actions";
@@ -219,7 +219,7 @@ export function BackgroundPhoto({ token, sceneId, mine, canUndo, short = false }
       await aiBackground(token, sceneId);
       router.refresh();
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "되돌리지 못했어요.");
+      setMsg(userMessage(e, "되돌리지 못했어요."));
     }
     setBusy(null);
   };
@@ -324,7 +324,7 @@ export function CheckThenGo({ action, box, label }: { action: (f: FormData) => P
           try {
             await action(f);
           } catch (e) {
-            setErr(e instanceof Error ? e.message : "다시 한 번 눌러 주세요.");
+            setErr(userMessage(e, "잘 안 됐어요. 화면을 새로 열고 다시 해 주세요. 계속 안 되면 [도움]을 눌러 주세요."));
           }
         })
       }
