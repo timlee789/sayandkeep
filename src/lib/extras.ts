@@ -80,6 +80,13 @@ export async function settleExtras(projectId: string) {
 export async function chargeExtras(projectId: string) {
   const pay = await db.payment.findFirst({ where: { addonFor: projectId, kind: "extras", status: "pending" } });
   if (!pay) return null;
+  const { stripeOn, chargeSaved } = await import("./stripe");
+  if (stripeOn()) {
+    // Tim 2026-12-14: the card kept at the first payment; if it cannot be charged the payment stays pending (logged)
+    if (!(await chargeSaved(projectId, pay))) return null;
+    await logEvent(projectId, "extras_paid", { cents: pay.amountCents, provider: "stripe" });
+    return pay;
+  }
   await db.payment.update({ where: { id: pay.id }, data: { status: "paid", method: "saved_card", paidAt: new Date() } });
   await logEvent(projectId, "extras_paid", { cents: pay.amountCents, provider: pay.provider });
   return pay;

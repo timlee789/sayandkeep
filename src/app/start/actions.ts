@@ -83,7 +83,12 @@ export async function resendCode() {
   const c = await cookies();
   const phone = c.get(PHONE)?.value;
   if (!phone) redirect("/start");
-  const { testCode } = await sendLoginCode(phone);
+  let testCode: string | undefined;
+  try {
+    ({ testCode } = await sendLoginCode(phone));
+  } catch {
+    redirect("/start/code?again=fail"); // Tim 2026-12-14: too many codes, or Twilio said no — said on the page
+  }
   if (testCode) c.set(TESTCODE, testCode, short);
   redirect("/start/code?again=1");
 }
@@ -105,6 +110,9 @@ export async function goCheckout(method: "card" | "wallet", kind: "one" | "bundl
 /** The fake checkout page's button (DEC-018: no Stripe yet, no money moves). */
 export async function fakePay(paymentId: string, method: string) {
   const a = await needAccount();
+  // Tim 2026-12-14: with Stripe connected the test button must never mark anything paid
+  const { stripeOn } = await import("@/lib/stripe");
+  if (stripeOn()) redirect(`/pay/checkout?id=${encodeURIComponent(paymentId)}&m=card`);
   const pay = await db.payment.findFirst({ where: { id: paymentId, accountId: a.id, status: "pending" } });
   if (!pay) redirect("/my");
   if (pay.kind !== "story") {
