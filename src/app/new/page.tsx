@@ -7,6 +7,8 @@ import { continueStory, stopAndStart } from "@/app/start/actions";
 import { SERVICES, serviceOf } from "@/lib/services";
 import { db } from "@/lib/db";
 import { Icon } from "@/components/v9/Icons";
+import { KeepCard } from "@/components/v9/KeepCard";
+import { keepOpenForAll } from "@/lib/keep/rules";
 
 /**
  * DEC-045 (Tim 2026-12-06): one story being written at a time. [+ 새 이야기] with one still being written
@@ -63,6 +65,7 @@ async function NewInner({ searchParams }: { searchParams: Promise<{ service?: st
               </span>
             </a>
           ))}
+          <KeepCard openForAll={keepOpenForAll()} variant="new" />
         </>
       )}
     </Shell>

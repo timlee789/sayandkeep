@@ -9,6 +9,7 @@ import { db } from "@/lib/db";
 import { isAdmin } from "@/lib/access";
 import { asKind, CHOICE_COOKIE } from "@/lib/price";
 import { serviceOf } from "@/lib/services";
+import { KEEP_COOKIE, startKeep } from "@/lib/keep/story";
 import { applyAddon, clearCustomerCookie, currentAccount, linkFor, markPaid, normalizePhone, openPayment, paymentByChildToken, homeFor, startDraft, stopDraft, hideStory, sendLoginCode, smsTestMode, verifyLoginCode } from "@/lib/customer";
 
 const PHONE = "sk_phone"; // the number being logged in (not secret)
@@ -52,6 +53,12 @@ export async function askCode(_prev: FormState, formData: FormData): Promise<For
 async function afterLogin(phone: string, back: boolean) {
   const account = await db.account.findUniqueOrThrow({ where: { phone } });
   const c = await cookies();
+  // 말씀만 하세요: the fourth card was pressed before the login → straight to that story (or the "full" page)
+  if (c.get(KEEP_COOKIE)) {
+    c.delete(KEEP_COOKIE);
+    const r = await startKeep(account.id);
+    return "link" in r ? r.link : "/keep?full=1";
+  }
   const choice = c.get(CHOICE_COOKIE)?.value;
   if (choice && !back) {
     c.delete(CHOICE_COOKIE);
