@@ -18,18 +18,21 @@ export const FIXTURE_PHONE = "+15550100061";
 export const FIXTURE_NAME = "화면비교 시험";
 const SERVICES = ["story", "talk", "clips"] as const;
 const COPY_STATUSES = ["hearing", "own_making", "polishing", "scenario_generating", "video_rendering", "hearing_failed"] as const;
-const PAID = new Set<string>(["scenario_generating", "video_rendering"]);
 
 async function main() {
   const { db } = await import("../src/lib/db");
   const { startDraft, createStory } = await import("../src/lib/customer");
   const { serviceOf } = await import("../src/lib/services");
   const account = await db.account.upsert({ where: { phone: FIXTURE_PHONE }, update: {}, create: { phone: FIXTURE_PHONE, name: FIXTURE_NAME } });
-  const have = await db.project.findMany({ where: { accountId: account.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, service: true, status: true } });
+  const have = await db.project.findMany({ where: { accountId: account.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, service: true, status: true, paidAt: true } });
   const want = SERVICES.length + COPY_STATUSES.length;
   if (have.length === want) {
-    console.log("fixtures already there:");
-    for (const p of have) console.log(`  ${p.id}  ${p.service}  ${p.status}`);
+    // the six copies are paid and not put aside (a customer in these steps has paid; "stopped" would show the paused screen)
+    for (const [i, status] of COPY_STATUSES.entries()) {
+      await db.project.update({ where: { id: have[SERVICES.length + i].id }, data: { status, stoppedAt: null, paidAt: have[SERVICES.length + i].paidAt ?? new Date() } });
+    }
+    console.log("fixtures already there (copies set to paid, not stopped):");
+    for (const p of await db.project.findMany({ where: { accountId: account.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, service: true, status: true } })) console.log(`  ${p.id}  ${p.service}  ${p.status}`);
     return;
   }
   if (have.length) throw new Error(`the test account has ${have.length} stories (expected 0 or ${want}) — stopping, nothing changed`);
@@ -48,7 +51,7 @@ async function main() {
     const c = await createStory(account.id, { videoKind: base.videoKind as VideoKind, targetSec: base.targetSec });
     await db.project.update({
       where: { id: c.id },
-      data: { service: base.service, steps7: true, look: base.look, layoutC: base.layoutC, status, stoppedAt: new Date(), ...(PAID.has(status) ? { paidAt: new Date() } : {}) },
+      data: { service: base.service, steps7: true, look: base.look, layoutC: base.layoutC, status, stoppedAt: null, paidAt: new Date() },
     });
     made.push({ id: c.id, service: base.service ?? "story", status });
   }
