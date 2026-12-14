@@ -141,7 +141,7 @@ export async function verifyLoginCode(phone: string, code: string): Promise<"ok"
   if (!smsTestMode()) {
     // Tim 2026-12-14: Twilio checks the code it texted
     const { checkVerifyCode } = await import("./sms");
-    const r = digits.length === 6 ? await checkVerifyCode(phone, digits) : "wrong";
+    const r = digits.length >= 4 && digits.length <= 8 ? await checkVerifyCode(phone, digits) : "wrong";
     if (r !== "ok") {
       await db.loginCode.update({ where: { id: lc.id }, data: { tries: { increment: 1 }, ...(r === "expired" ? { usedAt: new Date() } : {}) } });
       return r;
