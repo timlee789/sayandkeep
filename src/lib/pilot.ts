@@ -160,19 +160,17 @@ export const CSV_COLUMNS: [string, (r: PilotRow) => string | number | null][] = 
   ["Tim 메모", (r) => r.pilotNote],
 ];
 
-/** Tim 2026-12-12: invited pilot customers (Account.pilotFree), from the link to the family. */
+/** Tim 2026-12-12: invited pilot customers (Account.pilotFree), to the YouTube link. */
 export async function pilotFunnel() {
   const [invites, opened] = await Promise.all([db.invite.count(), db.invite.count({ where: { opens: { gt: 0 } } })]);
   const projects = await db.project.findMany({ where: { account: { pilotFree: true } }, select: { id: true, paidAt: true, deliveredAt: true } });
   const ids = projects.map((p) => p.id);
   const count = (type: string) => db.event.count({ where: { projectId: { in: ids }, type } });
   const stories = async (type: string) => (await db.event.findMany({ where: { projectId: { in: ids }, type }, distinct: ["projectId"], select: { projectId: true } })).length;
-  const [opened_video, downloaded, youtube, familyVisit, familyWants, freeFixes] = await Promise.all([
+  const [opened_video, downloaded, youtube, freeFixes] = await Promise.all([
     stories("video_opened"),
     stories("video_downloaded"),
     stories("youtube_link"),
-    stories("family_visit"),
-    count("family_wants"),
     count("extra_free"),
   ]);
   return {
@@ -184,8 +182,6 @@ export async function pilotFunnel() {
     opened_video,
     downloaded,
     youtube,
-    familyVisit,
-    familyWants,
     freeFixes,
   };
 }

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { isAdmin, type resolveToken } from "@/lib/access";
 import { Shell } from "@/components/v9/Shell";
-import { ConfirmButton, CopyButton, ShareButton, Submit, YoutubeLinkForm } from "@/components/v9/Client";
+import { ConfirmButton, CopyButton, Submit, YoutubeLinkForm } from "@/components/v9/Client";
 import { AutoRefresh } from "@/components/v9/Recorder";
 import { collectProgress, MAX_AI_REDOS } from "@/lib/collect";
 import { MAX_FIXING, MAX_PICTURE_FIXES, PICTURE_FIX_CENTS, pictureFixes } from "@/lib/extras";
@@ -309,7 +309,7 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
  * Tim 2026-12-04: the end. The text brings the customer here.
  * DEC-042 D1 (Tim 2026-12-05): the service makes YouTube content, so the page leads to the
  * customer's own YouTube: save the video → open YouTube → paste the title and description →
- * "일부 공개" → paste the link back here. With the link, [가족에게 보내기] shares it.
+ * "일부 공개" → paste the link back here.
  * "다르게 나왔어요" for 3 days; the video file can be saved here for 30 days.
  */
 export async function DeliveredStage({ token, found, who, exit }: { token: string; found: Found; who: string; exit: string }) {
@@ -325,7 +325,6 @@ export async function DeliveredStage({ token, found, who, exit }: { token: strin
   const unseen = await picturesUnseen(project.id);
   const date = (d: Date) => d.toLocaleDateString("ko-KR", { timeZone: "America/New_York", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}), month: "long", day: "numeric" });
   const posted = project.youtubeUrl;
-  const title = pack?.title || titles[0] || project.topic || "제 이야기";
   const save = `/api/file/video/${project.id}?t=${t}&dl=1`;
 
   const titleRows = titles.map((x) => (
@@ -363,7 +362,7 @@ export async function DeliveredStage({ token, found, who, exit }: { token: strin
   );
 
   // UI 새 옷 (Tim 2026-12-05 "A 옷 + B 뼈대"): one celebration line, the video big, one main button
-  // (save the video, or — once on YouTube — send it to the family), each YouTube step a title and one line.
+  // (save the video, or — once on YouTube — watch it there; Tim 2026-12-13: no [가족에게 보내기]), each YouTube step a title and one line.
   const poster = thumbs.length > 0 ? `/api/file/thumb/${project.id}-0?t=${t}` : undefined;
   return (
     <Shell who={who} step={3} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
@@ -372,21 +371,17 @@ export async function DeliveredStage({ token, found, who, exit }: { token: strin
           🎉
         </div>
         <h1>영상이 완성됐어요</h1>
-        <p className="k-lead">{posted ? "이제 가족에게 보내세요." : "YouTube에 올리고 가족에게 보내세요."}</p>
+        <p className="k-lead">{posted ? "YouTube에 올리셨어요." : "휴대폰에 저장하고 YouTube에 올려 보세요."}</p>
       </div>
       <video className="k-video-big" src={`/api/file/video/${project.id}?t=${t}`} poster={poster} controls playsInline preload="metadata" />
 
       {posted ? (
         <>
           <div className="k-stack" style={{ marginTop: 16 }}>
-            <ShareButton url={posted} words={`[SayAndKeep] ‘${title}’ — 제 이야기를 영상으로 남겼어요. 눌러서 보세요.`} />
-            <a className="k-btn k-white" href={posted} target="_blank" rel="noopener noreferrer">
+            <a className="k-btn k-primary" href={posted} target="_blank" rel="noopener noreferrer">
               <Icon name="play" /> YouTube에서 보기
             </a>
           </div>
-          <p className="k-mute" style={{ textAlign: "center", margin: "8px 0 0" }}>
-            카카오톡이나 문자로 보내져요.
-          </p>
           <ConfirmButton
             label="YouTube 주소 바꾸기"
             className="k-tlink"

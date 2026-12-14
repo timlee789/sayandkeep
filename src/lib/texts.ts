@@ -81,12 +81,12 @@ export function textBody(kind: string, link: string, until?: Date | null, cents?
   if (k === "clips_video_check")
     return `[SayAndKeep] 영상이 완성됐어요. 끝까지 보시고 괜찮으시면 [좋아요, 받을게요]를 눌러 주세요. 고칠 곳이나 넣고 싶은 목소리가 있으면 그 화면에서 말씀해 주세요. 7일 안에 말씀이 없으시면 이대로 마무리해요.\n${link}`;
   if (k === "clips_video_ready")
-    return `[SayAndKeep] 영상을 받으실 수 있어요. 링크를 누르시면 영상을 보고 휴대폰에 내려받으실 수 있어요. 가족에게 보내시거나 YouTube에 올리셔도 돼요.\n${link}`;
+    return `[SayAndKeep] 영상을 받으실 수 있어요. 링크를 누르시면 영상을 보고 휴대폰에 내려받으실 수 있어요. YouTube에 올리셔도 돼요.\n${link}`;
   if (k === "clips_reading") return `[SayAndKeep] 장마다 넣을 말을 정하셨어요. 영상을 보시면서 편하게 읽어 녹음해 주세요.\n${link}`;
   if (k === "clips_delete_soon")
     return `[SayAndKeep] 올려 주신 원본 영상·사진은 7일 뒤 지워요. 완성된 영상은 영상 리스트에 그대로 남아요. 원본이 더 필요하시면 [도움]을 눌러 주세요.\n${link}`;
   if (k === "pictures_fixed") return `[SayAndKeep] 고친 그림이 나왔어요. ${PICTURE_HOURS_WORD} 안에 보시고 확인해 주세요.\n${link}`;
-  return `[SayAndKeep] 영상이 완성됐어요. 고객님 YouTube에 올리는 법과 제목·설명을 준비했어요. 올리신 뒤 가족에게 링크를 보내실 수 있어요.\n${link}`;
+  return `[SayAndKeep] 영상이 완성됐어요. 고객님 YouTube에 올리는 법과 제목·설명을 준비했어요.\n${link}`;
 }
 
 /** A new text to send. Older picture texts still waiting are not needed any more. */

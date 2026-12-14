@@ -5,7 +5,7 @@ import { PILOT_COOKIE, pilotCode, pilotCookieValue } from "@/lib/pilotGate";
  * Pilot gate: pages need the pilot code cookie when PILOT_CODE is set.
  * Not gated (see matcher): /api (every route checks its own token or admin login),
  * /admin (own password), /p/<token> and /pay/child/<token> (secret links),
- * /pilot itself, /i/<token> (invite links), /privacy, /r/<code> (a family saw the video), and static files.
+ * /pilot itself, /i/<token> (invite links), /privacy, /r/<code> (old YouTube description links → home), and static files.
  */
 export async function proxy(request: NextRequest) {
   if (!pilotCode()) return NextResponse.next();

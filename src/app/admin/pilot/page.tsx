@@ -156,8 +156,6 @@ async function Funnel() {
     ["완성 영상 열어 봄 (고객)", f.opened_video],
     ["완성 영상 내려받음", f.downloaded],
     ["YouTube 주소 넣음", f.youtube],
-    ["가족이 링크로 들어옴 (이야기 수)", f.familyVisit],
-    ["“우리 부모님도” 누름", f.familyWants],
     ["무료로 해 드린 고치기", f.freeFixes],
   ];
   return (

@@ -354,7 +354,7 @@ export async function reportDifferent(token: string, words: string) {
 
 /**
  * DEC-042 D1: the customer put the video on their own YouTube and pastes the link here; the page
- * then offers [가족에게 보내기] with that link. Empty or not a YouTube video link → a plain message.
+ * then shows [YouTube에서 보기] with that link. Empty or not a YouTube video link → a plain message.
  */
 export async function saveYoutubeLink(token: string, formData: FormData) {
   const { project } = await ctx(token, "delivered", "video_comment");
