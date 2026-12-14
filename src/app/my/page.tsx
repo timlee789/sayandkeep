@@ -15,6 +15,7 @@ import { stepOf } from "@/lib/status";
 import { screenC } from "@/lib/talking";
 import { STEPS7_CLIPS, step7OfClips } from "@/lib/clips/common";
 import { continueStory, hideMine, logout, newStory } from "../start/actions";
+import { KEEP, KEPT, notKeep } from "@/lib/keep/rules";
 
 /** "2027년 12월 6일" */
 const day = (d: Date) => `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일`;
@@ -31,9 +32,13 @@ async function MyInner() {
   if (!a) redirect("/start?back=1");
   const [all, waiting] = await Promise.all([
     // Tim 2026-12-12: a story the customer took off the list ([지우기]) is not shown
-    db.project.findMany({ where: { accountId: a.id, hiddenAt: null }, orderBy: { updatedAt: "desc" } }),
+    db.project.findMany({ where: { accountId: a.id, hiddenAt: null, ...notKeep }, orderBy: { updatedAt: "desc" } }),
     db.payment.findFirst({ where: { accountId: a.id, status: "pending", method: "child", projectId: null } }),
   ]);
+  // 말씀만 하세요: the keep stories are not in this list; one card leads to their shelf
+  const keeps = await db.project.findMany({ where: { accountId: a.id, service: KEEP, hiddenAt: null }, select: { status: true } });
+  const keptN = keeps.filter((k) => k.status === KEPT).length;
+  const keepOpen = keeps.some((k) => k.status !== KEPT);
   // DEC-039: stories chosen on the first screen and not paid yet
   const chosen = new Set(
     (await db.event.findMany({ where: { type: "service_chosen", projectId: { in: all.filter((p) => !p.paidAt).map((p) => p.id) } }, select: { projectId: true } })).map((e) => e.projectId),
@@ -63,6 +68,14 @@ async function MyInner() {
     >
       <h1>{projects.length ? "내 영상" : "아직 만든 영상이 없어요"}</h1>
       {projects.some((p) => p.steps7) && <p className="k-mute" style={{ margin: 0 }}>완성 뒤 1년 동안 보관해요</p>}
+      {keeps.length > 0 && (
+        <a className="k-card" href="/keep" style={{ display: "block" }}>
+          <b style={{ display: "block" }}>내 이야기 보관함</b>
+          <span className="k-mute">
+            간직한 이야기 {keptN}개{keepOpen ? " · 쓰던 이야기 이어서 하기" : ""}
+          </span>
+        </a>
+      )}
       {waiting && <p className="k-note">자녀분께 결제를 부탁하셨어요. 자녀분이 내시면 여기에 이야기가 생겨요.</p>}
       {finished.length > 0 && (
         <section className="k-done">

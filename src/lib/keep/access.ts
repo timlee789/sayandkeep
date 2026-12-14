@@ -1,0 +1,105 @@
+import { db } from "../db";
+import { splitSentences, type Sentence } from "../story";
+import { KEEP, KEPT } from "./rules";
+
+/** One story on the shelf. */
+export type KeepItem = {
+  id: string;
+  title: string;
+  keptAt: Date | null;
+  seconds: number;
+  status: string;
+  familyHidden: boolean;
+  tellings: { id: string; mime: string }[];
+  paragraphs: string[];
+};
+
+/**
+ * The account's keep stories, newest first. A story the customer removed (hiddenAt) is never here.
+ * forFamily: only kept stories the customer did not hide from the family. Otherwise the owner also sees the one still being told.
+ */
+export async function keepList(accountId: string, opts: { forFamily: boolean }): Promise<KeepItem[]> {
+  const rows = await db.project.findMany({
+    where: { accountId, service: KEEP, hiddenAt: null, ...(opts.forFamily ? { status: KEPT, familyHidden: false } : {}) },
+    orderBy: [{ keptAt: { sort: "desc", nulls: "first" } }, { createdAt: "desc" }],
+    select: {
+      id: true,
+      topic: true,
+      status: true,
+      keptAt: true,
+      familyHidden: true,
+      tellings: {
+        where: { kind: "voice", part: "story", excluded: false, audioPath: { not: null } },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, audioMime: true, durationSec: true },
+      },
+      drafts: {
+        where: { status: "approved" },
+        orderBy: { version: "desc" },
+        take: 1,
+        select: { title: true, paragraphs: { orderBy: { order: "asc" }, select: { text: true } } },
+      },
+    },
+  });
+  return rows.map((p) => {
+    const d = p.drafts[0];
+    return {
+      id: p.id,
+      title: d?.title.trim() || p.topic?.trim() || "나의 이야기",
+      keptAt: p.keptAt,
+      seconds: p.tellings.reduce((n, t) => n + (t.durationSec ?? 0), 0),
+      status: p.status,
+      familyHidden: p.familyHidden,
+      tellings: p.tellings.map((t) => ({ id: t.id, mime: t.audioMime ?? "audio/webm" })),
+      paragraphs: d?.paragraphs.map((x) => x.text) ?? [],
+    };
+  });
+}
+
+/** May this person open this keep story's files? The owner, for a story that is not removed. (A family link is added in Task 8.) */
+export async function canSee(who: { accountId: string }, projectId: string): Promise<boolean> {
+  const p = await db.project.findFirst({ where: { id: projectId, accountId: who.accountId, service: KEEP, hiddenAt: null }, select: { id: true } });
+  return Boolean(p);
+}
+
+const norm = (x: string) => x.replace(/\s+/g, " ").trim();
+
+/**
+ * The owner fixes the words of a kept story: a new approved Draft version (kind own, made by the customer), the old one superseded.
+ * Empty or unchanged text changes nothing. keptAt does not change. Returns true when a new version was made (the caller remakes the PDF).
+ */
+export async function keepEditText(projectId: string, text: string): Promise<boolean> {
+  const project = await db.project.findUnique({ where: { id: projectId }, select: { service: true, status: true } });
+  if (project?.service !== KEEP || project.status !== KEPT) return false;
+  const t = text.replace(/\r/g, "").trim().slice(0, 20000);
+  if (!t) return false;
+  const cur = await db.draft.findFirst({ where: { projectId, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } });
+  if (!cur || norm(t) === norm(cur.paragraphs.map((p) => p.text).join(" "))) return false;
+  // paragraphs are kept apart by an empty line, as in saveCustomerEdit
+  const paras: Sentence[][] = t
+    .split(/\n\s*\n/)
+    .map((p) => splitSentences(p.replace(/\s*\n\s*/g, " ")).map((s) => ({ s })))
+    .filter((p) => p.length);
+  if (!paras.length) return false;
+  const last = await db.draft.findFirst({ where: { projectId }, orderBy: { version: "desc" }, select: { version: true } });
+  const now = new Date();
+  await db.$transaction([
+    db.draft.updateMany({ where: { projectId, status: "approved" }, data: { status: "superseded" } }),
+    db.draft.create({
+      data: {
+        projectId,
+        version: (last?.version ?? cur.version) + 1,
+        status: "approved",
+        kind: "own",
+        title: cur.title,
+        createdBy: "customer",
+        approvedAt: now,
+        checks: [{ name: "고객이 직접 고침", ok: true, detail: "" }],
+        paragraphs: {
+          create: paras.map((sent, order) => ({ order, heading: "", text: sent.map((x) => x.s).join(" "), sentences: sent, sources: [], showingIds: [], changed: false })),
+        },
+      },
+    }),
+  ]);
+  return true;
+}
