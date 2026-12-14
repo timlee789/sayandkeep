@@ -29,7 +29,7 @@ export function CodeForm() {
   const [s, act] = useActionState(checkCode, null);
   return (
     <form action={act} className="k-stack">
-      <input className="k-input" style={{ letterSpacing: 10, fontSize: "calc(var(--fs) * 1.5)" }} name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="\d{6}" placeholder="______" aria-label="확인 번호 6자리" required autoFocus />
+      <input className="k-input" style={{ letterSpacing: 10, fontSize: "calc(var(--fs) * 1.5)" }} name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={8} pattern="\d{4,8}" placeholder="______" aria-label="확인 번호" required autoFocus />
       <Err s={s} />
       <p className="k-mute" style={{ margin: "4px 0 8px" }}>문자가 오면 번호가 저절로 들어가요.</p>
       <Submit>확인</Submit>

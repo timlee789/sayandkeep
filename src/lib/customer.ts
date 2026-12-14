@@ -122,8 +122,10 @@ export async function sendLoginCode(phone: string): Promise<{ testCode?: string 
     },
   });
   if (smsTestMode()) return { testCode: code };
-  // A real SMS service is connected only after Tim agrees (paid). Nothing is sent before that.
-  throw new Error("문자 보내기가 아직 연결되지 않았어요.");
+  // Tim 2026-12-14: Twilio Verify makes and texts its own code; the row above only counts the sends and the tries
+  const { sendVerifyCode } = await import("./sms");
+  await sendVerifyCode(phone);
+  return {};
 }
 
 /** Check the code. On success the customer is logged in on this phone for 90 days. */
@@ -135,7 +137,16 @@ export async function verifyLoginCode(phone: string, code: string): Promise<"ok"
     orderBy: { createdAt: "desc" },
   });
   if (!lc || lc.expiresAt < new Date() || lc.tries >= CODE_TRIES) return "expired";
-  if (!safeEqual(lc.codeHash, hashToken(`${account.id}:${code.replace(/\D/g, "")}`))) {
+  const digits = code.replace(/\D/g, "");
+  if (!smsTestMode()) {
+    // Tim 2026-12-14: Twilio checks the code it texted
+    const { checkVerifyCode } = await import("./sms");
+    const r = digits.length >= 4 && digits.length <= 8 ? await checkVerifyCode(phone, digits) : "wrong";
+    if (r !== "ok") {
+      await db.loginCode.update({ where: { id: lc.id }, data: { tries: { increment: 1 }, ...(r === "expired" ? { usedAt: new Date() } : {}) } });
+      return r;
+    }
+  } else if (!safeEqual(lc.codeHash, hashToken(`${account.id}:${digits}`))) {
     await db.loginCode.update({ where: { id: lc.id }, data: { tries: { increment: 1 } } });
     return "wrong";
   }
@@ -199,6 +210,9 @@ export async function cancelStory(accountId: string, projectId: string) {
   const p = await db.project.findFirstOrThrow({ where: { id: projectId, accountId } });
   if (!canCancel(p)) return false;
   const pays = await db.payment.findMany({ where: { status: "paid", OR: [{ projectId }, { addonFor: projectId }] } });
+  // Tim 2026-12-14: real card payments are refunded through Stripe first (a failed refund stops the cancel)
+  const { refund } = await import("./stripe");
+  for (const x of pays) await refund(x);
   const now = new Date();
   await db.$transaction([
     db.payment.updateMany({ where: { id: { in: pays.map((x) => x.id) } }, data: { status: "refunded", refundedAt: now } }),

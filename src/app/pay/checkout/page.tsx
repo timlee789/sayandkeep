@@ -4,8 +4,9 @@ import { redirect } from "next/navigation";
 import { Shell } from "@/components/v9/Shell";
 import { Submit } from "@/components/v9/Client";
 import { db } from "@/lib/db";
-import { ADDON_LABEL, currentAccountOnce, dollars } from "@/lib/customer";
+import { ADDON_LABEL, currentAccountOnce, dollars, markPaid } from "@/lib/customer";
 import { fakePay, pilotPay } from "../../start/actions";
+import { checkoutUrl, stripeOn } from "@/lib/stripe";
 
 /**
  * Fake checkout (DEC-018). Stands where the Stripe Checkout page will be.
@@ -38,6 +39,10 @@ async function CheckoutInner({ searchParams }: PageProps<"/pay/checkout">) {
       </Shell>
     );
   }
+  // Tim 2026-12-14: Stripe connected → straight to Stripe's own payment page (card, Apple Pay, Google Pay)
+  // a coupon that took it to $0 needs no card (Stripe cannot take $0)
+  if (stripeOn() && pay.amountCents <= 0 && pay.kind === "story") redirect(await markPaid(pay.id, "coupon"));
+  if (stripeOn()) redirect(await checkoutUrl(pay.id, a.phone, pay.kind === "story" && pay.projectId ? `/pay?id=${pay.id}` : "/my"));
   return (
     <Shell who="결제 (시험 화면)" back={pay.kind !== "story" ? "history" : `/pay?id=${pay.id}`}>
       <p className="k-warn">
