@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { isKeepKey, keepKey, keepPut, keepLoad, keepInfo, keepSignedPut, keepSignedGet } from "./store";
+import { checkKeepKey, isKeepKey, keepKey, keepPut, keepLoad, keepInfo, keepSignedPut, keepSignedGet } from "./store";
 import * as storage from "../storage";
 
 // No R2 keys, not on Vercel: keep storage uses a throw-away local folder (both modules read env lazily).
@@ -65,4 +65,12 @@ test("on Vercel without keys it refuses to touch disk", async () => {
   } finally {
     delete process.env.VERCEL;
   }
+});
+
+test("checkKeepKey accepts a recording key and a story PDF key, nothing that climbs out", () => {
+  assert.equal(checkKeepKey("keep_p1/1700000000-ab12cd.m4a"), "keep_p1/1700000000-ab12cd.m4a");
+  assert.equal(checkKeepKey("keep_p1/story-v3.pdf"), "keep_p1/story-v3.pdf");
+  assert.throws(() => checkKeepKey("keep_p1/../x.pdf"));
+  assert.throws(() => checkKeepKey("keep_p1/a/b.pdf"));
+  assert.throws(() => checkKeepKey("r2_p1/story-v3.pdf"));
 });

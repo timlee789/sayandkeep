@@ -9,8 +9,8 @@ if (/neon|vercel/i.test(process.env.DATABASE_URL ?? "")) {
 
 import { db } from "../db";
 import { openDraft } from "../customer";
-import { startKeep, keepInProgress, keepUsage, registerKeepVoice } from "./story";
-import { keepKey, keepPut } from "./store";
+import { startKeep, keepInProgress, keepUsage, registerKeepVoice, makeKeepPdf } from "./story";
+import { keepKey, keepPut, keepLoad } from "./store";
 import { mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import os from "node:os";
@@ -165,4 +165,31 @@ test("registerKeepVoice: a good recording makes one voice Telling holding the ke
   assert.equal(t.audioMime, "audio/mp4");
   assert.equal(t.excluded, false);
   assert.equal(await db.event.count({ where: { projectId: project.id, type: "telling" } }), 1);
+});
+
+test("makeKeepPdf: the latest approved text becomes keep_<id>/story-v<n>.pdf and keepPdfKey follows it; older PDFs stay", async () => {
+  const { project, participant } = await keepStory();
+  await db.participant.update({ where: { id: participant.id }, data: { name: "김영희" } });
+  await db.telling.create({ data: { projectId: project.id, participantId: participant.id, kind: "voice", part: "story", durationSec: 500 } });
+  await db.telling.create({ data: { projectId: project.id, participantId: participant.id, kind: "voice", part: "story", durationSec: 900, excluded: true } });
+  const mk = (version: number, status: string, title: string) =>
+    db.draft.create({
+      data: { projectId: project.id, version, status, kind: "own", title, createdBy: "ai", checks: [], paragraphs: { create: [{ order: 1, text: `${title} 첫 문단입니다.`, sources: [], showingIds: [] }, { order: 2, text: "둘째 문단입니다.", sources: [], showingIds: [] }] } },
+    });
+  await mk(1, "approved", "첫 제목");
+  await mk(2, "customer_review", "아직 아님");
+  const k1 = await makeKeepPdf(project.id);
+  assert.equal(k1, `keep_${project.id}/story-v1.pdf`);
+  assert.equal((await db.project.findUniqueOrThrow({ where: { id: project.id } })).keepPdfKey, k1);
+  assert.equal((await keepLoad(k1)).subarray(0, 4).toString(), "%PDF");
+  await mk(3, "approved", "고친 제목");
+  const k3 = await makeKeepPdf(project.id);
+  assert.equal(k3, `keep_${project.id}/story-v3.pdf`);
+  assert.equal((await db.project.findUniqueOrThrow({ where: { id: project.id } })).keepPdfKey, k3);
+  assert.equal((await keepLoad(k1)).subarray(0, 4).toString(), "%PDF");
+});
+
+test("makeKeepPdf: no approved text is an error", async () => {
+  const { project } = await keepStory();
+  await assert.rejects(makeKeepPdf(project.id));
 });

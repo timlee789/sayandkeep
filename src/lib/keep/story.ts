@@ -3,7 +3,8 @@ import { createStory, linkFor } from "../customer";
 import { logEvent } from "../flow";
 import { storySeconds } from "../story";
 import { KEEP, KEPT, KEEP_STORY_MAX_SEC, keepMonthlyLimit, monthStartNY } from "./rules";
-import { keepInfo } from "./store";
+import { KEEP_PREFIX, keepInfo, keepPut } from "./store";
+import { makeStoryPdf } from "./pdf";
 
 /** Cookie that remembers "start a keep story" through the login (a day). */
 export const KEEP_COOKIE = "sk_keep_start";
@@ -61,4 +62,35 @@ export async function registerKeepVoice(
   });
   await logEvent(projectId, "telling", { tellingId: telling.id, kind: "voice", part: "story" });
   return { tellingId: telling.id };
+}
+
+/**
+ * The PDF of the approved words: latest approved Draft -> keep_<projectId>/story-v<version>.pdf, and Project.keepPdfKey points at it.
+ * Older PDFs stay in storage (keep files are never deleted). Returns the key.
+ */
+export async function makeKeepPdf(projectId: string): Promise<string> {
+  const project = await db.project.findUniqueOrThrow({
+    where: { id: projectId },
+    select: { account: { select: { name: true } }, participants: { where: { role: "subject" }, orderBy: { createdAt: "asc" }, take: 1, select: { name: true } } },
+  });
+  const draft = await db.draft.findFirst({
+    where: { projectId, status: "approved" },
+    orderBy: { version: "desc" },
+    include: { paragraphs: { orderBy: { order: "asc" } } },
+  });
+  if (!draft) throw new Error("keep pdf: no approved text");
+  const real = (n?: string | null) => (n && n.trim() && n.trim() !== "고객" ? n.trim() : null);
+  const owner = real(project.participants[0]?.name) ?? real(project.account?.name) ?? "나";
+  const seconds = await storySeconds(projectId);
+  const bytes = await makeStoryPdf({
+    owner,
+    title: draft.title.trim() || "나의 이야기",
+    keptAt: new Date(),
+    seconds,
+    paragraphs: draft.paragraphs.map((x) => x.text),
+  });
+  const key = `${KEEP_PREFIX}${projectId}/story-v${draft.version}.pdf`;
+  await keepPut(key, bytes, "application/pdf");
+  await db.project.update({ where: { id: projectId }, data: { keepPdfKey: key } });
+  return key;
 }
