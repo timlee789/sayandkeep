@@ -64,10 +64,11 @@ function Customer({ r }: { r: BoardRow }) {
 
 async function Board() {
   after(checkMacAlive); // Tim 2026-12-12: alert Tim's phone when the Mac worker has stopped
-  const [{ rows, timTodo }, texts, templates] = await Promise.all([
+  const [{ rows, timTodo }, texts, templates, newcomers] = await Promise.all([
     adminBoard(),
     dueTexts(),
     db.guideTemplate.findMany({ where: { status: "active" }, orderBy: { name: "asc" } }),
+    newCustomers(),
   ]);
   const now = rows.filter((r) => r.kind === "now");
   const old = rows.filter((r) => r.kind === "old");
@@ -116,6 +117,8 @@ async function Board() {
         </p>
         {going.length ? <StoryTable list={going} /> : <p className="text-stone-500">아직 없어요.</p>}
       </section>
+
+      <NewCustomers list={newcomers} />
 
       {ended.length > 0 && (
         <details className="rounded-2xl bg-white p-4 ring-1 ring-stone-200">
@@ -183,5 +186,81 @@ function StoryTable({ list, showTodo = false }: { list: BoardRow[]; showTodo?: b
         </li>
       ))}
     </ul>
+  );
+}
+
+// Tim 2026-12-14: the site is open to everyone — show who signed up, even those who never started a story.
+const NEW_DAYS = 14;
+
+async function newCustomers() {
+  const since = new Date(Date.now() - NEW_DAYS * 24 * 60 * 60 * 1000);
+  return db.account.findMany({
+    where: { createdAt: { gt: since } },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+    select: {
+      id: true,
+      phone: true,
+      name: true,
+      pilotFree: true,
+      lastLoginAt: true,
+      createdAt: true,
+      projects: { select: { id: true, code: true }, orderBy: { createdAt: "asc" } },
+      payments: { where: { status: "paid" }, select: { amountCents: true } },
+    },
+  });
+}
+
+type Newcomer = Awaited<ReturnType<typeof newCustomers>>[number];
+
+function newcomerStep(a: Newcomer) {
+  if (a.projects.length) return { text: `이야기 ${a.projects.length}개`, style: "bg-emerald-50 text-emerald-800 ring-emerald-200" };
+  if (a.lastLoginAt) return { text: "로그인만 함", style: "bg-sky-50 text-sky-900 ring-sky-200" };
+  return { text: "코드만 받음", style: "bg-stone-100 text-stone-600 ring-stone-200" };
+}
+
+function NewCustomers({ list }: { list: Newcomer[] }) {
+  const started = list.filter((a) => a.projects.length).length;
+  const loggedIn = list.filter((a) => a.lastLoginAt).length;
+  return (
+    <section>
+      <h2 className="mb-1 text-xl font-bold">새 손님 (최근 {NEW_DAYS}일) {list.length}명</h2>
+      <p className="mb-3 text-sm text-stone-500">
+        전화번호를 넣은 사람 {list.length} · 로그인 {loggedIn} · 이야기 시작 {started} — 새로 온 순서예요.
+      </p>
+      {list.length ? (
+        <ul className="divide-y divide-stone-200 rounded-2xl bg-white ring-1 ring-stone-200">
+          {list.map((a) => {
+            const step = newcomerStep(a);
+            const paid = a.payments.reduce((sum, p) => sum + p.amountCents, 0);
+            return (
+              <li key={a.id} className="grid items-center gap-x-4 gap-y-1 p-3 md:grid-cols-[6rem_minmax(10rem,1fr)_8rem_minmax(8rem,1fr)_6rem]">
+                <span className="text-sm text-stone-500">{agoText(a.createdAt).replace("째", " 전")}</span>
+                <span className="min-w-0">
+                  <span className="font-semibold">{a.name || <i className="font-normal text-stone-400">이름 아직</i>}</span>
+                  <span className="ml-2 whitespace-nowrap text-sm text-stone-500">{a.phone}</span>
+                  {a.pilotFree && <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">초대</span>}
+                </span>
+                <span>
+                  <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-sm font-semibold ring-1 ${step.style}`}>{step.text}</span>
+                </span>
+                <span className="flex flex-wrap gap-2">
+                  {a.projects.map((p) => (
+                    <Link key={p.id} href={`/admin/projects/${p.id}`} className="link font-mono font-bold">
+                      {p.code}
+                    </Link>
+                  ))}
+                </span>
+                <span className="text-sm text-stone-500 md:text-right">
+                  {paid ? `$${(paid / 100).toFixed(0)} 결제` : "—"}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="text-stone-500">아직 없어요.</p>
+      )}
+    </section>
   );
 }
