@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ClipPick, type Part, type PickItem } from "./ClipPick";
 import { GooglePhotos } from "./GooglePhotos";
+import { CLIP_MAX_FILES, REFUSE, refuseReason } from "@/lib/clips/limits";
+import { MARK } from "@/lib/clips/hearts";
 
 /**
  * DEC-050 ③ 영상 편집 · 2절 올리기 (휴대폰): pick many videos and photos at once, a bar per file, and when the
@@ -14,8 +16,20 @@ import { GooglePhotos } from "./GooglePhotos";
  * ([여기부터]…[여기까지]) are saved with the file.
  * Tim 2026-12-12 (1번): after the iPhone's ✓ the customer first sees one big upload screen; when every file is up,
  * the 고르기 screen opens by itself. A file that stopped keeps the list (with the reason) instead.
+ * Tim 2026-12-13:
+ *   D1 the same file picked again (name + size + time) takes the place of its stopped row (no second row, no second
+ *      video on the 고르기 screen); a file already here is not sent twice.
+ *   D2 a file that cannot be taken (type, 4 GB, the 151st, over 60 minutes) is checked here first and by the server;
+ *      its row says why and it is left out — it never holds back the finish. A stopped file has [빼기].
+ *   D11 one finish ([이대로 편집 맡기기], here and at the end of 고르기), the consent asked once (kept on this phone),
+ *      and the files already up (Google 포토 too) counted.
+ * States: "stop" = broke on the way (pick it again or [빼기]; holds the finish), "error" = cannot be taken (left out).
  */
-type Row = { key: string; name: string; size: number; sent: number; state: "wait" | "send" | "done" | "stop" | "error" | "out"; msg?: string };
+type Row = { key: string; sig: string; name: string; size: number; sent: number; state: "wait" | "send" | "done" | "stop" | "error" | "out"; msg?: string };
+/** D2: the server said this file cannot be taken (the reason is its message). */
+class Refused extends Error {}
+const sigOf = (f: File) => `${f.name}|${f.size}|${f.lastModified}`;
+const refusedMsg = (reason: string) => `이 파일은 받을 수 없어요 (${reason}) — 빼고 계속할게요`;
 type Start = { id: string; key: string; mode: "blob" | "disk" | "r2"; token?: string; have?: number[]; partBytes: number; mime: string; error?: string };
 type BlobState = { uploadId: string; blobKey: string; parts: { etag: string; partNumber: number }[] };
 
@@ -64,14 +78,23 @@ export function ClipUpload({
   finish,
   keepDays,
   google = "off",
+  have = 0,
+  uploaded = 0,
+  children,
 }: {
   token: string;
   /** Tim 2026-12-12: [Google 포토에서 가져오기] — "off" · "test" (phones that turned it on) · "all" */
   google?: "off" | "test" | "all";
   unfinished: { name: string; size: number }[];
-  /** uploadsDone (consent "on") — Tim 2026-12-10: the 고르기 summary finishes in one tap */
-  finish: (formData: FormData) => Promise<void>;
+  /** uploadsDone (consent "on") — Tim 2026-12-10: the 고르기 summary finishes in one tap; D11: a problem comes back as words */
+  finish: (formData: FormData) => Promise<{ error?: string } | void>;
   keepDays: number;
+  /** D2: the story's files on the server (not taken out), for the 150-file limit */
+  have?: number;
+  /** D11: the files already up on the server (this phone's, earlier ones, Google 포토) */
+  uploaded?: number;
+  /** the list of files already up (server), shown above the one finish */
+  children?: ReactNode;
 }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
@@ -95,6 +118,28 @@ export function ClipUpload({
   const saving = useRef(new Set<Promise<unknown>>());
   // Tim 2026-12-12: where a file stopped (start · parts · finish), sent to the server with the reason
   const stepOf = useRef(new Map<string, string>());
+  // D11: the consent once — kept on this phone for this video, so the second finish does not ask again
+  const agreeKey = `sak-clip-agree-${token}`;
+  const [agree, setAgreeState] = useState(false);
+  const setAgree = (on: boolean) => {
+    setAgreeState(on);
+    try {
+      if (on) localStorage.setItem(agreeKey, "on");
+      else localStorage.removeItem(agreeKey);
+    } catch {}
+  };
+  useEffect(() => {
+    // read after the first paint (the page is drawn on the server without this phone's answer)
+    const t = setTimeout(() => {
+      try {
+        if (localStorage.getItem(agreeKey) === "on") setAgreeState(true);
+      } catch {}
+    }, 0);
+    return () => clearTimeout(t);
+  }, [agreeKey]);
+  // D1: files picked again that were already here
+  const [note, setNote] = useState("");
+  const [finishError, setFinishError] = useState("");
   useEffect(() => {
     itemsRef.current = items;
   }, [items]);
@@ -126,7 +171,7 @@ export function ClipUpload({
   async function sendOne(file: File, rowKey: string) {
     stepOf.current.set(rowKey, "start");
     const durationSec = await videoSeconds(file);
-    const start = (await fetch(api, {
+    const res = await fetch(api, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -138,7 +183,9 @@ export function ClipUpload({
         lastModified: file.lastModified,
         tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
       }),
-    }).then((r) => r.json())) as Start;
+    });
+    const start = (await res.json().catch(() => ({}))) as Start & { refused?: boolean };
+    if (start.refused) throw new Refused(start.error || REFUSE.type);
     if (start.error || !start.id) throw new Error(start.error || "올릴 수 없어요.");
     ids.current.set(rowKey, start.id);
     if (itemsRef.current.find((x) => x.key === rowKey)?.parts.length) savePick(rowKey);
@@ -264,11 +311,19 @@ export function ClipUpload({
           if (dropped(row.key)) await takeOut(row.key); // left out while it was going up
         } catch (e) {
           const msg = e instanceof Error ? e.message : "";
+          if (e instanceof Refused) {
+            // D2: cannot be taken — said on its row, left out (not on the 고르기 screen, never holds the finish)
+            set(row.key, { state: "error", msg: refusedMsg(msg) });
+            rowsRef.current = rowsRef.current.map((r) => (r.key === row.key ? { ...r, state: "error" } : r));
+            forget(row.key);
+            continue;
+          }
           // the reason goes to the server log (nothing shown to the customer changes)
           void post({ action: "fail", id: ids.current.get(row.key), step: stepOf.current.get(row.key), name: file.name, size: file.size, msg: msg || String(e) }).catch(() => {});
-          const stopped = !msg || /fetch|network|part|Failed/i.test(msg);
-          set(row.key, { state: stopped ? "stop" : "error", msg: stopped ? "연결이 끊겼어요. 같은 파일을 다시 고르시면 이어서 올려요." : msg });
-          rowsRef.current = rowsRef.current.map((r) => (r.key === row.key ? { ...r, state: "error" } : r));
+          const network = !msg || /fetch|network|part|Failed/i.test(msg);
+          const say = `${network ? "연결이 끊겼어요." : msg} 같은 파일을 다시 고르시면 이어서 올려요. 빼고 하시려면 [빼기]를 눌러 주세요.`;
+          set(row.key, { state: "stop", msg: say });
+          rowsRef.current = rowsRef.current.map((r) => (r.key === row.key ? { ...r, state: "stop" } : r));
         }
       }
     } finally {
@@ -280,8 +335,8 @@ export function ClipUpload({
         router.refresh();
         if (pickWhenUp.current) {
           pickWhenUp.current = false;
-          const stopped = rowsRef.current.some((r) => (r.state === "stop" || r.state === "error") && !dropped(r.key));
-          if (!stopped) setPicking(true);
+          const stopped = rowsRef.current.some((r) => r.state === "stop" && !dropped(r.key));
+          if (!stopped && itemsRef.current.length) setPicking(true);
         }
       }
     }
@@ -295,7 +350,8 @@ export function ClipUpload({
       setFinishing("다 올라가면 바로 다음으로 넘어가요. 이 화면을 켜 두세요.");
       return;
     }
-    if (rowsRef.current.some((r) => !dropped(r.key) && (r.state === "stop" || r.state === "error"))) {
+    // D2: a file that cannot be taken ("error") is left out; only one that broke on the way waits for the customer
+    if (rowsRef.current.some((r) => !dropped(r.key) && r.state === "stop")) {
       want.current = false;
       setFinishing("");
       setPicking(false); // the list shows which file stopped and how to go on
@@ -306,12 +362,40 @@ export function ClipUpload({
     const fd = new FormData();
     fd.set("consent", "on");
     try {
-      await finish(fd);
+      const r = await finish(fd);
+      if (r?.error) {
+        want.current = false;
+        setFinishing("");
+        setFinishError(r.error);
+        return;
+      }
       router.refresh();
-    } catch (e) {
+    } catch {
       want.current = false;
-      setFinishing(e instanceof Error && e.message ? e.message : "잠시 뒤에 다시 눌러 주세요.");
+      setFinishing("");
+      setFinishError("잠시 뒤에 다시 눌러 주세요.");
     }
+  }
+
+  /** D2: a file that cannot be taken is not on the 고르기 screen. */
+  function forget(key: string) {
+    const i = itemsRef.current.findIndex((x) => x.key === key);
+    if (i < 0) return;
+    itemsRef.current = itemsRef.current.filter((x) => x.key !== key);
+    setItems(itemsRef.current);
+    setAt((a) => (i < a ? a - 1 : a));
+  }
+
+  /** D2: [빼기] on a file that stopped — taken out, the rest goes on without it. */
+  async function dropRow(key: string) {
+    setItems((xs) => xs.map((x) => (x.key === key ? { ...x, dropped: true } : x)));
+    itemsRef.current = itemsRef.current.map((x) => (x.key === key ? { ...x, dropped: true } : x));
+    if (ids.current.has(key)) await takeOut(key);
+    else {
+      set(key, { state: "out", sent: 0 });
+      rowsRef.current = rowsRef.current.map((r) => (r.key === key ? { ...r, state: "out" } : r));
+    }
+    router.refresh();
   }
 
   async function takeOut(key: string) {
@@ -343,18 +427,53 @@ export function ClipUpload({
 
   function pick(list: FileList | null) {
     if (!list?.length) return;
-    const chosen = Array.from(list);
-    const add: Row[] = chosen.map((f, i) => ({ key: `${Date.now()}-${i}-${f.name}`, name: f.name, size: f.size, sent: 0, state: "wait" }));
-    chosen.forEach((f, i) => files.current.set(add[i].key, f));
     const isPhoto = (f: File) => f.type.startsWith("image/") || /\.(heic|jpe?g|png)$/i.test(f.name);
-    const newItems: PickItem[] = chosen.map((f, i) => ({ key: add[i].key, file: f, photo: isPhoto(f), parts: [], dropped: false }));
-    rowsRef.current = [...rowsRef.current.filter((r) => r.state !== "done" && r.state !== "out"), ...add];
+    const add: Row[] = [];
+    const newItems: PickItem[] = [];
+    const again = new Map<string, File>(); // D1: an earlier row (stopped, or taken out) → this file in its place
+    let twice = 0;
+    // D2: the 150 files — on the server, and the ones picked here that have not reached it yet
+    let room = CLIP_MAX_FILES - have - rowsRef.current.filter((r) => (r.state === "wait" || r.state === "send" || r.state === "stop") && !ids.current.has(r.key)).length;
+    Array.from(list).forEach((f, i) => {
+      const sig = sigOf(f);
+      const old = rowsRef.current.find((r) => r.sig === sig);
+      if (old && (old.state === "stop" || old.state === "out")) {
+        again.set(old.key, f);
+        return;
+      }
+      if (old || add.some((r) => r.sig === sig)) {
+        twice++;
+        return;
+      }
+      const key = `${Date.now()}-${i}-${f.name}`;
+      const reason = refuseReason(f.name, f.type, f.size) || (room <= 0 ? REFUSE.count : "");
+      if (reason) {
+        add.push({ key, sig, name: f.name, size: f.size, sent: 0, state: "error", msg: refusedMsg(reason) });
+        return;
+      }
+      room--;
+      files.current.set(key, f);
+      add.push({ key, sig, name: f.name, size: f.size, sent: 0, state: "wait" });
+      newItems.push({ key, file: f, photo: isPhoto(f), parts: [], dropped: false });
+    });
+    for (const [key, f] of again) files.current.set(key, f);
+    rowsRef.current = [
+      ...rowsRef.current
+        .filter((r) => (r.state !== "done" && r.state !== "out" && r.state !== "error") || again.has(r.key))
+        .map((r) => (again.has(r.key) ? { ...r, state: "wait" as const, sent: 0, msg: undefined } : r)),
+      ...add,
+    ];
     setRows(rowsRef.current);
+    itemsRef.current = itemsRef.current.map((x) => (again.has(x.key) ? { ...x, file: again.get(x.key)!, dropped: false } : x));
     const start = itemsRef.current.length;
     itemsRef.current = [...itemsRef.current, ...newItems];
     setItems(itemsRef.current);
-    setAt(start);
-    pickWhenUp.current = true;
+    setNote(twice ? `이미 고르신 파일 ${twice}개는 다시 올리지 않아요.` : "");
+    if (newItems.length || again.size) {
+      const firstAgain = itemsRef.current.findIndex((x) => again.has(x.key));
+      setAt(newItems.length ? start : Math.max(0, firstAgain));
+      pickWhenUp.current = true;
+    }
     void pump();
   }
 
@@ -363,7 +482,13 @@ export function ClipUpload({
   const sizeAll = upRows.reduce((n, r) => n + r.size, 0);
   const doneN = upRows.filter((r) => r.state === "done").length;
   // Tim 2026-12-12: a file that stopped used to read "다 올라갔어요 (0개)" on the 고르기 screen, as if all was well
-  const stoppedN = upRows.filter((r) => (r.state === "stop" || r.state === "error") && !items.find((x) => x.key === r.key)?.dropped).length;
+  const stoppedN = upRows.filter((r) => r.state === "stop" && !items.find((x) => x.key === r.key)?.dropped).length;
+  const refusedN = upRows.filter((r) => r.state === "error").length;
+  // D11: the files up on the server that are not on this phone's 고르기 screen (Google 포토, an earlier visit)
+  const others = Math.max(0, uploaded - rows.filter((r) => r.state === "done" && !items.find((x) => x.key === r.key)?.dropped).length);
+  // DEC-054: the parts picked here, at most 20 minutes (the questions page checks the saved ones again)
+  const pickedSec = items.filter((x) => !x.dropped).reduce((n, x) => n + x.parts.reduce((m, p) => m + p.out - p.in, 0), 0);
+  const overMax = pickedSec > MARK.maxSec;
   const progress = busy
     ? `올리는 중 ${doneN}/${upRows.length} · ${sizeAll ? Math.floor((sentAll / sizeAll) * 100) : 0}%`
     : stoppedN
@@ -371,6 +496,12 @@ export function ClipUpload({
       : upRows.length
         ? `다 올라갔어요 (${doneN}개)`
         : "";
+
+  function onFinish() {
+    setFinishError("");
+    want.current = true;
+    void tryFinish();
+  }
 
   if (picking)
     return (
@@ -382,14 +513,16 @@ export function ClipUpload({
           onParts={onParts}
           onDrop={onDrop}
           onClose={() => setPicking(false)}
-          onFinish={() => {
-            want.current = true;
-            void tryFinish();
-          }}
+          onFinish={onFinish}
           finishing={finishing}
+          finishError={finishError}
           keepDays={keepDays}
           progress={progress}
           stopped={stoppedN}
+          refused={refusedN}
+          others={others}
+          agree={agree}
+          setAgree={setAgree}
         />
       </div>
     );
@@ -422,9 +555,9 @@ export function ClipUpload({
         {busy ? "올리는 중…" : unfinished.length ? "영상 더 고르기 · 이어서 올리기" : "영상·사진 고르기"}
       </button>
       {!busy && <GooglePhotos token={token} mode={google} disabled={busy} />}
-      {unfinished.length > 0 && !busy && (
-        <p className="k-warn" style={{ marginTop: 10 }}>
-          다 올라가지 않은 파일이 {unfinished.length}개 있어요: {unfinished.map((u) => u.name).join(", ")}. 같은 파일을 다시 고르시면 멈춘 곳부터 이어서 올려요.
+      {note && !busy && (
+        <p className="k-mute k-small" style={{ marginTop: 8 }}>
+          {note}
         </p>
       )}
       {!busy && (
@@ -444,6 +577,14 @@ export function ClipUpload({
               <span className="n">{r.name}</span>
               <span className="s">
                 {r.state === "done" ? "다 올라갔어요" : r.state === "wait" ? (items.find((x) => x.key === r.key)?.dropped ? "뺀 영상이라 올리지 않아요" : "기다리는 중") : r.state === "send" ? `${mb(r.sent)} / ${mb(r.size)}` : r.msg}
+                {r.state === "stop" && !busy && (
+                  <>
+                    {" "}
+                    <button type="button" className="k-tlink" onClick={() => void dropRow(r.key)}>
+                      빼기
+                    </button>
+                  </>
+                )}
               </span>
               <span className="bar" aria-hidden>
                 <i style={{ width: `${r.size ? Math.round((r.sent / r.size) * 100) : 0}%` }} />
@@ -451,6 +592,30 @@ export function ClipUpload({
             </li>
           ))}
         </ul>
+      )}
+      {children}
+      {!busy && (uploaded > 0 || doneN > 0) && (
+        // D11 (Tim 2026-12-13): the one finish, the same as at the end of 고르기; the consent only if not given yet
+        <div style={{ marginTop: 18 }}>
+          {stoppedN > 0 && <p className="k-warn">올라가지 않은 파일이 {stoppedN}개 있어요. 같은 파일을 다시 고르시거나 [빼기]를 눌러 주세요.</p>}
+          {overMax && <p className="k-warn">고르신 곳이 {Math.round(MARK.maxSec / 60)}분을 넘어요. [고른 곳 다시 보기]에서 줄여 주세요.</p>}
+          {agree ? (
+            <p className="k-mute k-small">✓ 원본은 이 영상에만 쓰고, 받으신 뒤 {keepDays}일에 지우는 데 동의하셨어요.</p>
+          ) : (
+            <label className="k-checkrow">
+              <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} disabled={!!finishing} />
+              <span className="k-small">
+                올린 영상과 사진은 이 영상을 만드는 데만 써요. 영상을 받으신 뒤 {keepDays}일이 지나면 원본은 지워요(7일 전에 문자로 알려 드려요). 이렇게 하는 데 동의해요.
+              </span>
+            </label>
+          )}
+          <button type="button" className="k-btn k-primary" onClick={onFinish} disabled={!agree || overMax || stoppedN > 0 || !!finishing}>
+            {finishing ? "잠시만요…" : "이대로 편집 맡기기"}
+          </button>
+          {finishing && <p className="k-mute k-small">{finishing}</p>}
+          {finishError && <p className="k-warn">{finishError}</p>}
+          {!agree && !finishing && <p className="k-mute k-small">동의에 표시하시면 눌러져요.</p>}
+        </div>
       )}
     </div>
   );

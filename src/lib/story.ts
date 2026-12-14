@@ -215,6 +215,8 @@ export async function startHearing(projectId: string) {
       return;
     }
     if (!tellings.some((t) => t.text?.trim())) {
+      // C8 (Tim 2026-12-13): the story screen says why it came back (no sound was heard)
+      await logEvent(projectId, "hearing_empty", {});
       await setStatus(projectId, "telling", 1);
       return;
     }

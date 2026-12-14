@@ -27,6 +27,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/p/[token]/s
   // Design v4 A5: the one photo of the main character (DEC-035·036) → the AI writes the character card.
   if (up.form.get("look") === "1" && ["look_photo", "look_confirm"].includes(up.project.status) && up.project.making === "v4") {
     if (!up.file.type.startsWith("image/")) return NextResponse.json({ error: "사진(그림 파일)을 골라 주세요." }, { status: 400 });
+    // C2 (Tim 2026-12-13): a face photo that was replaced is not put into the video later (usablePhotos skips familyOk false)
+    if (up.project.lookPhotoId) await db.showing.update({ where: { id: up.project.lookPhotoId }, data: { familyOk: false } }).catch(() => null);
     await db.project.update({
       where: { id: up.project.id },
       data: { lookPhotoId: showing.id, lookWords: null, character: null, characterMeta: Prisma.DbNull, status: "look_confirm" },

@@ -6,7 +6,7 @@ import { SheetButton } from "./Client";
 import { approvedDraftOnce, readSeconds, showMinutes } from "@/lib/story";
 import { voiceOf } from "@/lib/voices";
 import { scriptReadDone } from "@/lib/scriptRead";
-import { dollars } from "@/lib/customer";
+import { dollars, isPilotFree } from "@/lib/customer";
 import { at7For, hidden7, isWaiting, num7, STEPS7, step7Of, steps7For } from "./steps";
 import { oneStep } from "@/lib/oneStep";
 import { screenC } from "@/lib/talking";
@@ -26,9 +26,9 @@ async function where(p: Story, at7?: number) {
   // Tim 2026-12-06: every 7-step story picks at 3 대본 녹음 (내가 들어가는 영상 too: [내 목소리] reads in a popup);
   // a story already paid with no pick (older) counts as picked
   const clips = p.videoKind === "clips"; // DEC-050 ③ has its own 6 steps
-  const found = clips ? step7OfClips(p.status) : step7Of(p.status, Boolean(p.narrationVoice) || Boolean(p.paidAt));
-  // a screen that belongs to an earlier step than the status says (3 대본 녹음 again from [바꾸기])
   const one = !clips && oneStep(p);
+  const found = clips ? step7OfClips(p.status, p) : step7Of(p.status, Boolean(p.narrationVoice) || Boolean(p.paidAt), one);
+  // a screen that belongs to an earlier step than the status says (3 대본 녹음 again from [바꾸기])
   const at = at7For(one, at7 ?? found.at);
   const complete = found.complete;
   const paid = Boolean(p.paidAt);
@@ -128,7 +128,7 @@ export async function AccTop({ token, at7 }: { token: string; at7?: number }) {
   if (!p?.steps7) return null;
   const { at, complete, done, one } = await where(p, at7);
   const extra = p.videoKind === "clips" ? {} : await doneExtras(p, token, at, one);
-  const names = p.videoKind === "clips" ? STEPS7_CLIPS : steps7For(screenC(p), one, p.videoKind);
+  const names = p.videoKind === "clips" ? STEPS7_CLIPS : steps7For(screenC(p), one, p.videoKind, await isPilotFree(p.accountId));
   return (
     <div className="k-acc k-acc-top">
       <p className="k-acc-name">{p.topic ?? (p.videoKind === "clips" ? "새 영상" : "새 이야기")}</p>
@@ -144,7 +144,7 @@ export async function AccTop({ token, at7 }: { token: string; at7?: number }) {
           <>
             {complete ? "완성" : isWaiting(p.status) ? "저희가 하는 중" : "지금 여기"}
             {/* DEC-043: the extras so far, always in sight (charged once at the end) */}
-            {p.extraCents > 0 && ` · 추가 ${dollars(p.extraCents)}`}
+            {p.extraCents > 0 && !(await isPilotFree(p.accountId)) && ` · 추가 ${dollars(p.extraCents)}`}
           </>
         }
       />
@@ -157,14 +157,14 @@ export async function AccBottom({ token, at7 }: { token: string; at7?: number })
   const p = await storyOf(token);
   if (!p?.steps7) return null;
   const { at, done, one } = await where(p, at7);
-  const names = p.videoKind === "clips" ? STEPS7_CLIPS : steps7For(screenC(p), one, p.videoKind);
+  const names = p.videoKind === "clips" ? STEPS7_CLIPS : steps7For(screenC(p), one, p.videoKind, await isPilotFree(p.accountId));
   return (
     <div className="k-acc k-acc-bottom">
       {STEPS7.slice(at + 1, 6).map((_, k) => {
         const i = at + 1 + k;
         return <Row key={i} i={i} names={names} one={one} state={done[i] ? "done" : "next"} />;
       })}
-      <Row i={6} one={one} state="next" sub="모든 이야기 · 받기" href="/my" />
+      <Row i={6} one={one} state="next" sub="모든 영상 · 보기·받기" href="/my" />
     </div>
   );
 }

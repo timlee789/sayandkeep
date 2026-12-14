@@ -11,13 +11,15 @@ import { PICTURE_HOURS_WORD } from "./hours";
  *   reading_ready   — DEC-038 ② the scenes are set: please read the script aloud (no clock attached)
  *   pictures_remind — DEC-042 D5: REMIND_HOURS and the pictures page not opened yet — once a round, the clock stays
  *   video_check     — Tim 2026-12-06: a 7-step video is made — please watch it at 6 영상 확인 (no Tim check before it)
+ *   clips_video_check / clips_video_ready — D6 · D15 (Tim 2026-12-13): the same two for ③ 영상 편집, in its own words
+ *                     (no YouTube title or description there); clips_video_ready works like video_ready (deliveredAt)
  * There is no SMS service yet (Twilio later, when there are too many to send by hand). So each text
  * is a TextTodo: the admin page lists the due ones with the words and a link to copy, Tim sends
  * them from his phone and presses [보냈어요]; the Mac worker shows an alert when one comes due.
  */
 
-export type TextKind = "pictures_ready" | "pictures_fixed" | "video_ready" | "reading_ready" | "pictures_remind" | "extras_due" | "draft_remind" | "video_check" | "edit_ready" | "clips_reading" | "clips_delete_soon";
-export const TEXT_KINDS: TextKind[] = ["pictures_ready", "pictures_fixed", "video_ready", "reading_ready", "pictures_remind", "extras_due", "draft_remind", "video_check", "edit_ready", "clips_reading", "clips_delete_soon"];
+export type TextKind = "pictures_ready" | "pictures_fixed" | "video_ready" | "reading_ready" | "pictures_remind" | "extras_due" | "draft_remind" | "video_check" | "edit_ready" | "clips_reading" | "clips_delete_soon" | "clips_video_check" | "clips_video_ready";
+export const TEXT_KINDS: TextKind[] = ["pictures_ready", "pictures_fixed", "video_ready", "reading_ready", "pictures_remind", "extras_due", "draft_remind", "video_check", "edit_ready", "clips_reading", "clips_delete_soon", "clips_video_check", "clips_video_ready"];
 export const TEXT_LABEL: Record<TextKind, string> = {
   pictures_ready: "그림 확인 부탁",
   pictures_fixed: "고친 그림 확인 부탁",
@@ -30,9 +32,13 @@ export const TEXT_LABEL: Record<TextKind, string> = {
   edit_ready: "③ 편집본 확인 부탁 (48시간)",
   clips_reading: "③ 목소리 녹음 부탁",
   clips_delete_soon: "③ 올리신 원본 7일 뒤 지움",
+  clips_video_check: "③ 완성본 확인 부탁 (7일)",
+  clips_video_ready: "③ 영상 완성 · 받아 가기",
 };
+/** D15 (Tim 2026-12-13): the "video is done" texts (the story's and ③'s) — both set deliveredAt. */
+const READY: TextKind[] = ["video_ready", "clips_video_ready"];
 /** DEC-043/045: texts with no picture clock attached. */
-const NO_CLOCK: TextKind[] = ["reading_ready", "pictures_remind", "extras_due", "draft_remind", "video_check", "edit_ready", "clips_reading", "clips_delete_soon"];
+const NO_CLOCK: TextKind[] = ["reading_ready", "pictures_remind", "extras_due", "draft_remind", "video_check", "edit_ready", "clips_reading", "clips_delete_soon", "clips_video_check"];
 export { PICTURE_HOURS, PICTURE_HOURS_WORD, REMIND_HOURS, UNSEEN_FREE_SCENES } from "./hours";
 
 /** "12월 7일 (월) 오후 3시" in Tim's time (the customers are in the U.S. East). */
@@ -69,8 +75,13 @@ export function textBody(kind: string, link: string, until?: Date | null, cents?
   if (k === "video_check")
     return `[SayAndKeep] 영상이 나왔어요. 끝까지 보시고 괜찮으시면 [좋아요]를 눌러 주세요. 고칠 곳이 있으면 그 화면에서 말씀해 주세요. 7일 안에 말씀이 없으시면 좋다고 보고 마무리해요.\n${link}`;
   // DEC-050 ③ 영상 편집
+  // D3 · D9 (Tim 2026-12-13): also sent for a remade edit; the 48 hours count from this text (lib/clips/clock.ts)
   if (k === "edit_ready")
     return `[SayAndKeep] 올려 주신 영상으로 편집본을 만들었어요(배경 음악만). 48시간 안에 보시고 빼거나 고칠 곳을 말씀해 주세요. 말씀이 없으시면 이대로 영상을 완성해 드릴게요.\n${link}`;
+  if (k === "clips_video_check")
+    return `[SayAndKeep] 영상이 완성됐어요. 끝까지 보시고 괜찮으시면 [좋아요, 받을게요]를 눌러 주세요. 고칠 곳이나 넣고 싶은 목소리가 있으면 그 화면에서 말씀해 주세요. 7일 안에 말씀이 없으시면 이대로 마무리해요.\n${link}`;
+  if (k === "clips_video_ready")
+    return `[SayAndKeep] 영상을 받으실 수 있어요. 링크를 누르시면 영상을 보고 휴대폰에 내려받으실 수 있어요. 가족에게 보내시거나 YouTube에 올리셔도 돼요.\n${link}`;
   if (k === "clips_reading") return `[SayAndKeep] 장마다 넣을 말을 정하셨어요. 영상을 보시면서 편하게 읽어 녹음해 주세요.\n${link}`;
   if (k === "clips_delete_soon")
     return `[SayAndKeep] 올려 주신 원본 영상·사진은 7일 뒤 지워요. 완성된 영상은 영상 리스트에 그대로 남아요. 원본이 더 필요하시면 [도움]을 눌러 주세요.\n${link}`;
@@ -82,7 +93,7 @@ export function textBody(kind: string, link: string, until?: Date | null, cents?
 export async function addText(projectId: string, kind: TextKind) {
   if (NO_CLOCK.includes(kind)) {
     // no clock: the pictures' hours start when the pictures are in (a reminder does not move them)
-  } else if (kind !== "video_ready") {
+  } else if (!READY.includes(kind)) {
     await db.textTodo.updateMany({ where: { projectId, kind: { in: ["pictures_ready", "pictures_fixed", "pictures_remind"] }, status: "due" }, data: { status: "skipped" } });
     await db.project.update({ where: { id: projectId }, data: { picturesAt: new Date() } });
   } else {
@@ -101,7 +112,7 @@ export async function skipPictureTexts(projectId: string) {
 
 /** The customer answered the video before Tim sent "영상 확인 부탁": that text is not needed any more. */
 export async function skipVideoCheck(projectId: string) {
-  await db.textTodo.updateMany({ where: { projectId, kind: "video_check", status: "due" }, data: { status: "skipped" } });
+  await db.textTodo.updateMany({ where: { projectId, kind: { in: ["video_check", "clips_video_check"] }, status: "due" }, data: { status: "skipped" } });
 }
 
 /** Tim pressed [보냈어요]: the clocks (48 hours, 3 days, 30 days) start now. */
@@ -110,7 +121,7 @@ export async function markTextSent(id: string) {
   if (t.status !== "due") return t;
   const now = new Date();
   await db.textTodo.update({ where: { id }, data: { status: "sent", sentAt: now } });
-  if (t.kind === "video_ready") await db.project.update({ where: { id: t.projectId }, data: { deliveredAt: now } });
+  if (READY.includes(t.kind as TextKind)) await db.project.update({ where: { id: t.projectId }, data: { deliveredAt: now } });
   else if (t.kind === "extras_due") {
     // DEC-043: the customer has been told → the saved card is charged
     const { chargeExtras } = await import("./extras");
@@ -124,10 +135,13 @@ export async function markTextSent(id: string) {
  * A link for the text: a new sign-in link of the story's teller (other links stay valid, so the
  * phone the customer already uses keeps working). The token is never stored, only its hash.
  */
+/** A6 (Tim 2026-12-13): a text's link lives longer than a browser's (365 days), so customer.ts linkFor never switches it off. */
+export const TEXT_LINK_DAYS = 400;
+
 export async function textLinkPath(projectId: string) {
   const subject = await db.participant.findFirstOrThrow({ where: { projectId, role: "subject" } });
   const token = newToken();
-  await db.accessLink.create({ data: { participantId: subject.id, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + 365 * 24 * 3600 * 1000) } });
+  await db.accessLink.create({ data: { participantId: subject.id, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + TEXT_LINK_DAYS * 24 * 3600 * 1000) } });
   return `/p/${token}`;
 }
 

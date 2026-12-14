@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { userMessage } from "./Client";
 
 /**
  * Tim 2026-12-12: [Google 포토에서 가져오기] on the ③ upload screen (see lib/googlePhotos.ts).
@@ -84,7 +85,7 @@ export function GooglePhotos({ token, mode, disabled }: { token: string; mode: "
       router.refresh();
     } catch (e) {
       setPhase("idle");
-      setNote(e instanceof Error ? e.message : "잠시 뒤에 다시 해 주세요.");
+      setNote(userMessage(e, "잠시 뒤에 다시 해 주세요.")); // A3 (Tim 2026-12-13)
       cleanUrl();
     } finally {
       busy.current = false;

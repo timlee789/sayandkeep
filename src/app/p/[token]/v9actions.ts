@@ -87,7 +87,7 @@ export async function dropLastStory(token: string, tellingId: string) {
 export async function pickNarrator(token: string, gender: string) {
   const { project } = await ctx(token, "telling");
   if (!oneStep(project) || project.service === "talk" || (gender !== "m" && gender !== "f")) throw new Error("다시 골라 주세요.");
-  await db.project.update({ where: { id: project.id }, data: { narrationVoice: "typecast", voicePick: NARRATOR[gender], tellerGender: gender } });
+  await db.project.update({ where: { id: project.id }, data: { narrationVoice: "typecast", voicePick: NARRATOR[gender] } }); // B2 (Tim 2026-12-13): the narrator's voice is not the main person's gender
   await logEvent(project.id, "voice_picked", { key: NARRATOR[gender], gender });
   refresh();
 }
@@ -108,7 +108,7 @@ export async function doneTelling(token: string) {
     // Tim 2026-12-11 이야기 넣기: the way it was given decides the voice; the text is not shown for review
     const voices = await db.telling.count({ where: { projectId: project.id, part: "story", excluded: false, kind: "voice" } });
     if (!voices && !(project.narrationVoice === "typecast" && voiceOf(project.voicePick))) throw new Error("읽어 드릴 성우 목소리를 골라 주세요.");
-    if (voices && project.videoKind !== "talking" && !project.tellerGender) throw new Error("말씀하신 분이 남자인지 여자인지 골라 주세요.");
+    if (project.videoKind !== "talking" && !project.tellerGender) throw new Error("이야기 주인공이 남자인지 여자인지 골라 주세요.");
     if (voices) await db.project.update({ where: { id: project.id }, data: { narrationVoice: "self_original", voicePick: null } });
   }
   // v4: no topic page any more — the topic is named from the story while it is being written (startHearing)
@@ -751,8 +751,6 @@ export async function keepBeforeFix(token: string, assetId: string) {
 
 export async function videoComment(token: string, words: string): Promise<{ refused?: string }> {
   const { project } = await ctx(token, "video_customer_review");
-  // screen C (Tim 2026-12-08): no scene pictures to redraw — the button is hidden; an old page is told why, nothing charged
-  if (screenC(project)) return { refused: "사진과 그림은 위에서 바로 뺄 수 있어요. 목소리·말·자막은 앞 단계에서 정하셔서 여기서는 고칠 수 없어요." };
   const w = words.trim();
   if (!w) return {};
   const { skipVideoCheck } = await import("@/lib/texts");
@@ -767,6 +765,19 @@ export async function videoComment(token: string, words: string): Promise<{ refu
     await toTim();
     return {};
   }
+  // B1·C1 (Tim 2026-12-13): the subtitles were never shown before (이야기 넣기 has no text check) — a wrong subtitle,
+  // name or face is a fix like any other: Tim reads it and fixes it (counted as a video fix). Screen C has no
+  // scene pictures to redraw, so every request there goes to Tim.
+  const countFix = async () => {
+    const done = await db.event.count({ where: { projectId: project.id, type: "video_comment" } });
+    if (done >= FREE_VIDEO_FIXES) await addExtra(project.id, VIDEO_FIX_CENTS, "video", { fix: done + 1 });
+  };
+  if (screenC(project)) {
+    await countFix();
+    await skipVideoCheck(project.id);
+    await toTim();
+    return {};
+  }
   // Tim 2026-12-06: fixes go to ComfyUI without Tim — a request for an illegal or immoral picture is refused (not counted)
   const safe = await pictureOk(project.id, w, "fix");
   if (!safe.ok) {
@@ -775,16 +786,23 @@ export async function videoComment(token: string, words: string): Promise<{ refu
   }
   // Tim 2026-12-06: picture fixes are made by the AI (redraw → the video again → back to the customer). The voice,
   // the words, the order … were confirmed at the steps before: not fixed here, the customer e-mails Tim instead.
-  const { planVideoFix, startVideoFix, notPictureText, UNCLEAR_TEXT } = await import("@/lib/videoFix");
+  const { planVideoFix, startVideoFix, UNCLEAR_TEXT } = await import("@/lib/videoFix");
   const plan = await planVideoFix(project.id, w).catch(() => null);
+  if (plan?.other) {
+    // B1 (Tim 2026-12-13): something that is not a picture (subtitle, name, voice …) → Tim fixes the whole request
+    await logEvent(project.id, "video_fix_to_tim", { words: w.slice(0, 300), other: plan.other });
+    await countFix();
+    await skipVideoCheck(project.id);
+    await toTim();
+    return {};
+  }
   if (plan && !plan.scenes.length) {
-    // nothing to redraw: not counted, not charged, the video stays as it is
+    // nothing found to redraw: not counted, not charged, the video stays as it is
     await logEvent(project.id, "video_fix_declined", { words: w.slice(0, 300), other: plan.other, unclear: plan.unclear });
-    return { refused: plan.other ? notPictureText() : UNCLEAR_TEXT };
+    return { refused: UNCLEAR_TEXT };
   }
   // DEC-043: the first video fix is free, then $1 each (added up, charged once at the end)
-  const done = await db.event.count({ where: { projectId: project.id, type: "video_comment" } });
-  if (done >= FREE_VIDEO_FIXES) await addExtra(project.id, VIDEO_FIX_CENTS, "video", { fix: done + 1 });
+  await countFix();
   await skipVideoCheck(project.id); // the customer has seen it
   if (plan && (await startVideoFix(project.id, w, plan).catch(() => false))) {
     refresh();

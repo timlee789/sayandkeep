@@ -9,8 +9,10 @@ import Link from "next/link";
 export default function Error() {
   return (
     <main style={{ maxWidth: 480, margin: "0 auto", padding: "80px 24px", textAlign: "center" }}>
-      <h1 style={{ fontSize: 26 }}>화면을 새로 열어 주세요</h1>
-      <p style={{ fontSize: 19, lineHeight: 1.6 }}>사이트가 방금 새로 바뀌었거나 잠깐 연결이 끊겼어요. 아래 단추를 누르면 하시던 곳으로 돌아가요.</p>
+      {/* A3 (Tim 2026-12-13): also shown when a button could not be done (its reason is hidden in production) */}
+      <h1 style={{ fontSize: 26 }}>하시던 것을 마치지 못했어요</h1>
+      <p style={{ fontSize: 19, lineHeight: 1.6 }}>잠깐 연결이 끊겼거나, 지금 단계에서는 할 수 없는 일이었어요. 아래 단추를 누르면 하시던 곳으로 돌아가요. 하신 것은 저장돼 있어요.</p>
+      <p style={{ fontSize: 17, lineHeight: 1.6, color: "#57534e" }}>계속 안 되면 화면 위 [도움]을 눌러 알려 주세요.</p>
       <button type="button" className="k-btn k-primary" style={{ marginTop: 16 }} onClick={() => location.reload()}>화면 새로 열기</button>
       <p style={{ marginTop: 24 }}><Link href="/?home=1">홈으로</Link></p>
     </main>

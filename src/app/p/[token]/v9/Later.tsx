@@ -390,7 +390,7 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
       <>
         <h1>영상이 나왔어요</h1>
         <p className="k-mute" style={{ margin: 0 }}>끝까지 보시고 괜찮으시면 [좋아요]를 눌러 주세요.</p>
-        {project.steps7 && !c && (
+        {project.steps7 && (
           <ExtraBar rule={videoFixes < FREE_VIDEO_FIXES ? `${FREE_VIDEO_FIXES}번 무료 · 그 뒤 ${dollars(VIDEO_FIX_CENTS)}` : `한 번에 ${dollars(VIDEO_FIX_CENTS)} · 완성 때 받아요`} cents={project.extraCents} accountId={project.accountId} />
         )}
         {project.making === "v4" && !project.steps7 && (
@@ -436,10 +436,15 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
         )}
       </>,
       <>
-        {/* screen C (Tim 2026-12-08): no scene pictures to redraw, so no paid fix here — photos and AI pictures are taken out above */}
-        {!c && (
-          <WordsSheet token={token} pid={project.id} label={project.steps7 ? "🎤 고칠 곳" : "고칠 곳 말하기"} title="어디를 어떻게 고칠까요?" hint={project.steps7 ? "여기서는 장면 그림을 고쳐 드려요. 예: 3번 장면 그림을 더 밝게" : "예: 세 번째 장면 그림을 더 밝게"} act={videoComment.bind(null, token)} />
-        )}
+        {/* B1·C1 (Tim 2026-12-13): every video can be fixed here — pictures by the AI, subtitles, names and faces by Tim */}
+        <WordsSheet
+          token={token}
+          pid={project.id}
+          label={project.steps7 ? "🎤 고칠 곳" : "고칠 곳 말하기"}
+          title="어디를 어떻게 고칠까요?"
+          hint={c ? "예: 자막의 ‘김철수’를 ‘김철호’로 / 1분쯤에서 입 모양이 이상해요" : project.steps7 ? "예: 3번 장면 그림을 더 밝게 / 자막의 ‘김철수’를 ‘김철호’로" : "예: 세 번째 장면 그림을 더 밝게"}
+          act={videoComment.bind(null, token)}
+        />
         <form action={likeVideo.bind(null, token)}>
           <Submit>좋아요</Submit>
         </form>
@@ -526,7 +531,7 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
             </div>
           </div>
         )}
-        <Link className="k-btn k-white" href="/my" style={{ marginTop: 16 }}>내 이야기로</Link>
+        <Link className="k-btn k-white" href="/my" style={{ marginTop: 16 }}>내 영상으로</Link>
       </>,
     );
   }

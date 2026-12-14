@@ -3,7 +3,8 @@ import type { resolveToken } from "@/lib/access";
 import { Shell, Waiting } from "@/components/v9/Shell";
 import { LOOKS, isLook } from "@/lib/look";
 import { customerVoice } from "@/lib/reader";
-import { FIX_RULE } from "@/lib/extras";
+import { fixRuleFor } from "@/lib/extras";
+import { AutoRefresh } from "@/components/v9/Recorder";
 import { PICTURE_HOURS_WORD } from "@/lib/hours";
 import { notPictureText } from "@/lib/videoFix";
 import { Icon } from "@/components/v9/Icons";
@@ -15,7 +16,7 @@ type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 /** Tim 2026-12-04: say that a text comes to the phone number they gave, first for the pictures, then for the video. */
 export async function MakingWait({ token, found, who, exit }: { token: string; found: Found; who: string; exit: string }) {
   const { project } = found;
-  const account = project.accountId ? await db.account.findUnique({ where: { id: project.accountId }, select: { phone: true } }) : null;
+  const account = project.accountId ? await db.account.findUnique({ where: { id: project.accountId }, select: { phone: true, pilotFree: true } }) : null;
   const tail = account?.phone.replace(/\D/g, "").slice(-4);
   const look = LOOKS[isLook(project.look) ? project.look : "watercolor"].label;
   const pictures = !project.picturesOkAt;
@@ -39,11 +40,11 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
   // Tim 2026-12-12: Tim looks at every scene picture first (gatePictures). The customer is not told about Tim's
   // look, only: the pictures come within 24 hours, and the video is made once they approve them.
   const timGate = project.gatePictures && !talking && !c;
-  const now = checking || !pictures ? 3 : beforeReading || /^scen/.test(project.status) ? 0 : 1;
-  const track = c ? ["글 나누기", "영상 준비", "사진 넣기", "영상"] : ["글 나누기", "그림", "그림 확인", "영상"];
   const lookKey = isLook(project.look) ? project.look : "watercolor";
   return (
     <Shell who={who} step={3} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
+      {/* A2 (Tim 2026-12-13): the screen moves on by itself when the pictures or the video are ready */}
+      <AutoRefresh every={15000} />
       <Waiting
         icon={checking ? "🔎" : cutting ? "✂" : !pictures ? "🎬" : "🎨"}
         title={checking ? "말씀하신 곳을 고치고 있어요" : cutting ? "목소리를 나누고 있어요" : beforeReading ? "글을 장면으로 나누고 있어요" : pictures ? (c ? "말하는 모습을 준비하고 있어요" : talking ? "배경과 말하는 모습을 만들고 있어요" : "장면 그림을 그리고 있어요") : "영상을 만들고 있어요"}
@@ -51,7 +52,9 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
           checking
             ? "다 되면 다시 알려 드려요."
             : cutting
-              ? "장면마다 맞춰 나눠요. 그동안 그림도 그려요."
+              ? c || talking
+                ? "장면마다 맞춰 나눠요."
+                : "장면마다 맞춰 나눠요. 그동안 그림도 그려요."
               : beforeReading
                 ? project.narrationVoice === "self_original"
                   ? "처음 녹음을 장면마다 잘라 쓸 거예요."
@@ -61,14 +64,14 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
                     ? "보내 주신 사진으로 말하는 모습을 만들어요. 다 되면 영상에 넣을 사진을 여쭤 볼게요."
                     : talking
                     ? "장면마다 배경과 말하는 모습을 만들어요."
-                    : `고르신 ${look}으로 그려요.`
+                    : `이야기에 맞는 장면을 ${look}으로 그려요.` /* B5 (Tim 2026-12-13): the customer did not pick it */
                   : talking
                     ? "말하는 모습에 자막과 목소리를 넣어요."
                     : `그림에 움직임과 ${customerVoice(project.narrationVoice) ? "고객님" : "성우"} 목소리를 넣어요.`
         }
       >
         {pictures && !talking && !checking && (
-          <div className="k-scene3" aria-label={`고르신 ${look} 견본`}>
+          <div className="k-scene3" aria-label={`${look} 견본`}>
             {[1, 2, 3].map((n) => (
               <span key={n}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -77,20 +80,13 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
             ))}
           </div>
         )}
-        <ol className="k-track" aria-label={`지금 ${track[now]}`}>
-          {track.map((t, i) => (
-            <li key={t} className={i < now ? "done" : i === now ? "now" : ""}>
-              <i />
-              {t}
-            </li>
-          ))}
-        </ol>
       </Waiting>
       <ul className="k-lines">
         <li>
           <Icon name="phone" />
           <span>
-            다 되면 문자로 알려 드려요{tail ? <> (끝자리 <b>{tail}</b>)</> : ""}
+            {/* A2 (Tim 2026-12-13): the texts are sent by Tim by hand — the screen itself changes when it is ready */}
+            다 되면 이 화면이 저절로 바뀌어요. 닫으셨으면 문자로도 알려 드려요{tail ? <> (끝자리 <b>{tail}</b>)</> : ""}
           </span>
         </li>
         {pictures && !checking ? (
@@ -105,7 +101,7 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
                 </span>
               ) : (
                 <span>
-                  장면이 나오기까지 <b>보통 10~20분</b>쯤 걸려요
+                  {c ? "말하는 모습이" : talking ? "장면이" : "장면 그림이"} 나오기까지 <b>보통 10~20분</b>쯤 걸려요
                 </span>
               )}
             </li>
@@ -115,7 +111,7 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
             </li>
             <li>
               <Icon name="redo" />
-              {FIX_RULE}
+              {fixRuleFor(Boolean(account?.pilotFree))}
             </li>
           </>
         ) : (

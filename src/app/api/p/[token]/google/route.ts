@@ -15,6 +15,8 @@ export const maxDuration = 300;
  * Tim 2026-12-12 · Google 포토에서 가져오기 (see lib/googlePhotos.ts), only while the story is at 1 영상 올리기:
  *   GET                     → { on, pickerUri, set, pollMs } — is the pick finished?
  *   POST {action:"import"}  → makes a Clip ("uploading") for every picked photo and video → { clips:[{id,name,kind}] }
+ *                             A file picked again that did not finish before is in the list again, to copy once more
+ *                             (Tim 2026-12-13: "다시 가져오기" works; it used to be skipped as already known).
  *   POST {action:"copy",id} → copies that one file from Google Photos into R2 → { ok } (videos: Google's high-quality copy)
  *   POST {action:"end"}     → closes the picker session and forgets the sign-in
  */
@@ -63,14 +65,24 @@ export async function POST(req: Request, ctx: RouteContext<"/api/p/[token]/googl
 
   if (action === "import") {
     const items = await pickedItems(s.at, s.sid);
-    const all = await db.clip.findMany({ where: { projectId: p.id, status: { notIn: ["removed"] } }, select: { upload: true } });
-    const known = new Set(all.map((c) => (c.upload as Partial<Gp> | null)?.gp?.id).filter(Boolean));
+    const all = await db.clip.findMany({ where: { projectId: p.id, status: { notIn: ["removed"] } }, select: { id: true, name: true, kind: true, status: true, upload: true } });
+    const known = new Map(all.flatMap((c) => ((c.upload as Partial<Gp> | null)?.gp?.id ? [[(c.upload as Gp).gp.id, c] as const] : [])));
     let order = all.length;
     const made: { id: string; name: string; kind: string }[] = [];
     let skipped = 0;
     for (const it of items) {
       const f = it.mediaFile;
-      if (!f?.baseUrl || known.has(it.id)) continue;
+      if (!f?.baseUrl) continue;
+      const had = known.get(it.id);
+      if (had) {
+        if (had.status === "uploading") {
+          // not finished before: the new link (Google's links expire), then copied again
+          const up = had.upload as Gp;
+          await db.clip.update({ where: { id: had.id }, data: { upload: { ...up, gp: { ...up.gp, url: f.baseUrl } } satisfies Gp } });
+          made.push({ id: had.id, name: had.name, kind: had.kind });
+        }
+        continue;
+      }
       const video = it.type === "VIDEO" || (f.mimeType ?? "").startsWith("video/");
       // videos come as Google's mp4 copy; photos as the original (jpg · heic · png · webp only)
       const mime = video ? "video/mp4" : clipMime(f.filename ?? "", f.mimeType ?? "");

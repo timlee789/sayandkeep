@@ -65,10 +65,13 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
 
   // DEC-039: canceled (and refunded) before the pictures started
   if (status === "canceled" || project.canceledAt) {
+    // A5 (Tim 2026-12-13): a pilot customer paid nothing — no refund words
+    const { isPilotFree } = await import("@/lib/customer");
+    const pilot = await isPilotFree(project.accountId);
     return (
       <Shell who={who} back={exit}>
-        <h1>취소했어요</h1>
-        <p>내신 돈은 모두 돌려 드렸어요. 카드에 따라 며칠 걸릴 수 있어요.</p>
+        <h1>{pilot ? "그만두었어요" : "취소했어요"}</h1>
+        {!pilot && <p>내신 돈은 모두 돌려 드렸어요. 카드에 따라 며칠 걸릴 수 있어요.</p>}
         <p className="k-mute">다른 이야기를 하고 싶으시면 언제든 새로 시작하세요.</p>
         <a className="k-btn k-primary" href="/new" style={{ marginTop: 16 }}>
           새 이야기 시작하기
@@ -88,13 +91,14 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
     const { resumeStory } = await import("@/app/start/actions");
     return (
       <Shell who={who} back="/my">
-        <h1>쉬고 있는 이야기예요</h1>
-        <p>쓰시던 글은 그대로 있어요.</p>
+        {/* D13 (Tim 2026-12-13): an edit is not a story or a text */}
+        <h1>{project.videoKind === "clips" ? "쉬고 있는 편집 영상이에요" : "쉬고 있는 이야기예요"}</h1>
+        <p>{project.videoKind === "clips" ? "올리신 영상과 사진은 그대로 있어요." : "쓰시던 글은 그대로 있어요."}</p>
         {other ? (
           <>
-            <p className="k-mute">지금 쓰는 이야기({other.topic ?? "새 이야기"})가 있어요. 한 번에 한 이야기만 써요.</p>
+            <p className="k-mute">지금 만드는 것({other.topic ?? "새 이야기"})이 있어요. 시작하기 전의 영상은 한 번에 하나씩 만들어요.</p>
             <form action={resumeStory.bind(null, project.id)} style={{ marginTop: 16 }}>
-              <Submit className="k-btn k-primary">쓰는 이야기로 가기</Submit>
+              <Submit className="k-btn k-primary">만드는 것으로 가기</Submit>
             </form>
           </>
         ) : (
@@ -103,7 +107,7 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
           </form>
         )}
         <a className="k-btn k-white" href="/my" style={{ marginTop: 10 }}>
-          영상 리스트
+          내 영상
         </a>
       </Shell>
     );
@@ -136,6 +140,8 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
     return <PicturesStage token={token} found={found} who={who} sp={sp} exit={exit} />;
   }
   if (project.making === "v4" && status === "delivered") return <DeliveredStage token={token} found={found} who={who} exit={exit} />;
+  // B7 (Tim 2026-12-13): after [좋아요] — "YouTube에 올릴 준비" (it showed "영상을 만들고 있어요" before)
+  if (status === "youtube_preparing" || status === "youtube_failed") return <VideoStage token={token} found={found} who={who} exit={exit} />;
   if (MAKING_STATUSES.includes(status)) return <MakingWait token={token} found={found} who={who} exit={exit} />;
 
   // waiting screens
@@ -146,11 +152,12 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
       [title, body] = ["쓰신 글을 정리하고 있어요", "잠깐이면 돼요."];
     } else if (oneStep(project) && (status === "hearing" || status === "own_making")) {
       // Tim 2026-12-11 이야기 넣기: no questions, no text to check — 영상 준비 comes next
-      body = "1~2분쯤 걸려요. 다 되면 영상 준비로 넘어가요.";
+      body = project.videoKind === "talking" ? "1~2분쯤 걸려요. 다 되면 얼굴 사진을 올리는 화면으로 넘어가요." : "1~2분쯤 걸려요. 다 되면 시작하기 화면으로 넘어가요."; // C6 (Tim 2026-12-13): no "영상 준비" step on screen
     }
     return frame(
       <>
-        {AUTO.has(status) && <AutoRefresh />}
+        {/* A2 (Tim 2026-12-13): every waiting screen moves on by itself (slower where Tim has to look first) */}
+        <AutoRefresh every={AUTO.has(status) ? 4000 : 15000} />
         <Waiting title={title} body={body} />
       </>,
     );
@@ -158,9 +165,10 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
   if (status === "hearing_failed" || status === "draft_failed") {
     return frame(
       <>
-        <Waiting icon="🙏" title="담당자가 확인하고 있어요" body="글로 옮기는 데 문제가 생겼어요. 말씀은 그대로 저장돼 있어요." />
+        {/* B12 (Tim 2026-12-13): one clear thing to do — try again; Tim is told either way */}
+        <Waiting icon="🙏" title="글로 옮기다 문제가 생겼어요" body="말씀은 그대로 저장돼 있어요. [다시 해 보기]를 눌러 주세요. 그래도 안 되면 담당자가 고쳐서 알려 드려요." />
         <form action={tryAgain.bind(null, token)} style={{ marginTop: 18 }}>
-          <Submit className="k-btn k-white">다시 해 보기</Submit>
+          <Submit className="k-btn k-primary">다시 해 보기</Submit>
         </form>
       </>,
     );

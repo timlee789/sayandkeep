@@ -3,15 +3,16 @@
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
+import { Prisma } from "@/generated/prisma/client";
 import { resolveToken } from "@/lib/access";
 import { logEvent } from "@/lib/flow";
 import { openStoryPayment } from "@/lib/customer";
-import { addExtra, settleExtras } from "@/lib/extras";
-import { addText } from "@/lib/texts";
+import { addExtra } from "@/lib/extras";
 import { voiceOf } from "@/lib/voices";
 import { CLIPS_MAX_SEC } from "@/lib/price";
 import { EDIT_FIX_CENTS, FREE_EDIT_FIXES, MOODS, WHO, latestPlan, planSec, timeOrder, type ClipAsk, type Mood, type Plan } from "@/lib/clips/common";
 import { approveEdit } from "@/lib/clips/approve";
+import { finishClips } from "@/lib/clips/clock";
 import { clipsTarget } from "@/lib/clips/hearts";
 import { voicesMissing } from "@/lib/clips/voiceWeb";
 import { EDIT_RULES } from "@/lib/clips/rules";
@@ -28,16 +29,21 @@ async function ctx(token: string, ...statuses: string[]) {
 const str = (f: FormData, k: string, max = 300) => String(f.get(k) ?? "").trim().slice(0, max);
 
 // --- 2절 올리기 ---------------------------------------------------------------------------------------
-export async function uploadsDone(token: string, formData: FormData) {
-  const { project } = await ctx(token, "clips_upload");
-  if (formData.get("consent") !== "on") throw new Error("동의에 표시해 주세요.");
+/** D11 (Tim 2026-12-13): the one finish (the upload screen's [이대로 편집 맡기기]); a problem comes back as words to show
+ * (Next hides a thrown message in production). */
+export async function uploadsDone(token: string, formData: FormData): Promise<{ error?: string }> {
+  const found = await ctx(token, "clips_upload").catch((e: Error) => e);
+  if (found instanceof Error) return { error: found.message };
+  const { project } = found;
+  if (formData.get("consent") !== "on") return { error: "동의에 표시해 주세요." };
   const ready = await db.clip.count({ where: { projectId: project.id, status: "uploaded" } });
-  if (!ready) throw new Error("먼저 영상이나 사진을 올려 주세요.");
+  if (!ready) return { error: "먼저 영상이나 사진을 올려 주세요." };
   // files that never finished are left out (the customer was told on the page)
   await db.clip.updateMany({ where: { projectId: project.id, status: "uploading" }, data: { status: "removed" } });
   await db.project.update({ where: { id: project.id }, data: { status: "clips_questions" } });
   await logEvent(project.id, "clips_uploads_done", { files: ready, consent: true });
   refresh();
+  return {};
 }
 
 export async function removeClip(token: string, clipId: string) {
@@ -47,6 +53,16 @@ export async function removeClip(token: string, clipId: string) {
   await db.clip.update({ where: { id: clip.id }, data: { status: "removed" } });
   await removeFile(clip.key).catch(() => {});
   await logEvent(project.id, "clip_removed", { name: clip.name });
+  refresh();
+}
+
+/** D5 (Tim 2026-12-13): the parts picked in one file are dropped (the whole file is left to us) — from the file list. */
+export async function clearPick(token: string, clipId: string) {
+  const { project } = await ctx(token, "clips_upload");
+  const clip = await db.clip.findFirst({ where: { id: clipId, projectId: project.id } });
+  if (!clip?.pick) return;
+  await db.clip.update({ where: { id: clip.id }, data: { pick: Prisma.DbNull } });
+  await logEvent(project.id, "clip_pick_cleared", { name: clip.name });
   refresh();
 }
 
@@ -249,8 +265,33 @@ export async function voiceChoose(token: string, formData: FormData) {
   refresh();
 }
 
-export async function voiceBackToPick(token: string) {
+/** D14 (Tim 2026-12-13): [‹ 이전] / [그대로 두기] on 목소리 넣을까요? — back to the finished video as it is, nothing changed. */
+export async function voiceKeep(token: string) {
+  const { project } = await ctx(token, "voice_pick");
+  const row = await approved(project.id);
+  await db.project.update({ where: { id: project.id }, data: { status: row.finalKey ? "clips_final_review" : "final_making" } });
+  await logEvent(project.id, "clips_voice_keep");
+  refresh();
+}
+
+/** The texts written so far are kept (D14, Tim 2026-12-13: going back used to drop them). */
+function readTexts(plan: Plan, formData: FormData) {
+  plan.chapters.forEach((c, i) => {
+    if (!formData.has(`text_${i}`)) return;
+    const t = str(formData, `text_${i}`, 400);
+    c.voice = { text: t, on: formData.get(`on_${i}`) === "on" && Boolean(t) };
+  });
+  if (formData.has("subtitles")) plan.subtitles = formData.get("subtitles") === "on"; // DEC-052: off unless the customer turns them on
+}
+
+export async function voiceBackToPick(token: string, formData?: FormData) {
   const { project } = await ctx(token, "voice_script");
+  if (formData) {
+    const row = await approved(project.id);
+    const plan = row.json as Plan;
+    readTexts(plan, formData);
+    await db.editPlan.update({ where: { id: row.id }, data: { json: plan as object } });
+  }
   await db.project.update({ where: { id: project.id }, data: { status: "voice_pick" } });
   refresh();
 }
@@ -259,11 +300,7 @@ export async function voiceSaveTexts(token: string, formData: FormData) {
   const { project } = await ctx(token, "voice_script");
   const row = await approved(project.id);
   const plan = row.json as Plan;
-  plan.chapters.forEach((c, i) => {
-    const t = str(formData, `text_${i}`, 400);
-    c.voice = { text: t, on: formData.get(`on_${i}`) === "on" && Boolean(t) };
-  });
-  plan.subtitles = formData.get("subtitles") === "on"; // DEC-052: off unless the customer turns them on
+  readTexts(plan, formData);
   await db.editPlan.update({ where: { id: row.id }, data: { json: plan as object } });
   // a text that changed needs its recording again
   const reads = await db.scriptRead.findMany({ where: { projectId: project.id, status: "ok" } });
@@ -284,7 +321,11 @@ export async function voiceBackToTexts(token: string) {
 export async function readingDone(token: string) {
   const { project } = await ctx(token, "voice_reading");
   const row = await approved(project.id);
-  if ((await voicesMissing(project.id, row.json as Plan)).length) throw new Error("아직 녹음하지 않은 장이 있어요.");
+  // D8 (Tim 2026-12-13): the button is off until every chapter is read; a late tap just shows the screen again
+  if ((await voicesMissing(project.id, row.json as Plan)).length) {
+    refresh();
+    return;
+  }
   await db.project.update({ where: { id: project.id }, data: { status: "final_making" } });
   await logEvent(project.id, "clips_reading_done");
   refresh();
@@ -293,10 +334,8 @@ export async function readingDone(token: string) {
 // --- 10절 완성 확인 -----------------------------------------------------------------------------------
 export async function finalOk(token: string) {
   const { project } = await ctx(token, "clips_final_review");
-  await db.project.update({ where: { id: project.id }, data: { status: "delivered" } });
-  await addText(project.id, "video_ready");
-  await settleExtras(project.id);
-  await logEvent(project.id, "clips_final_ok");
+  // D6 (Tim 2026-12-13): the same finish as 7 days without an answer (lib/clips/clock.ts)
+  await finishClips(project.id, "customer");
   refresh();
 }
 
