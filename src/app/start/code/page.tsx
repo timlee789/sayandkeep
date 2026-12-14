@@ -22,7 +22,7 @@ async function CodeInner({ searchParams }: PageProps<"/start/code">) {
   return (
     <Shell who="시작하기" back={back ? "/start?back=1" : "/start"}>
       <GateDots n={1} back={back} />
-      <h1>문자로 온 번호 6자리를 넣어 주세요</h1>
+      <h1>문자로 온 확인 번호를 넣어 주세요</h1>
       <p className="k-mute" style={{ margin: 0 }}>{showPhone(phone)}(으)로 보냈어요{again ? " (다시 보냈어요)" : ""}.</p>
       {failed && <p className="k-warn">확인 번호를 다시 보내지 못했어요. 잠시 뒤에 다시 해 주세요.</p>}
       {testCode && (
