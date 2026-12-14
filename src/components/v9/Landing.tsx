@@ -3,8 +3,8 @@ import Link from "next/link";
 import { helpEmail, helpPhone } from "@/lib/customer";
 import { HelpButton } from "./Client";
 import { LandingFoot } from "./Promise";
-import { ServiceMenu } from "./ServiceMenu";
-import { MyVideosCard, MyVideosLink } from "./MyVideos";
+import { SameForAll, ServiceMenu } from "./ServiceMenu";
+import { MyVideosButton, MyVideosCard } from "./MyVideos";
 import { dollars } from "@/lib/customer";
 import { MAX_SCRIPT_SEC, MIN_SCRIPT_SEC, scriptPrice } from "@/lib/price";
 import { FIX_RULE } from "@/lib/extras";
@@ -22,6 +22,8 @@ import { FIX_RULE } from "@/lib/extras";
  * Then: no line above the steps or under the button, no maker card; "우리의 약속 보기" lives in [도움].
  * Tim 2026-12-11: the main page is the service menu (three services), picked here and started at once.
  * Then: no [시작하기] in the top bar (each card has one), nothing under the cards but the footer.
+ * Tim 2026-12-13: the page of Home 시안 v10 (Work _design/HomeAlbum_20261213) — title "말하고, 간직하세요", three
+ * coloured service panels with the sample as a video card, the price once in "세 가지 모두 같아요", a big [내 영상].
  */
 
 
@@ -58,36 +60,39 @@ const FAQ = [
 
 export async function Landing() {
   return (
-    <div className="L" data-k>
-      <header className="bar">
-        <div className="wrap">
-          <Link className="logo" href="/?home=1" aria-label="SayAndKeep 처음 화면">
-            Say<i>&amp;</i>Keep
-          </Link>
-          <span className="bar-r">
-            <span className="k" style={{ display: "contents" }}>
-              <Suspense fallback={null}>
-                <MyVideosLink />
-              </Suspense>
-              <HelpButton phone={helpPhone()} email={helpEmail()} more={<More />} />
-            </span>
+    <div className="H" data-k>
+      <header className="hv-top">
+        <Link className="hv-logo" href="/?home=1" aria-label="SayAndKeep 처음 화면">
+          Say<i>&amp;</i>Keep
+        </Link>
+        <span className="hv-top-r">
+          <Suspense fallback={null}>
+            <MyVideosButton />
+          </Suspense>
+          <span className="k" style={{ display: "contents" }}>
+            <HelpButton phone={helpPhone()} email={helpEmail()} more={<More />} />
           </span>
-        </div>
+        </span>
       </header>
 
       <main>
-        {/* Tim 2026-12-11: no title above — the menu starts the page */}
-        <div className="wrap svm-top">
-          <Suspense fallback={null}>
-            <span className="k" style={{ display: "contents" }}>
-              <MyVideosCard />
-            </span>
-          </Suspense>
-          <ServiceMenu />
-        </div>
-        <div className="wrap">
-          <LandingFoot />
-        </div>
+        {/* Tim 2026-12-13 (Home 시안 v08~v10): one title, the brand in words, and one line under it */}
+        <section className="hv-intro">
+          <h1>말하고, 간직하세요</h1>
+          <p>
+            YouTube에 올리고
+            <br />
+            가족에게 보낼 영상을 만들어요.
+          </p>
+        </section>
+        <Suspense fallback={null}>
+          <span className="k" style={{ display: "contents" }}>
+            <MyVideosCard />
+          </span>
+        </Suspense>
+        <ServiceMenu />
+        <SameForAll />
+        <LandingFoot />
       </main>
     </div>
   );

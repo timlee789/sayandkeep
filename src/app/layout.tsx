@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Noto_Serif_KR } from "next/font/google";
+import { Hahmlet, Nanum_Pen_Script, Noto_Serif_KR } from "next/font/google";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -10,12 +10,15 @@ export const metadata: Metadata = {
 
 /** UI 새 옷 (2026-12-05): serif titles on every phone (iPhones have no Korean serif of their own). */
 const serif = Noto_Serif_KR({ weight: ["700"], display: "swap", variable: "--font-serif", preload: false });
+/** Tim 2026-12-13 (Home 시안 v10): the first page's title (함렛) and the handwritten notes on the samples (나눔손글씨 펜). */
+const hahm = Hahmlet({ weight: ["600"], display: "swap", variable: "--font-hahm", preload: false });
+const pen = Nanum_Pen_Script({ weight: ["400"], display: "swap", variable: "--font-pen", preload: false });
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="ko" className={`h-full antialiased ${serif.variable}`} suppressHydrationWarning>
+    <html lang="ko" className={`h-full antialiased ${serif.variable} ${hahm.variable} ${pen.variable}`} suppressHydrationWarning>
       <head>
         {/* 큰 글씨: set before the first paint so the page does not jump from small to big letters. */}
         {/* A plain inline script runs at once (next/script's beforeInteractive waits for Next's own code). React prints a

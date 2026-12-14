@@ -1,46 +1,160 @@
+import type { CSSProperties, ReactNode } from "react";
 import { dollars } from "@/lib/customer";
-import { SERVICES, sampleYoutube } from "@/lib/services";
+import { SERVICES, sampleYoutube, type ServiceId } from "@/lib/services";
 import { FIX_CENTS, FREE_FIXES } from "@/lib/extras";
+import { MIN_SCRIPT_SEC, scriptPrice } from "@/lib/price";
 import { SamplePop } from "./SamplePop";
 import { Icon } from "./Icons";
 
 /**
  * Tim 2026-12-11: the main page shows the three services at once and starts the one picked.
- * Tim (then): "글로 된 설명이 너무 많아요" — each card is a picture, a name, what you bring → what you get as icon
- * chips, the voice as chips, the price in one line and one [시작하기]. The rules under the cards are four icons.
- * The next steps follow the service picked (project.service): no second choice of the kind, no 성우 in 2.
+ * Tim 2026-12-13 (Home 시안 v10, Work _design/HomeAlbum_20261213): each service is its own panel in its own colour
+ * (green, navy, brown) — a band with an icon, the name and what the video is made of; the sample as a video card
+ * (picture, ▶ bar, length) with handwritten notes on the picture saying what each part is; what to bring; one
+ * [시작하기]. No price on the panels: the box under them says the price once for all three.
  */
+
+/** Where the handwritten notes sit on each sample picture (percent of the picture), and the sample's length.
+ * They fit today's sample pictures (public/samples): a new sample needs new places. */
+type Note = { text: ReactNode; at: CSSProperties };
+type Arrow = { at: CSSProperties; box: string; d: string };
+const LOOK: Record<ServiceId, { icon: ReactNode; notes: Note[]; arrows: Arrow[]; sound: "voice" | "music"; length: string; says: string }> = {
+  story: {
+    icon: <path d="M4 20c2-1 3-3 4-6l8-8a2.1 2.1 0 0 1 3 3l-8 8c-3 1-5 2-6 4zM14 8l2 2" />,
+    notes: [
+      { text: <>이야기에 맞는<br />그림</>, at: { left: "4%", top: "6%" } },
+      { text: "자막", at: { left: "5%", top: "49%" } },
+    ],
+    arrows: [{ at: { left: "15%", top: "54%", width: "14%", height: "20%" }, box: "0 0 40 30", d: "M2 2 C 6 20, 20 26, 37 26 M30 21 L37 26 L30 30" }],
+    sound: "voice",
+    length: "0:49",
+    says: "이야기에 맞는 그림과 자막, 그리고 당신의 목소리로 만들어요.",
+  },
+  talk: {
+    icon: (
+      <>
+        <circle cx="10" cy="8" r="4" />
+        <path d="M3 21c1.2-3.8 3.8-6 7-6s5.8 2.2 7 6M18 6c1 1 1.5 2 1.5 3s-.5 2-1.5 3M20.5 4c1.6 1.6 2.3 3.2 2.3 5s-.7 3.4-2.3 5" />
+      </>
+    ),
+    notes: [
+      { text: "배경", at: { left: "4%", top: "6%" } },
+      { text: "큰 자막", at: { left: "16%", top: "28%" } },
+      { text: "말하는 나", at: { left: "28%", top: "76%" } },
+    ],
+    arrows: [{ at: { left: "54%", top: "72%", width: "16%", height: "12%" }, box: "0 0 40 20", d: "M2 12 C 14 4, 26 4, 38 10 M31 5 L38 10 L31 14" }],
+    sound: "voice",
+    length: "0:34",
+    says: "배경에 큰 자막, 말하는 당신의 모습과 당신의 목소리로 만들어요.",
+  },
+  clips: {
+    icon: (
+      <>
+        <circle cx="6" cy="7" r="3" />
+        <circle cx="6" cy="17" r="3" />
+        <path d="M8.5 8.5L20 18M8.5 15.5L20 6" />
+      </>
+    ),
+    notes: [
+      { text: "찍어 두신 영상", at: { left: "6%", top: "12%" } },
+      { text: "사진", at: { left: "62%", top: "30%" } },
+      { text: <>좋은 장면만 골라<br />한 편으로</>, at: { left: "8%", top: "58%" } },
+    ],
+    arrows: [],
+    sound: "music",
+    length: "준비 중",
+    says: "찍어 두신 영상과 사진에서 좋은 장면만 골라 배경 음악과 함께 한 편으로 만들어요.",
+  },
+};
+
+const SPEAKER = <path d="M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />;
+const MUSIC = (
+  <>
+    <path d="M9 18V5l11-2v13" />
+    <circle cx="6" cy="18" r="3" />
+    <circle cx="17" cy="16" r="3" />
+  </>
+);
+
+function Svg({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      {children}
+    </svg>
+  );
+}
+
+/** The picture with its notes, and the player bar under it. */
+function Shot({ id, img }: { id: ServiceId; img: string | null }) {
+  const look = LOOK[id];
+  return (
+    <>
+      <span className={`hv-shot${img ? "" : " empty"}`} aria-hidden>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {img && <img src={img} alt="" />}
+        {look.notes.map((n, i) => (
+          <span key={i} className="hv-note" style={n.at}>
+            {n.text}
+          </span>
+        ))}
+        {look.arrows.map((a, i) => (
+          <svg key={i} className="hv-arrow" style={a.at} viewBox={a.box} preserveAspectRatio="none">
+            <path d={a.d} />
+          </svg>
+        ))}
+      </span>
+      <span className="hv-bar" aria-hidden>
+        <span className="hv-pb">
+          <svg viewBox="0 0 24 24">
+            <path d="M6 4l14 8-14 8z" />
+          </svg>
+        </span>
+        <span className="hv-sound">
+          <Svg>{look.sound === "voice" ? SPEAKER : MUSIC}</Svg>
+          <span>{look.sound === "voice" ? "당신의 목소리" : "배경 음악"}</span>
+        </span>
+        <span className="hv-len">{look.length}</span>
+      </span>
+    </>
+  );
+}
+
 export function ServiceMenu({ id = "services" }: { id?: string }) {
   return (
-    <section id={id} className="svm" aria-label="영상 고르기">
-      <h2>YouTube 영상, 영상 메시지</h2>
-      <p className="svm-for">시니어를 위한</p>
-
-      <ol className="svm-list">
-        {SERVICES.map((s) => (
-          <li key={s.id} className="svm3">
-            {/* Tim 2026-12-11: left the sample (twice as big) and "$15부터" under it; right the name, what to bring, [시작하기] */}
-            <div className="svm3-left">
-              <div className="svm-pic">
-                {s.sample ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={s.sample.img} alt={`${s.name} 견본`} loading="lazy" />
-                ) : (
-                  <span className="svm-pic-icons" aria-hidden>
-                    <Icon name="film" />
-                    <Icon name="photo" />
-                  </span>
-                )}
-                <SamplePop as="play" name={s.name} youtube={sampleYoutube(s.id)} video={s.sample?.video ?? null} poster={s.sample?.img} />
+    <ol id={id} className="hv-menu" aria-label="영상 고르기">
+      {SERVICES.map((s) => {
+        const look = LOOK[s.id];
+        const yt = sampleYoutube(s.id);
+        return (
+          <li key={s.id} className={`hv-svc ${s.id}`}>
+            <div className="hv-head">
+              <span className="hv-ic">
+                <Svg>{look.icon}</Svg>
+              </span>
+              <div>
+                <h2>{s.name}</h2>
+                <p>{s.makeup}</p>
               </div>
-              <p className="svm3-price">
-                <b>{dollars(s.base)}</b>부터
-              </p>
             </div>
-            <div className="svm3-right">
-              <h3>{s.name}</h3>
-              <p className="svm3-label">준비할 것</p>
-              <ul className="svm3-needs">
+            <div className="hv-body">
+              {s.sample || yt ? (
+                <SamplePop
+                  name={s.name}
+                  youtube={yt}
+                  video={s.sample?.video ?? null}
+                  poster={s.sample?.img}
+                  className="hv-video"
+                  label={`${s.name} 견본 보기. ${look.says}`}
+                >
+                  <Shot id={s.id} img={s.sample?.img ?? null} />
+                </SamplePop>
+              ) : (
+                <div className="hv-video" role="img" aria-label={`${look.says} 견본 영상은 준비 중이에요.`}>
+                  <Shot id={s.id} img={null} />
+                </div>
+              )}
+              <p className="hv-need-h">준비하실 것</p>
+              <ul className="hv-needs">
                 {s.brings.map((c) => (
                   <li key={c.label}>
                     <Icon name={c.icon} />
@@ -48,45 +162,48 @@ export function ServiceMenu({ id = "services" }: { id?: string }) {
                   </li>
                 ))}
               </ul>
-              <SamplePop as="link" name={s.name} youtube={sampleYoutube(s.id)} video={s.sample?.video ?? null} poster={s.sample?.img} />
-              <a className="svm-go svm-own svm3-go" href={`/api/choose?service=${s.id}`}>
-                <b>시작하기</b>
+              <a className="hv-start" href={`/api/choose?service=${s.id}`}>
+                시작하기
               </a>
             </div>
           </li>
-        ))}
-      </ol>
+        );
+      })}
+    </ol>
+  );
+}
 
-      <ul className="svm-rules2">
-        <li>
-          <Icon name="clock" />
-          <span>
-            <b>3분 기본</b>
-            <small>더 길면 1분씩</small>
-          </span>
-        </li>
-        <li>
-          <Icon name="speaker" />
-          <span>
-            <b>목소리 같은 값</b>
-            <small>나 · 성우</small>
-          </span>
-        </li>
-        <li>
-          <Icon name="redo" />
-          <span>
-            <b>고치기 무료</b>
-            <small>{FREE_FIXES}번, 그 뒤 {dollars(FIX_CENTS)}</small>
-          </span>
-        </li>
-        <li>
-          <Icon name="shield" />
-          <span>
-            <b>전액 환불</b>
-            <small>만들기 전엔 언제든</small>
-          </span>
-        </li>
-      </ul>
+// Tim 2026-12-12: one price for every service ($25 up to 3 minutes, then $2 a minute)
+const BASE = dollars(scriptPrice("pictures", MIN_SCRIPT_SEC).cents);
+const PER_MIN = dollars(scriptPrice("pictures", MIN_SCRIPT_SEC + 60).cents - scriptPrice("pictures", MIN_SCRIPT_SEC).cents);
+
+/** Under the panels: what is the same for all three, once (Tim 2026-12-13: the price is said here only). */
+export function SameForAll() {
+  const rows: [ReactNode, string, string][] = [
+    [<g key="i"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></g>, "값", `3분까지 ${BASE}, 1분 늘 때마다 ${PER_MIN}`],
+    [<path key="i" d="M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7" />, "목소리", "내 목소리도, 성우 목소리도 같은 값"],
+    [<path key="i" d="M4 12a8 8 0 0 1 14-5.3M20 4v5h-5M20 12a8 8 0 0 1-14 5.3M4 20v-5h5" />, "고치기", `${FREE_FIXES}번까지 무료, 그 뒤 한 번에 ${dollars(FIX_CENTS)}`],
+    [<path key="i" d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM8.5 12l2.5 2.5 4.5-5" />, "환불", "그림을 그리기 전에는 언제든 전액"],
+  ];
+  return (
+    <section className="hv-facts" aria-labelledby="hv-facts-h">
+      <div className="hv-tri" aria-hidden>
+        <i />
+        <i />
+        <i />
+      </div>
+      <h2 id="hv-facts-h">세 가지 모두 같아요</h2>
+      <dl>
+        {rows.map(([icon, k, v]) => (
+          <div key={k}>
+            <span className="hv-fi">
+              <Svg>{icon}</Svg>
+            </span>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
     </section>
   );
 }
