@@ -9,8 +9,21 @@ if (/neon|vercel/i.test(process.env.DATABASE_URL ?? "")) {
 
 import { db } from "../db";
 import { openDraft } from "../customer";
-import { startKeep, keepInProgress, keepUsage } from "./story";
+import { startKeep, keepInProgress, keepUsage, registerKeepVoice } from "./story";
+import { keepKey, keepPut } from "./store";
+import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { KEPT, keepMonthlyLimit } from "./rules";
+
+// Recordings of these tests go to a throw-away folder (keep storage reads the env lazily); no R2 keys here.
+const dir = mkdtempSync(path.join(os.tmpdir(), "keep-story-test-"));
+process.env.UPLOAD_DIR = dir;
+delete process.env.R2_KEEP_ACCESS_KEY_ID;
+delete process.env.R2_KEEP_SECRET_ACCESS_KEY;
+delete process.env.VERCEL;
+test.after(() => rm(dir, { recursive: true, force: true }));
 
 const uniq = () => `T${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
@@ -72,4 +85,84 @@ test("keepInProgress ignores kept, hidden and canceled stories", async () => {
   assert.equal(await keepInProgress(a.id), null);
   const open = await db.project.create({ data: { ...base, code: uniq(), status: "telling" } });
   assert.equal((await keepInProgress(a.id))?.id, open.id);
+});
+
+async function keepStory() {
+  const a = await newAccount();
+  await startKeep(a.id);
+  const project = await db.project.findFirstOrThrow({ where: { accountId: a.id }, include: { participants: true } });
+  return { project, participant: project.participants[0] };
+}
+const stored = async (projectId: string, bytes = 100) => {
+  const key = keepKey(projectId, "audio/mp4");
+  await keepPut(key, new Uint8Array(bytes).fill(1), "audio/mp4");
+  return key;
+};
+
+test("registerKeepVoice: a key of another story is refused (400)", async () => {
+  const one = await keepStory();
+  const other = await keepStory();
+  const key = await stored(other.project.id);
+  assert.deepEqual(await registerKeepVoice(one.project.id, one.participant.id, key, "audio/mp4", 30), { error: "이 녹음은 이 이야기의 것이 아니에요.", status: 400 });
+  assert.equal(await db.telling.count({ where: { projectId: one.project.id } }), 0);
+});
+
+test("registerKeepVoice: a video story is refused (409)", async () => {
+  const a = await newAccount();
+  const p = await db.project.create({
+    data: { code: uniq(), flow: "v9", accountId: a.id, service: "story", status: "telling", participants: { create: { role: "subject", name: "x" } } },
+    include: { participants: true },
+  });
+  const key = await stored(p.id);
+  const r = await registerKeepVoice(p.id, p.participants[0].id, key, "audio/mp4", 30);
+  assert.ok("error" in r && r.status === 409);
+  assert.equal(await db.telling.count({ where: { projectId: p.id } }), 0);
+});
+
+test("registerKeepVoice: 1790 s so far and 30 s more is too long (413); a dropped part does not count", async () => {
+  const { project, participant } = await keepStory();
+  const mk = (durationSec: number, excluded = false) =>
+    db.telling.create({ data: { projectId: project.id, participantId: participant.id, kind: "voice", part: "story", durationSec, excluded } });
+  await mk(900);
+  await mk(890);
+  await mk(900, true);
+  const key = await stored(project.id);
+  assert.deepEqual(await registerKeepVoice(project.id, participant.id, key, "audio/mp4", 30), { error: "이 이야기는 녹음을 30분까지 받아요.", status: 413 });
+  assert.equal(await db.telling.count({ where: { projectId: project.id } }), 3);
+  const ok = await registerKeepVoice(project.id, participant.id, key, "audio/mp4", 20);
+  assert.ok("tellingId" in ok);
+});
+
+test("registerKeepVoice: nothing stored at the key, or an empty file, is refused (400)", async () => {
+  const { project, participant } = await keepStory();
+  const missing = keepKey(project.id, "audio/mp4");
+  const r1 = await registerKeepVoice(project.id, participant.id, missing, "audio/mp4", 10);
+  assert.ok("error" in r1 && r1.status === 400);
+  const empty = keepKey(project.id, "audio/mp4");
+  await keepPut(empty, new Uint8Array(0), "audio/mp4");
+  const r2 = await registerKeepVoice(project.id, participant.id, empty, "audio/mp4", 10);
+  assert.ok("error" in r2 && r2.status === 400);
+  assert.equal(await db.telling.count({ where: { projectId: project.id } }), 0);
+});
+
+test("registerKeepVoice: a story that is not being told any more is refused (409)", async () => {
+  const { project, participant } = await keepStory();
+  await db.project.update({ where: { id: project.id }, data: { status: "hearing" } });
+  const r = await registerKeepVoice(project.id, participant.id, await stored(project.id), "audio/mp4", 10);
+  assert.ok("error" in r && r.status === 409);
+});
+
+test("registerKeepVoice: a good recording makes one voice Telling holding the key", async () => {
+  const { project, participant } = await keepStory();
+  const key = await stored(project.id);
+  const r = await registerKeepVoice(project.id, participant.id, key, "audio/mp4;codecs=mp4a", 42.4);
+  assert.ok("tellingId" in r);
+  const t = await db.telling.findUniqueOrThrow({ where: { id: (r as { tellingId: string }).tellingId } });
+  assert.equal(t.audioPath, key);
+  assert.equal(t.kind, "voice");
+  assert.equal(t.part, "story");
+  assert.equal(t.durationSec, 42);
+  assert.equal(t.audioMime, "audio/mp4");
+  assert.equal(t.excluded, false);
+  assert.equal(await db.event.count({ where: { projectId: project.id, type: "telling" } }), 1);
 });

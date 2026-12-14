@@ -5,7 +5,6 @@ import { isKeepKey, keepInfo, keepLoad, keepPut } from "@/lib/keep/store";
  * Development only: stands in for the R2 signed links when no R2_KEEP_* keys are set (files go to local disk).
  * Never on Vercel.
  */
-export const runtime = "nodejs";
 
 function keyOf(parts: string[]): string | null {
   if (process.env.VERCEL) return null;

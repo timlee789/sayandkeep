@@ -114,7 +114,9 @@ export async function keepInfo(key: string): Promise<{ size: number; contentType
     const buf = await readFile(path.join(diskRoot(), key));
     return { size: buf.length, contentType: mimeOf(key) };
   } catch (e) {
-    if ((e as Error).message === "keep storage is not configured") throw e;
-    return null;
+    // Only "not there" is null. Anything else (R2 down, bad keys, not configured) must not look like a missing file.
+    const err = e as { name?: string; code?: string; $metadata?: { httpStatusCode?: number } };
+    if (err.$metadata?.httpStatusCode === 404 || err.name === "NotFound" || err.name === "NoSuchKey" || err.code === "ENOENT") return null;
+    throw e;
   }
 }
