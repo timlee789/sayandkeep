@@ -55,6 +55,9 @@ const NAME: Record<string, string> = {
   clips: "SayAndKeep 움직이는 장면 더",
 };
 
+/** +15555550142 → 15555550142@pay.sayandkeep.com (only so Stripe's page does not ask for an email). */
+export const standInEmail = (phone: string) => `${phone.replace(/\D/g, "") || "customer"}@pay.sayandkeep.com`;
+
 /** A Checkout page for one pending payment. Returns the URL to send the customer to. */
 export async function checkoutUrl(paymentId: string, phone: string, cancelPath: string) {
   const pay = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
@@ -66,7 +69,12 @@ export async function checkoutUrl(paymentId: string, phone: string, cancelPath: 
       client_reference_id: pay.id,
       metadata: { paymentId: pay.id },
       customer_creation: "always",
+      // Tim 2026-12-14: no email box — Stripe needs one, so a stand-in made from the phone is given (shown greyed, no typing).
+      // Stripe receipts do not reach it; the site and the text messages tell the customer instead.
+      customer_email: standInEmail(phone),
       phone_number_collection: { enabled: false },
+      // Tim 2026-12-14: no "save my info for faster checkout" (Link) box — it asked for a phone number again
+      wallet_options: { link: { display: "never" } },
       line_items: { 0: { quantity: 1, price_data: { currency: "usd", unit_amount: pay.amountCents, product_data: { name: NAME[pay.kind] ?? NAME.story } } } },
       // the card stays with Stripe for the extra fixes charged at the end (DEC-043)
       payment_intent_data: { setup_future_usage: "off_session", metadata: { paymentId: pay.id, phone } },
