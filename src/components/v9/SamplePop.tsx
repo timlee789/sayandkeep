@@ -1,29 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Sheet } from "./Client";
-import { Icon } from "./Icons";
 
 /**
- * Tim 2026-12-11: [견본 보기] on each service card opens the sample in a popup — the YouTube video when there is one
- * (youtube-nocookie, starts playing), else our own mp4. The ▶ on the card's picture opens the same popup.
+ * Tim 2026-12-11: the sample opens in a popup — the YouTube video when there is one (youtube-nocookie, starts
+ * playing), else our own mp4.
+ * Tim 2026-12-13 (Home 시안 v10): the whole video card on the first page is the button; its picture, the handwritten
+ * notes and the player bar come in as children.
  */
-/** as="play": the round ▶ over the card's picture; as="link": the [▶ 견본 보기] link in the card. */
-export function SamplePop({ name, youtube, video, poster, as }: { name: string; youtube: string | null; video: string | null; poster?: string; as: "play" | "link" }) {
+export function SamplePop({ name, youtube, video, poster, label, className, children }: { name: string; youtube: string | null; video: string | null; poster?: string; label: string; className?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   if (!youtube && !video) return null;
   return (
     <>
-      {as === "play" ? (
-        <button type="button" className="svm-play" onClick={() => setOpen(true)} aria-label={`${name} 견본 영상 보기`}>
-          <Icon name="play" />
-        </button>
-      ) : (
-        <button type="button" className="svm3-sample" onClick={() => setOpen(true)}>
-          <Icon name="play" />
-          견본 보기
-        </button>
-      )}
+      <button type="button" className={className} onClick={() => setOpen(true)} aria-label={label}>
+        {children}
+      </button>
       <Sheet open={open} onClose={() => setOpen(false)} center>
         <h3 style={{ margin: "0 0 10px" }}>{name} 견본</h3>
         <div className="svm-pop-video">
