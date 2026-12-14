@@ -39,7 +39,7 @@ Tim은 이 프로젝트를 두 곳에서 Claude와 함께 작업한다.
 - main 28b8b2f 배포 + 환경변수 뒤 다시 배포(READY, 런타임 오류 없음). Vercel: `SMS_PROVIDER=telnyx`, `TELNYX_VERIFY_PROFILE_ID`, `TELNYX_API_KEY`(Tim).
 - Telnyx Verify Profile SayAndKeep: 미국만, 하루 $10, 문자 문구 기본(영어). 코드 칸 4~8자리.
 - Stripe는 `STRIPE_SECRET_KEY`·`STRIPE_WEBHOOK_SECRET` 넣기 전엔 꺼짐(시험 결제 화면 그대로). 모두에게 열려면 `PILOT_CODE` 지우기.
-- 실제 문자 로그인은 아직 시험 못 함(Tim 휴대폰으로 시험 필요).
+- Tim 휴대폰으로 실제 문자 로그인 성공 확인.
 - 자세한 기록: vault `YouTubeStudioBiz/01_작업기록/2026-12-14_전화번호로그인_Stripe결제.md`
 
 ### 2026-12-13 · Mac — 배포: 가족 링크 기능 빼기
