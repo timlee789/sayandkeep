@@ -1,6 +1,7 @@
 import { db } from "../db";
 import { splitSentences, type Sentence } from "../story";
 import { KEEP, KEPT } from "./rules";
+import { isKeepKey } from "./store";
 
 /** One story on the shelf. */
 export type KeepItem = {
@@ -102,4 +103,21 @@ export async function keepEditText(projectId: string, text: string): Promise<boo
     }),
   ]);
   return true;
+}
+
+/**
+ * The storage key of a recording the shelf may hand out, or null (the route then answers 404, the same as for a missing one).
+ * Mirrors keepList: a voice recording of the story part, not left out, of a keep story, with a keep key.
+ */
+export function playableVoiceKey(t: { kind: string; part: string; excluded: boolean; audioPath: string | null; project: { service: string | null } } | null): string | null {
+  if (!t || t.kind !== "voice" || t.part !== "story" || t.excluded || t.project.service !== KEEP || !t.audioPath) return null;
+  return isKeepKey(t.audioPath) ? t.audioPath : null;
+}
+
+/** The PDF key is missing, or was made from another text version than the latest approved one (an earlier remake failed). */
+export function pdfIsStale(key: string | null, latestApprovedVersion: number | null): boolean {
+  if (!key) return true;
+  if (latestApprovedVersion === null) return false;
+  const m = /\/story-v(\d+)\.pdf$/.exec(key);
+  return !m || Number(m[1]) !== latestApprovedVersion;
 }

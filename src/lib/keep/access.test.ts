@@ -9,7 +9,7 @@ if (/neon|vercel/i.test(process.env.DATABASE_URL ?? "")) {
 
 import { db } from "../db";
 import { KEPT, notKeep } from "./rules";
-import { canSee, keepEditText, keepList } from "./access";
+import { canSee, keepEditText, keepList, pdfIsStale, playableVoiceKey } from "./access";
 
 async function newAccount() {
   const phone = `+1555019${String(Math.floor(Math.random() * 1e4)).padStart(4, "0")}${String(Date.now() % 1000).padStart(3, "0")}`;
@@ -136,4 +136,26 @@ test("keepEditText: same text, empty text, an unfinished story and keptAt", asyn
   const open = await story(a.id, { kept: false, text: "쓰는 중" });
   assert.equal(await keepEditText(open, "바뀐 글."), false);
   assert.equal(await db.draft.count({ where: { projectId: open } }), 1);
+});
+
+test("playableVoiceKey: only a voice, story part, not left out, keep story, keep key", () => {
+  const ok = { kind: "voice", part: "story", excluded: false, audioPath: "keep_p1/1-a.webm", project: { service: "keep" } };
+  assert.equal(playableVoiceKey(ok), "keep_p1/1-a.webm");
+  assert.equal(playableVoiceKey(null), null);
+  assert.equal(playableVoiceKey({ ...ok, excluded: true }), null);
+  assert.equal(playableVoiceKey({ ...ok, kind: "text" }), null);
+  assert.equal(playableVoiceKey({ ...ok, part: "fix" }), null);
+  assert.equal(playableVoiceKey({ ...ok, project: { service: null } }), null);
+  assert.equal(playableVoiceKey({ ...ok, project: { service: "clips" } }), null);
+  assert.equal(playableVoiceKey({ ...ok, audioPath: "r2_x/1.webm" }), null);
+  assert.equal(playableVoiceKey({ ...ok, audioPath: null }), null);
+});
+
+test("pdfIsStale: no key, or a key of another version, is stale", () => {
+  assert.equal(pdfIsStale(null, 1), true);
+  assert.equal(pdfIsStale("keep_p/story-v1.pdf", 1), false);
+  assert.equal(pdfIsStale("keep_p/story-v1.pdf", 2), true);
+  assert.equal(pdfIsStale("keep_p/story-v12.pdf", 2), true);
+  assert.equal(pdfIsStale("keep_p/other.pdf", 2), true);
+  assert.equal(pdfIsStale("keep_p/story-v1.pdf", null), false);
 });
