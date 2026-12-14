@@ -35,6 +35,13 @@ Tim은 이 프로젝트를 두 곳에서 Claude와 함께 작업한다.
 
 ## 작업 기록 (최신이 위)
 
+### 2026-12-14 · Mac — 배포: 전화번호+문자 코드 로그인(Telnyx), Stripe 결제 코드
+- main 28b8b2f 배포 + 환경변수 뒤 다시 배포(READY, 런타임 오류 없음). Vercel: `SMS_PROVIDER=telnyx`, `TELNYX_VERIFY_PROFILE_ID`, `TELNYX_API_KEY`(Tim).
+- Telnyx Verify Profile SayAndKeep: 미국만, 하루 $10, 문자 문구 기본(영어). 코드 칸 4~8자리.
+- Stripe는 `STRIPE_SECRET_KEY`·`STRIPE_WEBHOOK_SECRET` 넣기 전엔 꺼짐(시험 결제 화면 그대로). 모두에게 열려면 `PILOT_CODE` 지우기.
+- 실제 문자 로그인은 아직 시험 못 함(Tim 휴대폰으로 시험 필요).
+- 자세한 기록: vault `YouTubeStudioBiz/01_작업기록/2026-12-14_전화번호로그인_Stripe결제.md`
+
 ### 2026-12-13 · Mac — 배포: 가족 링크 기능 빼기
 - Tim 지시로 가족 링크 기능을 모두 뺌(YouTube 설명의 /r/ 링크, 가족 방문 화면, [가족에게 보내기], FAQ, 문자 문구, 관리자 숫자). main ec7f393 배포 READY, 런타임 오류 없음.
 - 옛 /r/코드 링크는 첫 화면으로 감. 첫 화면 큰 글씨 "가족에게 보낼 영상"은 Tim 확정 디자인이라 그대로.
