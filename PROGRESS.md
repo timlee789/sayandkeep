@@ -38,7 +38,7 @@ Tim은 이 프로젝트를 두 곳에서 Claude와 함께 작업한다.
 ### 2026-12-14 · Mac — 배포: 전화번호+문자 코드 로그인(Telnyx), Stripe 결제 코드
 - main 28b8b2f 배포 + 환경변수 뒤 다시 배포(READY, 런타임 오류 없음). Vercel: `SMS_PROVIDER=telnyx`, `TELNYX_VERIFY_PROFILE_ID`, `TELNYX_API_KEY`(Tim).
 - Telnyx Verify Profile SayAndKeep: 미국만, 하루 $10, 문자 문구 기본(영어). 코드 칸 4~8자리.
-- Stripe 켜짐(실제 모드): 키 두 개 넣고 다시 배포. Webhook `https://www.sayandkeep.com/api/stripe/webhook`(www 필수, 이벤트 completed·async_payment_succeeded). 테스트 모드(sandbox)에서 결제·환불·webhook 성공(Claude 로컬 시험, 2026-12-14). **지금 Vercel은 sandbox 키** — 손님 받기 전에 live 키로 되돌리고 다시 배포. 모두에게 열려면 `PILOT_CODE` 지우기.
+- Stripe 켜짐(실제 모드): 키 두 개 넣고 다시 배포. Webhook `https://www.sayandkeep.com/api/stripe/webhook`(www 필수, 이벤트 completed·async_payment_succeeded). 테스트 모드(sandbox)에서 결제·환불·webhook 성공(Claude 로컬 시험, 2026-12-14). **지금 Vercel은 sandbox 키** — Tim 결정(2026-12-14): 며칠 sandbox로 시험한 뒤 Tim이 live 키로 바꿈(바꾸면 다시 배포). 결제 창 이메일 칸 없앰(전화번호로 만든 대신 주소, 영수증 메일 없음)·Link 체크 없앰: main e5ee1bd 배포. 모두에게 열려면 `PILOT_CODE` 지우기.
 - Tim 휴대폰으로 실제 문자 로그인 성공 확인.
 - 자세한 기록: vault `YouTubeStudioBiz/01_작업기록/2026-12-14_전화번호로그인_Stripe결제.md`
 
