@@ -35,6 +35,11 @@ Tim은 이 프로젝트를 두 곳에서 Claude와 함께 작업한다.
 
 ## 작업 기록 (최신이 위)
 
+### 2026-12-14 · Mac — 사이트를 모두에게 엶 (PILOT_CODE 지움)
+- Tim 요청·결정: Vercel `PILOT_CODE` 삭제(CLI) → 다시 배포 dpl_3icmiS91 READY. /, /start, /new 모두 시범 코드 없이 200, /start는 전화번호 화면.
+- **주의(Tim이 알고 결정):** Stripe는 아직 sandbox 키 → 누구나 시험 카드 4242로 '결제'하고 영상을 만들 수 있음(AI·목소리·문자 비용은 실제). live 키로 바꾸면 해결.
+- 다시 닫으려면 Vercel에 `PILOT_CODE`(Sensitive, Production) 다시 넣고 다시 배포. 초대 링크(/i/…)와 시범 무료 계정은 그대로.
+
 ### 2026-12-14 · Mac — 배포: 전화번호+문자 코드 로그인(Telnyx), Stripe 결제 코드
 - main 28b8b2f 배포 + 환경변수 뒤 다시 배포(READY, 런타임 오류 없음). Vercel: `SMS_PROVIDER=telnyx`, `TELNYX_VERIFY_PROFILE_ID`, `TELNYX_API_KEY`(Tim).
 - Telnyx Verify Profile SayAndKeep: 미국만, 하루 $10, 문자 문구 기본(영어). 코드 칸 4~8자리.
