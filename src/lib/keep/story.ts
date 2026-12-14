@@ -98,3 +98,22 @@ export async function makeKeepPdf(projectId: string): Promise<string> {
   await db.project.update({ where: { id: projectId }, data: { keepPdfKey: key } });
   return key;
 }
+
+/**
+ * [이대로 간직하기]: the text being read becomes the kept text. The latest customer_review Draft is approved, other ones
+ * being read are superseded, and the story is `kept` with the day it was kept (the PDF prints that day, so this comes before makeKeepPdf).
+ * Already kept: nothing happens. No text to keep: throws. (approveText is for videos — its 10 minute check and next steps do not apply here.)
+ */
+export async function keepApprove(projectId: string): Promise<void> {
+  const project = await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { status: true } });
+  if (project.status === KEPT) return;
+  const draft = await db.draft.findFirst({ where: { projectId, status: "customer_review" }, orderBy: { version: "desc" }, select: { id: true, version: true } });
+  if (!draft) throw new Error("간직할 글이 없어요.");
+  const now = new Date();
+  await db.$transaction([
+    db.draft.updateMany({ where: { projectId, id: { not: draft.id }, status: "customer_review" }, data: { status: "superseded" } }),
+    db.draft.update({ where: { id: draft.id }, data: { status: "approved", approvedAt: now } }),
+    db.project.update({ where: { id: projectId }, data: { status: KEPT, keptAt: now } }),
+  ]);
+  await logEvent(projectId, "kept", { version: draft.version });
+}

@@ -8,8 +8,8 @@ if (/neon|vercel/i.test(process.env.DATABASE_URL ?? "")) {
 }
 
 import { db } from "../db";
-import { openDraft } from "../customer";
-import { startKeep, keepInProgress, keepUsage, registerKeepVoice, makeKeepPdf, keepPdfInput } from "./story";
+import { openDraft, NEEDS_YOU } from "../customer";
+import { startKeep, keepInProgress, keepUsage, registerKeepVoice, makeKeepPdf, keepPdfInput, keepApprove } from "./story";
 import { keepKey, keepPut, keepLoad } from "./store";
 import { mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -204,4 +204,45 @@ test("keepPdfInput: the date is Project.keptAt, not the time of making; makeKeep
   await db.draft.create({ data: { projectId: project.id, version: 1, status: "approved", kind: "own", title: "t", createdBy: "ai", checks: [], paragraphs: { create: [{ order: 1, text: "가나다", sources: [], showingIds: [] }] } } });
   const key = await makeKeepPdf(project.id);
   assert.equal((await keepLoad(key)).subarray(0, 4).toString(), "%PDF");
+});
+
+const review = (projectId: string, version: number, status: string, title = "제목") =>
+  db.draft.create({ data: { projectId, version, status, kind: "own", title, createdBy: "ai", checks: [], paragraphs: { create: [{ order: 1, text: `${title} 문단입니다.`, sources: [], showingIds: [] }] } } });
+
+test("keepApprove: the latest review text is approved, others superseded, story is kept with a date, event logged; not a draft, not waiting for the customer", async () => {
+  const { project } = await keepStory();
+  await db.project.update({ where: { id: project.id }, data: { status: "own_review" } });
+  await review(project.id, 1, "superseded");
+  await review(project.id, 2, "customer_review");
+  await review(project.id, 3, "customer_review");
+  const before = Date.now();
+  await keepApprove(project.id);
+  const p = await db.project.findUniqueOrThrow({ where: { id: project.id } });
+  assert.equal(p.status, KEPT);
+  assert.ok(p.keptAt && p.keptAt.getTime() >= before - 1000);
+  const drafts = await db.draft.findMany({ where: { projectId: project.id }, orderBy: { version: "asc" } });
+  assert.deepEqual(drafts.map((d) => d.status), ["superseded", "superseded", "approved"]);
+  assert.ok(drafts[2].approvedAt);
+  assert.equal(await db.event.count({ where: { projectId: project.id, type: "kept" } }), 1);
+  // not the story "still being written", and not one that waits for the customer (customer.ts homeFor)
+  assert.equal(await openDraft(p.accountId!), null);
+  assert.equal(NEEDS_YOU.includes(p.status), false);
+  assert.equal(await keepInProgress(p.accountId!), null);
+});
+
+test("keepApprove: already kept does nothing; no review text throws and changes nothing", async () => {
+  const { project } = await keepStory();
+  await db.project.update({ where: { id: project.id }, data: { status: "own_review" } });
+  await assert.rejects(keepApprove(project.id));
+  assert.equal((await db.project.findUniqueOrThrow({ where: { id: project.id } })).status, "own_review");
+  await review(project.id, 1, "customer_review");
+  await keepApprove(project.id);
+  const first = await db.project.findUniqueOrThrow({ where: { id: project.id } });
+  await review(project.id, 2, "customer_review");
+  await keepApprove(project.id);
+  const again = await db.project.findUniqueOrThrow({ where: { id: project.id } });
+  assert.equal(again.keptAt?.getTime(), first.keptAt?.getTime());
+  assert.equal(await db.event.count({ where: { projectId: project.id, type: "kept" } }), 1);
+  assert.equal((await db.draft.findMany({ where: { projectId: project.id, status: "approved" } })).length, 1);
+  assert.equal((await db.draft.findFirstOrThrow({ where: { projectId: project.id, version: 2 } })).status, "customer_review");
 });

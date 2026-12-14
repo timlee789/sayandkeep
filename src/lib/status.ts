@@ -42,6 +42,7 @@ export const STATUS: Record<string, { label: string; next: "customer" | "tim" | 
   pictures_tim_review: { label: "장면 그림 Tim 확인 대기 (다시 그릴 것 고르고 고객에게 보내기)", next: "tim" },
   pictures_review: { label: `고객이 장면 그림 보는 중 (${PICTURE_HOURS}시간)`, next: "customer" },
   delivered: { label: "완성 · 문자로 보냄", next: "wait" },
+  kept: { label: "간직함", next: "wait" },
   // Customer UI v9 (design v9)
   hearing: { label: "받아쓰기·안 들린 곳 찾는 중", next: "wait" },
   hearing_failed: { label: "받아쓰기 실패 (Tim 확인)", next: "tim" },

@@ -1,12 +1,14 @@
 import { db } from "@/lib/db";
 import type { resolveToken } from "@/lib/access";
-import { Shell } from "@/components/v9/Shell";
+import { Shell, Waiting, type Back } from "@/components/v9/Shell";
 import { ConfirmButton, Submit } from "@/components/v9/Client";
 import { AutoRefresh, Recorder } from "@/components/v9/Recorder";
-import { storySeconds } from "@/lib/story";
-import { KEEP_STORY_MAX_SEC, KEEP_TAKE_MAX_SEC } from "@/lib/keep/rules";
-import { dropLastStory } from "../v9actions";
-import { keepDoneTelling } from "../keepActions";
+import { readingText, storySeconds } from "@/lib/story";
+import { KEEP_STORY_MAX_SEC, KEEP_TAKE_MAX_SEC, KEPT } from "@/lib/keep/rules";
+import { backTelling, backUnclear, dropLastStory, tryAgain } from "../v9actions";
+import { keepDoneTelling, keepSaveText } from "../keepActions";
+import { TextStage } from "./TextReview";
+import { EditText } from "./EditText";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 
@@ -19,19 +21,79 @@ const spoken = (sec: number | null) => {
 
 /**
  * 말씀만 하세요 (keep): the screens of the fourth service. No step map, no prices, no payment words (it is free).
- * This file holds the recording screen; the screens after [다 했어요] come with the next tasks.
+ * The recording screen, the waiting and unclear-words screens, the text check, and "간직했어요".
  */
 export async function V9Keep({ token, found }: { token: string; found: Found; sp: Record<string, string | string[] | undefined> }) {
   const { project, participant } = found;
   const who = `${participant.name && participant.name !== "고객" ? `${participant.name}님의` : "나의"} 이야기`;
 
-  if (project.status !== "telling") {
-    return (
-      <Shell who={who} back="/keep">
+  const status = project.status;
+  if (status !== "telling") {
+    const frame = (children: React.ReactNode, back: Back = "/keep") => (
+      <Shell who={who} back={back}>
+        {children}
+      </Shell>
+    );
+
+    // [다 했어요] was pressed: the words are being written down (the screen moves on by itself)
+    if (status === "hearing" || status === "own_making") {
+      return frame(
+        <>
+          <AutoRefresh every={4000} />
+          <Waiting title="말씀을 글로 옮기고 있어요" body="1분쯤 걸려요." />
+        </>,
+      );
+    }
+    if (status === "hearing_failed") {
+      return frame(
+        <>
+          <Waiting icon="🙏" title="글로 옮기다 문제가 생겼어요" body="말씀은 그대로 저장돼 있어요. [다시 해 보기]를 눌러 주세요. 그래도 안 되면 담당자가 고쳐서 알려 드려요." />
+          <form action={tryAgain.bind(null, token)} style={{ marginTop: 18 }}>
+            <Submit className="k-btn k-primary">다시 해 보기</Submit>
+          </form>
+        </>,
+      );
+    }
+    // what was not heard: the same check card the video services use
+    if (status === "unclear") {
+      return <TextStage token={token} found={found} frame={(children) => frame(children, backUnclear.bind(null, token))} />;
+    }
+    if (status === "own_review") {
+      const own = await readingText(project.id);
+      if (!own) return frame(<><AutoRefresh every={4000} /><Waiting title="말씀을 글로 옮기고 있어요" body="1분쯤 걸려요." /></>);
+      return frame(
+        <>
+          <h1>말씀하신 이야기예요</h1>
+          <EditText
+            title={own.title}
+            initial={own.paragraphs.map((p) => p.text).join("\n\n")}
+            choices={[{ label: "이대로 간직하기", action: keepSaveText.bind(null, token), primary: true }]}
+          />
+        </>,
+        backTelling.bind(null, token),
+      );
+    }
+    if (status === KEPT) {
+      const title = (await db.draft.findFirst({ where: { projectId: project.id, status: "approved" }, orderBy: { version: "desc" }, select: { title: true } }))?.title.trim();
+      return frame(
+        <>
+          <h1>간직했어요</h1>
+          {title && <p className="k-lead">‘{title}’</p>}
+          <div className="k-stack" style={{ marginTop: 16 }}>
+            <a className="k-btn k-primary" href="/keep">내 이야기 보관함</a>
+            {/* Task 8 turns this into the family link; until then it goes to the list */}
+            <a className="k-btn k-white" href="/keep">가족에게 보내기</a>
+            <a className="k-btn k-white" href="/api/keep/start">다른 이야기 하기</a>
+          </div>
+        </>,
+      );
+    }
+    return frame(
+      <>
         <h1>잠시만 기다려 주세요</h1>
         <p className="k-mute">곧 이어서 보여 드릴게요.</p>
         <AutoRefresh />
-      </Shell>
+      </>,
     );
   }
 
