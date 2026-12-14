@@ -22,15 +22,9 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 
 const PackSchema = z.object({ titles: z.array(z.string()), description: z.string() });
 
-/**
- * Tim 2026-12-12 시범 숫자: the description ends with a link for the family (/r/<code>). Opening it is counted
- * (family_visit) and it offers "우리 부모님도 만들고 싶어요" (family_wants).
- */
-export const familyLink = (projectId: string) => `${(process.env.SITE_URL ?? "https://sayandkeep.com").replace(/\/$/, "")}/r/${projectId.slice(-10)}`;
-
+// Tim 2026-12-13: no family link at the end of the description any more (the family-link feature is gone)
 async function titlesAndDescription(projectId: string, topic: string, text: string) {
-  const pack = await titlesAndDescriptionOnly(projectId, topic, text);
-  return { ...pack, description: `${pack.description.trim()}\n\n우리 부모님 이야기도 영상으로 남기기: ${familyLink(projectId)}` };
+  return titlesAndDescriptionOnly(projectId, topic, text);
 }
 
 async function titlesAndDescriptionOnly(projectId: string, topic: string, text: string) {
