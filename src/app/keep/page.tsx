@@ -1,12 +1,14 @@
 import { Suspense, type CSSProperties } from "react";
 import { redirect } from "next/navigation";
 import { Opening, Shell } from "@/components/v9/Shell";
+import { KeepShare } from "@/components/v9/KeepShare";
 import { ConfirmButton, Submit } from "@/components/v9/Client";
 import { currentAccountOnce } from "@/lib/customer";
 import { keepList, type KeepItem } from "@/lib/keep/access";
+import { familyLinkFor, familyUrl } from "@/lib/keep/family";
 import { KEPT } from "@/lib/keep/rules";
 import { keepInProgress, keepUsage } from "@/lib/keep/story";
-import { hideKeep, renameKeepForm, setFamilyHidden } from "./actions";
+import { hideKeep, renameKeepForm, renewFamily, setFamilyHidden } from "./actions";
 import { KeepPlayer } from "./KeepPlayer";
 
 /** 내 이야기 보관함 (설계서 4.5): the owner's kept stories. Login needed. */
@@ -23,7 +25,9 @@ const minutes = (sec: number) => `${Math.max(1, Math.round(sec / 60))}분`;
 async function KeepInner({ full }: { full: boolean }) {
   const a = await currentAccountOnce();
   if (!a) redirect("/start");
-  const [items, usage, open] = await Promise.all([keepList(a.id, { forFamily: false }), keepUsage(a.id), keepInProgress(a.id)]);
+  // the family address is made while the page is drawn: the share sheet must open inside the tap, with no waiting before it
+  const [items, usage, open, code] = await Promise.all([keepList(a.id, { forFamily: false }), keepUsage(a.id), keepInProgress(a.id), familyLinkFor(a.id)]);
+  const link = familyUrl(code);
   const kept = items.filter((x) => x.status === KEPT);
   return (
     <Shell who="내 이야기 보관함" back="/my">
@@ -48,7 +52,22 @@ async function KeepInner({ full }: { full: boolean }) {
           모든 이야기를 한 권으로 받기 (PDF)
         </a>
       )}
-      {/* Task 8: [가족에게 보내기] (가족 링크 · 링크 새로 만들기) goes here */}
+      <div className="k-stack" style={{ marginTop: 12, alignItems: "stretch" }}>
+        <KeepShare url={link} />
+        <details style={{ alignSelf: "flex-start" }}>
+          <summary className="k-tlink">가족 링크</summary>
+          <p className="k-mute k-small" style={{ wordBreak: "break-all", userSelect: "all" }}>{link}</p>
+          <ConfirmButton
+            className="k-tlink"
+            label="링크 새로 만들기"
+            title="링크를 새로 만들까요?"
+            body="지금 링크는 더 이상 열리지 않아요. 새 링크를 다시 보내셔야 해요."
+            yes="네, 새로 만들게요"
+            no="그대로 둘게요"
+            action={renewFamily}
+          />
+        </details>
+      </div>
       <p className="k-mute" style={{ textAlign: "center", marginTop: 18 }}>언제든 녹음과 글을 받으실 수 있어요.</p>
     </Shell>
   );

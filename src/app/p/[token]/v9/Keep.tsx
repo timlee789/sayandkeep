@@ -1,9 +1,11 @@
 import { db } from "@/lib/db";
 import type { resolveToken } from "@/lib/access";
 import { Shell, Waiting, type Back } from "@/components/v9/Shell";
+import { KeepShare } from "@/components/v9/KeepShare";
 import { ConfirmButton, Submit } from "@/components/v9/Client";
 import { AutoRefresh, Recorder } from "@/components/v9/Recorder";
 import { readingText, storySeconds } from "@/lib/story";
+import { familyLinkFor, familyUrl } from "@/lib/keep/family";
 import { KEEP_STORY_MAX_SEC, KEEP_TAKE_MAX_SEC, KEPT } from "@/lib/keep/rules";
 import { backTelling, backUnclear, dropLastStory, tryAgain } from "../v9actions";
 import { keepDoneTelling, keepSaveText } from "../keepActions";
@@ -75,14 +77,15 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
     }
     if (status === KEPT) {
       const title = (await db.draft.findFirst({ where: { projectId: project.id, status: "approved" }, orderBy: { version: "desc" }, select: { title: true } }))?.title.trim();
+      // known while drawing: the share sheet must open inside the tap
+      const link = project.accountId ? familyUrl(await familyLinkFor(project.accountId)) : null;
       return frame(
         <>
           <h1>간직했어요</h1>
           {title && <p className="k-lead">‘{title}’</p>}
           <div className="k-stack" style={{ marginTop: 16 }}>
             <a className="k-btn k-primary" href="/keep">내 이야기 보관함</a>
-            {/* Task 8 turns this into the family link; until then it goes to the list */}
-            <a className="k-btn k-white" href="/keep">가족에게 보내기</a>
+            {link ? <KeepShare url={link} className="k-btn k-white" /> : <a className="k-btn k-white" href="/keep">가족에게 보내기</a>}
             <a className="k-btn k-white" href="/api/keep/start">다른 이야기 하기</a>
           </div>
         </>,

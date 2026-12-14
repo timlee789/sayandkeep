@@ -9,6 +9,7 @@ if (/neon|vercel/i.test(process.env.DATABASE_URL ?? "")) {
 
 import { db } from "../db";
 import { KEPT, notKeep } from "./rules";
+import { familyLinkFor, renewFamilyLink } from "./family";
 import { canSee, keepEditText, keepList, pdfIsStale, playableVoiceKey } from "./access";
 
 async function newAccount() {
@@ -97,6 +98,30 @@ test("canSee: the owner only; a hidden or non-keep story is not seen", async () 
   assert.equal(await canSee({ accountId: a.id }, id), false);
   const video = await project(a.id, null);
   assert.equal(await canSee({ accountId: a.id }, video.id), false);
+});
+
+test("canSee by family code: only the kept, family-visible, not-removed stories of that link's account", async () => {
+  const a = await newAccount();
+  const b = await newAccount();
+  const code = await familyLinkFor(a.id);
+  const f = { familyCode: code };
+  const shown = await story(a.id);
+  assert.equal(await canSee(f, shown), true);
+  const famHidden = await story(a.id);
+  await db.project.update({ where: { id: famHidden }, data: { familyHidden: true } });
+  assert.equal(await canSee(f, famHidden), false);
+  const removed = await story(a.id);
+  await db.project.update({ where: { id: removed }, data: { hiddenAt: new Date() } });
+  assert.equal(await canSee(f, removed), false);
+  assert.equal(await canSee(f, await story(a.id, { kept: false })), false);
+  assert.equal(await canSee(f, (await project(a.id, null)).id), false);
+  assert.equal(await canSee(f, await story(b.id)), false); // another account's story
+  assert.equal(await canSee(f, "no-such-id"), false);
+  assert.equal(await canSee({ familyCode: "no-such-code-no-such-code-x" }, shown), false);
+  // a renewed link: the old code sees nothing, the new one sees the story
+  const fresh = await renewFamilyLink(a.id);
+  assert.equal(await canSee(f, shown), false);
+  assert.equal(await canSee({ familyCode: fresh }, shown), true);
 });
 
 test("NULL trap: notKeep finds an old story whose service is NULL, and not the keep story", async () => {

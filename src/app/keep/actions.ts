@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { currentAccount } from "@/lib/customer";
 import { keepEditText } from "@/lib/keep/access";
+import { renewFamilyLink } from "@/lib/keep/family";
 import { KEEP, KEPT } from "@/lib/keep/rules";
 import { makeKeepPdf } from "@/lib/keep/story";
 
@@ -57,5 +58,13 @@ export async function setFamilyHidden(id: string, hidden: boolean) {
 export async function hideKeep(id: string) {
   await mine(id);
   await db.project.update({ where: { id }, data: { hiddenAt: new Date() } });
+  refresh();
+}
+
+/** [링크 새로 만들기]: the old family link stops at once and a new one is made. Owner only (the logged-in account). */
+export async function renewFamily() {
+  const a = await currentAccount();
+  if (!a) throw new Error("먼저 들어와 주세요.");
+  await renewFamilyLink(a.id);
   refresh();
 }

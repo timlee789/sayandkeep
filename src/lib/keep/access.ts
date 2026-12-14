@@ -1,5 +1,6 @@
 import { db } from "../db";
 import { splitSentences, type Sentence } from "../story";
+import { resolveFamily } from "./family";
 import { KEEP, KEPT } from "./rules";
 import { isKeepKey } from "./store";
 
@@ -57,8 +58,19 @@ export async function keepList(accountId: string, opts: { forFamily: boolean }):
   });
 }
 
-/** May this person open this keep story's files? The owner, for a story that is not removed. (A family link is added in Task 8.) */
-export async function canSee(who: { accountId: string }, projectId: string): Promise<boolean> {
+/**
+ * May this person open this keep story's files?
+ * The owner: a story of theirs that is not removed.
+ * A family code: exactly the stories keepList(…, { forFamily: true }) shows — the link not revoked, the story of that link's
+ * account, kept, not hidden from the family, not removed.
+ */
+export async function canSee(who: { accountId: string } | { familyCode: string }, projectId: string): Promise<boolean> {
+  if ("familyCode" in who) {
+    const fam = await resolveFamily(who.familyCode);
+    if (!fam) return false;
+    const p = await db.project.findFirst({ where: { id: projectId, accountId: fam.accountId, service: KEEP, status: KEPT, familyHidden: false, hiddenAt: null }, select: { id: true } });
+    return Boolean(p);
+  }
   const p = await db.project.findFirst({ where: { id: projectId, accountId: who.accountId, service: KEEP, hiddenAt: null }, select: { id: true } });
   return Boolean(p);
 }
