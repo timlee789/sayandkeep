@@ -86,9 +86,10 @@ export async function Landing() {
         <section className="hv-intro">
           <h1>말하고, 간직하세요</h1>
           <p>
-            YouTube에 올리고
+            {/* Tim 2026-12-15 */}
+            간직한 이야기를 영상으로 만들어
             <br />
-            가족에게 보낼 영상을 만들어요.
+            YouTube에 올리고 가족에게 보내세요.
           </p>
         </section>
         <Suspense fallback={null}>
