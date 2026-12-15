@@ -10,7 +10,7 @@ if (/neon|vercel/i.test(process.env.DATABASE_URL ?? "")) {
 import { createHash } from "node:crypto";
 import { db } from "./db";
 import { norm } from "./draft";
-import { approveAuto, claimScenario, estimateSec, fullTextSec, generateScenario, heardReport, missingSentences, putBackMissing, runScenarioChecks, SCENARIO_STALE_MS, staleScenarios, systemFor, writerContent, type SceneRow } from "./scenario";
+import { approveAuto, claimScenario, estimateSec, fullTextSec, generateScenario, heardReport, putBackMissing, runScenarioChecks, SCENARIO_STALE_MS, staleScenarios, systemFor, writerContent, type SceneRow } from "./scenario";
 
 type Opt = { steps7?: boolean; leaveOut?: string[]; voices?: string[]; max?: number; kind?: string; reader?: string; title?: string };
 /** The material of a story, as material() makes it: one string per paragraph. */
@@ -31,7 +31,10 @@ const card = (text: string) => scene("", { sound: "music", method: "title_card",
 /** Everything heard, in order. */
 const heard = (rows: SceneRow[]) => rows.map((r) => (r.sound === "original" ? r.originalQuote : r.narration)).filter(Boolean).join(" ");
 const check = (rows: SceneRow[], sm: ReturnType<typeof story>, name: string, targetSec = 600) => runScenarioChecks(rows, sm, targetSec).find((c) => c.name === name);
-const missing = (sm: ReturnType<typeof story>, rows: SceneRow[]) => missingSentences(sm.p, rows, sm.m.leaveOut.flatMap((x) => x.words));
+const missing = (sm: ReturnType<typeof story>, rows: SceneRow[]) => heardReport(sm.p, rows, sm.m.leaveOut.flatMap((x) => x.words)).missing;
+
+/** The one check of what is heard (7-step stories). */
+const WHOLE = "글 그대로 한 번씩";
 
 const A = "어릴 때 우리 집은 바닷가에 있었어요.";
 const B = "아버지는 새벽마다 배를 타고 나가셨어요.";
@@ -50,7 +53,7 @@ test("a complete 3,500-syllable scenario passes every check", () => {
   assert.ok(rows.filter((r) => r.method !== "title_card").length <= sm.maxPictures);
   const checks = runScenarioChecks(rows, sm, 600);
   assert.deepEqual(checks.filter((c) => !c.ok), []);
-  assert.ok(checks.some((c) => c.name === "빠진 문장"));
+  assert.ok(checks.some((c) => c.name === WHOLE));
   // nothing is added to a complete scenario
   assert.deepEqual(putBackMissing(rows, sm), rows);
 });
@@ -64,7 +67,7 @@ test("one sentence missing is found, whatever the spacing and punctuation", () =
   const sm = story([`${A} ${B}`, `${C} ${D}`]);
   const rows = [scene("어릴 때 우리 집은, 바닷가에  있었어요"), scene(`${C} ${D}`)];
   assert.deepEqual(missing(sm, rows), [B]);
-  const c = check(rows, sm, "빠진 문장");
+  const c = check(rows, sm, WHOLE);
   assert.equal(c?.ok, false);
   assert.ok(c?.detail.includes(B));
   // a sentence cut over two scenes is heard
@@ -164,8 +167,8 @@ test("any scenes the AI may give: the whole text is heard once, in order, within
     const rows: SceneRow[] = [card("제목")];
     while (said.length && rows.length <= max) rows.push(scene(rnd(6) ? said.splice(0, 1 + rnd(3)).join(" ") : "글에 없는 새로운 말이에요."));
     const out = putBackMissing(rows, sm);
-    if (!missing(sm, rows).length) {
-      assert.deepEqual(out, rows); // nothing missing: not touched
+    if (check(rows, sm, WHOLE)?.ok) {
+      assert.deepEqual(out, rows); // the whole text once, in order: not touched
       continue;
     }
     assert.equal(norm(heard(out)), norm(all.join("")), JSON.stringify({ paras, rows: rows.map((r) => r.narration) }));
@@ -299,7 +302,7 @@ test("the approved words beside a leave_out stay, and the check says what was le
     assert.deepEqual(missing(sm, rows), [B]);
     const out = putBackMissing(rows, sm);
     assert.equal(heard(out), [A, clause, B, C].join(" "));
-    const c = check(out, sm, "빠진 문장");
+    const c = check(out, sm, WHOLE);
     assert.equal(c?.ok, true);
     assert.ok(c?.detail.includes(SICK));
   }
@@ -320,7 +323,6 @@ test("a leave_out word in a text without full stops exempts only its own stretch
 
 // --- fix round 2: a real voice plays only when its words are in the approved text ---
 
-const QUOTE = "목소리와 글";
 const real = (quote: string, o: Partial<SceneRow> = {}) => scene("", { sound: "original", originalTellingId: "v1", originalQuote: quote, visual: "목소리 그림", ...o });
 
 for (const [text, quote] of [
@@ -339,12 +341,11 @@ for (const [text, quote] of [
     assert.equal(out[1].visual, "목소리 그림"); // in its place, with its picture
     assert.equal(out[1].originalQuote, null);
     assert.deepEqual(failing(out, sm), []);
-    const c = check(rows, sm, QUOTE);
-    assert.ok(c && !c.ok && c.detail.includes(quote.slice(0, 60)));
+    assert.equal(check(rows, sm, WHOLE)?.ok, false);
     // the approved sentence is narrated too, nothing is missing: the quote goes away all the same
     for (const both of [[scene(`${A} ${text}`), real(quote), scene(C)], [scene(A), real(quote), scene(`${text} ${C}`)]]) {
       assert.deepEqual(missing(sm, both), []);
-      assert.equal(check(both, sm, QUOTE)?.ok, false);
+      assert.equal(check(both, sm, WHOLE)?.ok, false);
       const left = putBackMissing(both, sm);
       assert.equal(heard(left), [A, text, C].join(" "));
       assert.ok(left.every((r) => r.sound === "narration"));
@@ -377,10 +378,156 @@ test("part of a sentence as a quote: never that part and the whole sentence with
   // the rest is narrated nowhere: the whole sentence instead
   const out = putBackMissing([scene(A), real("아버지는 새벽마다"), scene(C)], sm);
   assert.deepEqual(out.map((r) => [r.sound, r.narration]), [["narration", A], ["narration", B], ["narration", C]]);
-  // narrated whole as well: named
-  assert.deepEqual(failing([scene(`${A} ${B}`), real("아버지는 새벽마다"), scene(C)], sm), ["문장 차례"]);
-  const on = story([`${A} ${B} ${C}`], { voices: [`${B} 어머니는 마당에서`] });
-  assert.deepEqual(failing([scene(A), real("아버지는 새벽마다 배를 타고 나가셨어요 어머니는 마당에서"), scene(C)], on), ["문장 차례"]);
+});
+
+// --- fix round 3: one rule — what is heard is the approved text, once and in order ---
+
+test("a quote that is not in the recording, or a quote in a talk story, is not narrated next to the approved sentence", () => {
+  for (const [voices, kind] of [[["다른 이야기"], "pictures"], [["아버지가 배 타고 나갔어"], "talking"]] as const) {
+    const sm = story([`${A} ${B} ${C}`], { voices: [...voices], kind });
+    const rows = [scene(`${A} ${B}`), real("아버지가 배 타고 나갔어"), scene(C)];
+    assert.equal(heard(putBackMissing(rows, sm)), [A, B, C].join(" "));
+    assert.deepEqual(failing(putBackMissing(rows, sm), sm), []);
+    // as toScenes leaves them: the quote's words are narration
+    const said = [rows[0], scene("아버지가 배 타고 나갔어"), rows[2]];
+    const c = check(said, sm, WHOLE);
+    assert.ok(c && !c.ok && c.detail.includes("글에 없는 말") && c.detail.includes("아버지가 배 타고 나갔어"), c?.detail);
+  }
+});
+
+test("a quote of words that are narrated as well is heard once", () => {
+  const sm = story([`${A} ${B} ${C}`], { voices: [`${A} ${B} ${C}`] });
+  const all = [A, B, C].join(" ");
+  // over a sentence end, and part of a sentence: the narration stays
+  for (const quote of ["배를 타고 나가셨어요 어머니는 마당에서", "아버지는 새벽마다", "아버지는 새벽마다 배를 타고 나가셨어요 어머니는 마당에서"]) {
+    for (const rows of [[scene(`${A} ${B}`), real(quote), scene(C)], [scene(all), real(quote)], [real(quote), scene(all)]]) {
+      const out = putBackMissing(rows, sm);
+      assert.equal(heard(out), all);
+      assert.ok(out.every((r) => r.sound === "narration"));
+      const c = check(rows, sm, WHOLE);
+      assert.ok(c && !c.ok && c.detail.includes("두 번 들림"), c?.detail);
+    }
+  }
+  // a whole sentence: the real voice stays and the narration ends before it, or starts after it
+  for (const rows of [[scene(`${A} ${B}`), real(B), scene(C)], [scene(A), real(B), scene(`${B} ${C}`)]]) {
+    assert.equal(check(rows, sm, WHOLE)?.ok, false);
+    const out = putBackMissing(rows, sm);
+    assert.deepEqual(out.map((r) => [r.sound, r.originalQuote ?? r.narration]), [["narration", A], ["original", B], ["narration", C]]);
+    assert.deepEqual(failing(out, sm), []);
+  }
+  // … but not when the scene would have to be cut in its middle
+  assert.deepEqual(putBackMissing([scene(all), real(B)], sm).map((r) => [r.sound, r.narration]), [["narration", all]]);
+});
+
+test("text without full stops: a 24-letter quote that is narrated as well is found at every position", () => {
+  const words = spokenWords(60);
+  const sm = story([words.join(" ")], { voices: [words.join(" ")] });
+  const rows = Array.from({ length: 6 }, (_, i) => scene(words.slice(i * 10, i * 10 + 10).join(" ")));
+  for (let at = 0; at < 50; at++) {
+    const quote = words.slice(at, at + 5).join(" ").slice(0, 28);
+    const both = [...rows.slice(0, 3), real(quote), ...rows.slice(3)];
+    assert.equal(norm(heard(putBackMissing(both, sm))), norm(words.join("")), `${at}`);
+    assert.equal(check(both, sm, WHOLE)?.ok, false, `${at}`);
+  }
+});
+
+test("a title card whose voice is silenced is 3 to 5 seconds again", () => {
+  const sm = story([`${A} ${B}`], { voices: ["제가 살아온 바다 이야기를 이제부터 천천히 들려 드릴게요"] });
+  const title = real("제가 살아온 바다 이야기를 이제부터 천천히 들려 드릴게요", { method: "title_card", durationSec: 9 });
+  for (const t of [title, { ...title, sound: "narration", narration: title.originalQuote!, originalQuote: null, originalTellingId: null }]) {
+    const out = putBackMissing([t, scene(`${A} ${B}`)], sm);
+    assert.deepEqual([out[0].method, out[0].sound, out[0].narration, out[0].originalQuote], ["title_card", "music", "", null]);
+    assert.ok(out[0].durationSec >= 3 && out[0].durationSec <= 5, `${out[0].durationSec}`);
+  }
+});
+
+test("a sentence with a leave_out word that is heard all the same is silenced", () => {
+  const sm = story([`${A} ${SICK} ${B}`], { leaveOut: ["병원"] });
+  const rows = [scene(`${A} ${SICK}`), scene(B)];
+  assert.equal(heard(putBackMissing(rows, sm)), `${A} ${B}`);
+  const c = check(rows, sm, WHOLE);
+  assert.ok(c && !c.ok && c.detail.includes("빼 달라고 한 말"), c?.detail);
+});
+
+test("the check names the first difference", () => {
+  const sm = story([`${A} ${B} ${C}`]);
+  for (const [texts, kind, what] of [
+    [[A, C], "빠진 문장", B], [[A, B, "글에 없는 말이에요.", C], "글에 없는 말", "글에 없는 말이에요"],
+    [[A, B, A, C], "두 번 들림", "어릴 때 우리 집은"], [[A, C, B], "차례가 다름", "어머니는 마당에서"],
+  ] as const) {
+    const first = check(texts.map((t) => scene(t)), sm, WHOLE)!.detail.split(" / ")[0];
+    assert.ok(first.includes(kind) && first.includes(what), first);
+  }
+});
+
+test("2,500 random stories and scenes: after the put-back the approved text is heard exactly once, in order", () => {
+  let seed = 20261215;
+  const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const pick = <T,>(xs: readonly T[]) => xs[rnd(xs.length)];
+  const vocabulary = "저는 우리 어머니가 아버지는 1975년에 미국에 New York 에서 작은 가게를 3번 열고 네 그 길에 동생과 JFK 공항 100달러 새벽마다 학교에 갔어요 했지요 그래요 바다 병원에 큰 좋은 날 (웃음) 빵집, 2층 집에서 살았습니다".split(" ");
+  const sentence = () => Array.from({ length: 1 + rnd(12) }, () => pick(vocabulary)).join(" ");
+  let plays = 0, held = 0;
+  for (let t = 0; t < 2500; t++) {
+    const pool = Array.from({ length: 1 + rnd(7) }, sentence);
+    const stops = rnd(3) > 0;
+    const paras = Array.from({ length: 1 + rnd(3) }, () => Array.from({ length: 1 + rnd(6) }, () => pick(pool) + (stops ? pick([".", ".", "?", "!", "…"]) : "")).join(" "));
+    const leaveOut = rnd(4) === 0 ? [pick(["병원", "큰 병원", "미국", "바다"])] : undefined;
+    const words = paras.join(" ").split(" ");
+    // what the AI made of it: cut anywhere (also inside a word), dropped, changed, repeated, moved
+    const told = words.flatMap((w) => (rnd(25) === 0 ? pick([[], [pick(vocabulary)], [w, w], [w, "새말"]]) : [w]));
+    if (rnd(4) === 0) told.push(...told.splice(rnd(told.length), 1 + rnd(8)));
+    const text = told.join(" ");
+    const kind = rnd(4) ? "pictures" : "talking";
+    const max = 2 + rnd(14);
+    const sm = story(paras, { leaveOut, max, kind, voices: [words.join(" ") + " 음 그때 말이야"], reader: pick(["typecast", "self_read", "self_original"]) });
+    const rows: SceneRow[] = rnd(2) ? [card("제목")] : [];
+    const quote = () => {
+      const a = rnd(words.length), w = words.slice(a, a + 1 + rnd(10));
+      return pick([w.join(" "), w.join(" ").replace(/[.?!…,]/g, ""), pick(paras).split(/(?<=[.?!])\s/)[0], `음 ${w.join(" ")}`, w.join(" ").slice(1), "음 그때 말이야", "녹음에 없는 말"]);
+    };
+    for (let a = 0; a < text.length || !rows.length; ) {
+      const b = a + 5 + rnd(60);
+      const part = text.slice(a, rnd(8) ? b + Math.max(0, text.slice(b).search(/\s|$/)) : b);
+      a += Math.max(1, part.length);
+      const k = rnd(12);
+      if (k === 0) rows.push(real(quote(), { method: pick(["ai_image", "title_card"]) }));
+      if (k === 1) rows.push(real(part));
+      else if (k === 2) rows.push(real(quote(), { narration: part }));
+      else if (k === 3) rows.push(scene(part, { sound: "music" }));
+      else rows.push(scene(part, { method: pick(["ai_image", "ai_image", "ai_video", "title_card"]) }));
+    }
+    const out = putBackMissing(rows, sm);
+    const say = () => JSON.stringify({ paras, leaveOut, kind, rows: rows.map((r) => [r.sound, r.method, r.narration, r.originalQuote]), out: out.map((r) => [r.sound, r.narration, r.originalQuote]) });
+    // judged here without the code's own rule when nothing is left out
+    if (!leaveOut) assert.equal(norm(heard(out)), norm(paras.join("")), say());
+    assert.equal(check(out, sm, WHOLE)?.ok, true, say());
+    if (leaveOut) {
+      // every sentence without the word is there, in order; and the word itself went away each time
+      const all = norm(heard(out)), ban = norm(leaveOut[0]);
+      let from = 0, cut = 0;
+      for (const x of paras.flatMap((p) => p.split(/(?<=[.?!])\s+/)).map(norm)) {
+        const times = x.split(ban).length - 1;
+        cut += times * ban.length;
+        if (times || !x) continue;
+        const at = all.indexOf(x, from);
+        assert.ok(at >= 0, say());
+        from = at + x.length;
+      }
+      assert.ok(all.length <= norm(paras.join("")).length - cut, say());
+    }
+    assert.ok(out.every((r) => r.sound !== "music" || !r.narration), say());
+    // no picture more than the story has (or than the AI used already)
+    const pictures = (xs: SceneRow[]) => {
+      const videos = xs.filter((r) => r.method === "ai_video").length;
+      return xs.filter((r) => r.method !== "title_card").length - videos + (kind === "talking" ? videos : Math.max(0, videos - 3));
+    };
+    assert.ok(pictures(out) <= Math.max(max, pictures(rows)), say());
+    assert.ok(out.every((r) => r.sound !== "original" || (kind === "pictures" && norm(sm.v[0].text).includes(norm(r.originalQuote!)))), say());
+    assert.deepEqual(putBackMissing(out, sm).map((r) => r.originalQuote ?? r.narration).join(" ").replace(/\s+/g, ""), out.map((r) => r.originalQuote ?? r.narration).join(" ").replace(/\s+/g, ""));
+    if (out.some((r) => r.sound === "original")) plays++;
+    if (check(rows, sm, WHOLE)?.ok) held++;
+  }
+  assert.ok(plays > 100 && held > 50, `${plays} with a real voice, ${held} untouched`);
 });
 
 test("any mix of exact and other quotes: the whole text is heard once, in order, and only exact quotes play", () => {
@@ -414,12 +561,12 @@ test("a quote that is not in the text takes its exact sentences along as narrati
 
 test("sentences out of order or said twice are a reason for another try", () => {
   const sm = story([`${A} ${B} ${C}`]);
-  const why = (rows: SceneRow[]) => check(rows, sm, "문장 차례");
+  const why = (rows: SceneRow[]) => check(rows, sm, WHOLE);
   assert.equal(why([scene(A), scene(B), scene(C)])?.ok, true);
   const swapped = why([scene(B), scene(A), scene(C)]);
   assert.ok(swapped && !swapped.ok && swapped.detail.includes("차례"));
   const twice = why([scene(A), scene(`${B} ${A}`), scene(C)]);
-  assert.ok(twice && !twice.ok && twice.detail.includes(A));
+  assert.ok(twice && !twice.ok && twice.detail.includes("어릴 때 우리 집은"));
 });
 
 // --- generateScenario with a given writer and clock (local DB, no AI, nothing after the scenes) ---
@@ -471,7 +618,7 @@ test("generateScenario: only missing sentences and 90% heard → put back at onc
 test("generateScenario: less than 90% heard → asked again with the missing sentences", async () => {
   const r = await runWith(await paidStory(TEN.join(" ")), [said(...TEN.slice(0, 9)), said(...TEN)]);
   assert.equal(r.asked.length, 2);
-  assert.ok(r.asked[1].some((x) => x.startsWith("빠진 문장") && x.includes(TEN[11])));
+  assert.ok(r.asked[1].some((x) => x.startsWith(WHOLE) && x.includes("빠진 문장") && x.includes(TEN[11])));
   assert.equal(r.text, TEN.join(" "));
 });
 
@@ -545,7 +692,7 @@ test("generateScenario: a quote that is not in the text is a reason for another 
   Object.assign(answer.scenes[2], { sound: "original", originalRef: "V1", originalQuote: "어머니가 많이 울었어" });
   const r = await runWith(p, [answer, answer, answer]);
   assert.equal(r.asked.length, 3);
-  assert.ok(r.asked[1].some((x) => x.startsWith(QUOTE) && x.includes("어머니가 많이 울었어")));
+  assert.ok(r.asked[1].some((x) => x.startsWith(WHOLE) && x.includes("어머니가 많이 울었어")));
   assert.deepEqual(r.sc!.scenes.map((s) => [s.sound, s.narration]), [["narration", A], ["narration", "어머니가 많이 우셨어요."], ["narration", C]]);
   assert.deepEqual(r.routed, [true]);
 });
@@ -616,5 +763,30 @@ test("preparing the pictures fails after the automatic approval: the story stops
   for (const [, data] of GONE) {
     const p = await paidStory(A);
     assert.deepEqual(await run(p, "scene_preparing", () => db.project.update({ where: { id: p.id }, data })), ["scene_preparing", 0]);
+  }
+});
+
+test("generateScenario: a quote that is not in the recording does not reach the scenes", async () => {
+  const answer = () => {
+    const a = said(`${A} ${B}`, "", C)!;
+    Object.assign(a.scenes[1], { sound: "original", originalRef: "V1", originalQuote: "아버지가 배 타고 나갔어" });
+    return a;
+  };
+  const p = await paidStory([A, B, C].join(" "));
+  const teller = await db.participant.create({ data: { projectId: p.id, name: "고객", role: "subject" } });
+  await db.telling.create({ data: { projectId: p.id, participantId: teller.id, kind: "voice", part: "story", text: B } });
+  const r = await runWith(p, [answer(), answer(), answer()]);
+  assert.equal(r.text, [A, B, C].join(" "));
+  assert.deepEqual(r.routed, [true]);
+});
+
+test("generateScenario: if the put-back ever leaves something else than the text, the story stops where Tim is told", async () => {
+  for (const broken of [(rows: SceneRow[]) => rows, () => []]) {
+    const p = await paidStory([A, B, C].join(" "));
+    const routed: boolean[] = [];
+    await generateScenario(p.id, { write: async () => said(A, C), putBack: broken, route: async (_p, _s, ok) => void routed.push(ok) });
+    assert.deepEqual(routed, []);
+    assert.equal((await db.project.findUniqueOrThrow({ where: { id: p.id } })).status, "scenario_failed");
+    assert.equal(await db.event.count({ where: { projectId: p.id, type: "scenario_failed" } }), 1); // what timAlert 6b looks for
   }
 });

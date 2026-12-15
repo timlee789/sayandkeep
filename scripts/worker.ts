@@ -44,7 +44,8 @@ import { autoNarrationTick } from "../src/lib/narrationAuto";
 const rendering = new Set<string>();
 const cutting = new Map<string, number>(); // project → when its voice cut was last tried (a failed one waits 10 minutes)
 const preparing = new Map<string, number>(); // project → when prepareV4 was last tried here (0: running now)
-const writing = new Set<string>(); // projects whose scenes are being written again here
+const writing = new Map<string, number>(); // project → when its scenes began to be written again here
+const WRITING_MAX_MS = 60 * 60 * 1000; // a run that has not ended by then is taken for stuck: the next claim (two at most) or the alert
 const erasing = new Map<string, number>(); // "content:" or "copies:" + project → when the erase was last tried (a failed one waits 30 minutes)
 const ERASE_RETRY_MS = 30 * 60 * 1000;
 const PREP_STALE_MS = 15 * 60 * 1000;
@@ -116,16 +117,17 @@ async function tick() {
 
   // 2c-1. The step before it, cut off the same way: the scenes are written again here (there is no time limit on the Mac).
   for (const p of await staleScenarios()) {
-    if (writing.has(p.id)) continue; // still running here, longer than 20 minutes: not cut off
+    if (Date.now() - (writing.get(p.id) ?? 0) < WRITING_MAX_MS) continue; // still running here, longer than 20 minutes: not cut off
     const got = await claimScenario(p.id); // atomic: one run only, at most twice per story
     if (got === "stopped") log(`장면 만들기가 두 번 다시 해도 안 끝남 ${p.code} → Tim에게 알림`);
     if (!got || got === "stopped") continue;
-    writing.add(p.id);
+    const began = Date.now();
+    writing.set(p.id, began);
     log(`장면 만들기 다시 시작 ${p.code}`);
     void generateScenario(p.id, got)
       .then(() => log(`장면 만들기 끝 ${p.code}`))
       .catch((e) => log(`장면 만들기 오류 ${p.code}: ${e instanceof Error ? e.message : e}`))
-      .finally(() => writing.delete(p.id));
+      .finally(() => writing.get(p.id) === began && writing.delete(p.id)); // not the mark of a later run
   }
 
   // 2d. DEC-050 ③ 영상 편집
