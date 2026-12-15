@@ -36,7 +36,7 @@ export const TEXT_LABEL: Record<TextKind, string> = {
   clips_video_ready: "③ 영상 완성 · 받아 가기",
 };
 /** D15 (Tim 2026-12-13): the "video is done" texts (the story's and ③'s) — both set deliveredAt. */
-const READY: TextKind[] = ["video_ready", "clips_video_ready"];
+export const READY: TextKind[] = ["video_ready", "clips_video_ready"];
 /** DEC-043/045: texts with no picture clock attached. */
 const NO_CLOCK: TextKind[] = ["reading_ready", "pictures_remind", "extras_due", "draft_remind", "video_check", "edit_ready", "clips_reading", "clips_delete_soon", "clips_video_check"];
 export { PICTURE_HOURS, PICTURE_HOURS_WORD, REMIND_HOURS, UNSEEN_FREE_SCENES } from "./hours";

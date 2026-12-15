@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { db } from "@/lib/db";
 import AdminShell from "@/components/AdminShell";
+import TestMark from "@/components/TestMark";
 import TextTodos from "@/components/TextTodos";
 import { CreateProjectForm } from "@/components/AdminForms";
 import { adminBoard, agoText, NEXT_LABEL, PHASES, type BoardRow, type Next } from "@/lib/adminBoard";
@@ -203,6 +204,7 @@ async function newCustomers() {
       phone: true,
       name: true,
       pilotFree: true,
+      isTest: true,
       lastLoginAt: true,
       createdAt: true,
       projects: { select: { id: true, code: true }, orderBy: { createdAt: "asc" } },
@@ -226,7 +228,7 @@ function NewCustomers({ list }: { list: Newcomer[] }) {
     <section>
       <h2 className="mb-1 text-xl font-bold">새 손님 (최근 {NEW_DAYS}일) {list.length}명</h2>
       <p className="mb-3 text-sm text-stone-500">
-        전화번호를 넣은 사람 {list.length} · 로그인 {loggedIn} · 이야기 시작 {started} — 새로 온 순서예요.
+        전화번호를 넣은 사람 {list.length} · 로그인 {loggedIn} · 이야기 시작 {started} — 새로 온 순서예요. “시험”은 아침 보고의 손님 수에서 빠져요.
       </p>
       {list.length ? (
         <ul className="divide-y divide-stone-200 rounded-2xl bg-white ring-1 ring-stone-200">
@@ -234,7 +236,7 @@ function NewCustomers({ list }: { list: Newcomer[] }) {
             const step = newcomerStep(a);
             const paid = a.payments.reduce((sum, p) => sum + p.amountCents, 0);
             return (
-              <li key={a.id} className="grid items-center gap-x-4 gap-y-1 p-3 md:grid-cols-[6rem_minmax(10rem,1fr)_8rem_minmax(8rem,1fr)_6rem]">
+              <li key={a.id} className="grid items-center gap-x-4 gap-y-1 p-3 md:grid-cols-[6rem_minmax(10rem,1fr)_8rem_minmax(8rem,1fr)_6rem_9rem]">
                 <span className="text-sm text-stone-500">{agoText(a.createdAt).replace("째", " 전")}</span>
                 <span className="min-w-0">
                   <span className="font-semibold">{a.name || <i className="font-normal text-stone-400">이름 아직</i>}</span>
@@ -253,6 +255,9 @@ function NewCustomers({ list }: { list: Newcomer[] }) {
                 </span>
                 <span className="text-sm text-stone-500 md:text-right">
                   {paid ? `$${(paid / 100).toFixed(0)} 결제` : "—"}
+                </span>
+                <span className="md:text-right">
+                  <TestMark id={a.id} isTest={a.isTest} />
                 </span>
               </li>
             );

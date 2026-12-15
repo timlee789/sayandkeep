@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { headers } from "next/headers";
 import AdminShell from "@/components/AdminShell";
 import { InviteForm, CopyLink } from "@/components/InviteForm";
+import TestMark from "@/components/TestMark";
 import { db } from "@/lib/db";
 import { showPhone } from "@/lib/customer";
 import { setInviteActive } from "./actions";
@@ -39,6 +40,7 @@ async function Invites() {
             <th>링크</th>
             <th>연 횟수</th>
             <th>이야기</th>
+            <th>보고에 세기</th>
             <th></th>
           </tr>
         </thead>
@@ -50,6 +52,9 @@ async function Invites() {
               <td>{inv.active ? <CopyLink url={`${origin}/i/${inv.token}`} /> : "꺼짐"}</td>
               <td>{inv.opens}{inv.openedAt ? ` (마지막 ${inv.openedAt.toLocaleDateString("ko-KR")})` : ""}</td>
               <td>{inv.account._count.projects}</td>
+              <td>
+                <TestMark id={inv.accountId} isTest={inv.account.isTest} />
+              </td>
               <td>
                 <form action={setInviteActive.bind(null, inv.id, !inv.active)}>
                   <button className="rounded border px-2 py-1 no-underline">{inv.active ? "끄기" : "다시 켜기"}</button>

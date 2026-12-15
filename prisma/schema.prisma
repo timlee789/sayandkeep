@@ -555,6 +555,7 @@ model Account {
   creditsUntil DateTime? // bundle stories must be used within 12 months
   lastLoginAt  DateTime?
   pilotFree    Boolean     @default(false) // Tim 2026-12-12: invited pilot customer — everything is free (no pay screen, no extras)
+  isTest       Boolean     @default(false) // Tim 2026-12-15: not counted as a customer (Tim, family, everyone before the beta)
   createdAt    DateTime    @default(now())
   invites      Invite[]
   codes        LoginCode[]
