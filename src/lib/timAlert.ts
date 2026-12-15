@@ -14,6 +14,7 @@ import { ACTIVE } from "./aiGen";
  *   - the pictures were approved and the narration is missing → Typecast, with the voice the customer picked
  *     (with TYPECAST_API_KEY: only when the one automatic recording could not make it all)
  *   - a finished video waiting for Tim's check               → admin [고객에게 보내기]
+ *   - a 7-step story's scenes could not be made (paid, nothing goes on) → admin: make them again
  *   - the customer said the video came out different (3 days) → read it and fix
  * Email is not sent yet (it needs a mail account on this Mac or a mail service — Tim decides).
  */
@@ -105,6 +106,15 @@ export async function timAlertTick() {
     if (await once(p.id, "tim_alert_pictures", at?.createdAt ?? null)) {
       await notifyMac(`🖼 장면 그림 확인할 차례 · ${p.code}`, "그림을 보시고 엉뚱한 것은 다시 그린 뒤 [고객에게 보내기]를 눌러 주세요. 손님께 24시간 안에 보낸다고 했어요.");
       shown.push(`pictures:${p.code}`);
+    }
+  }
+  // 6b. a 7-step story whose scenes could not be made (also after the worker's two restarts, lib/scenario claimScenario)
+  const noScenes = await db.project.findMany({ where: { steps7: true, status: "scenario_failed", erasedAt: null, canceledAt: null }, select: { id: true, code: true } });
+  for (const p of noScenes) {
+    const at = await db.event.findFirst({ where: { projectId: p.id, type: { in: ["scenario_failed", "content_refused"] } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+    if (await once(p.id, "tim_alert_scenario", at?.createdAt ?? null)) {
+      await notifyMac(`⚠️ 장면 만들기가 멈췄어요 · ${p.code}`, "관리 화면에서 까닭을 보시고 장면을 다시 만들어 주세요.");
+      shown.push(`scenario:${p.code}`);
     }
   }
   // 7. Tim 2026-12-12: AI work stuck for 30 minutes (the RTX 5090 PC asleep or off, T13)

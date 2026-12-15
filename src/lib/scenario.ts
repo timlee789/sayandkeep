@@ -178,6 +178,37 @@ export const fullTextSec = (paragraphs: { text: string }[]) => estimateSec(parag
 
 const splitText = (t: string) => t.split(/(?<=[.!?。])\s+|\n+/).map((x) => x.trim()).filter((x) => norm(x));
 
+/** A scene holds at most this much reading (the prompts' rule); past SCENE_LONG_SEC a talk take gets too long (TALK_TAKE_MAX_SEC). */
+const SCENE_SEC = 25;
+const SCENE_LONG_SEC = 50;
+const LONG_SENTENCE = SCENE_SEC * SYLLABLES_PER_SEC;
+const PIECE = 40;
+const readingSec = (t: string) => Math.max(0, estimateSec(t) - 2);
+
+/**
+ * A sentence too long for one scene (spoken text without full stops) in pieces of up to about 10 seconds: at
+ * commas, else between words. So one changed word costs its own piece, not the whole paragraph.
+ */
+function smallPieces(sentence: string): string[] {
+  if (norm(sentence).length <= LONG_SENTENCE) return [sentence];
+  const out: string[] = [];
+  let cur = "";
+  for (const w of sentence.split(/\s+/)) {
+    if (cur && norm(`${cur}${w}`).length > PIECE) {
+      out.push(cur);
+      cur = "";
+    }
+    cur = cur ? `${cur} ${w}` : w;
+    if (/[,，]$/.test(cur) && norm(cur).length >= PIECE / 2) {
+      out.push(cur);
+      cur = "";
+    }
+  }
+  if (cur && norm(cur).length < 8 && out.length) out[out.length - 1] += ` ${cur}`;
+  else if (cur) out.push(cur);
+  return out;
+}
+
 /**
  * The words surely heard in a scene, whoever reads: the narration of a "narration" scene, or the quote of a
  * real-voice scene. A "music" scene's narration is not read by the narrator. With both a quote and a narration,
@@ -187,17 +218,32 @@ const splitText = (t: string) => t.split(/(?<=[.!?。])\s+|\n+/).map((x) => x.tr
 const heardWords = (s: SceneRow) =>
   s.sound === "narration" ? s.narration : s.sound === "original" && !s.narration.trim() ? (s.originalQuote ?? "") : "";
 
-type Sentence = { text: string; key: string; para: number };
+/** whole: which sentence of the story this is (a piece of); start: where it is in the story's letters */
+type Sentence = { text: string; key: string; para: number; whole: number; start: number };
 type Token = { key: string; a: number; b: number };
+
+function sentencesOf(paragraphs: { text: string }[]): Sentence[] {
+  let start = 0, whole = 0;
+  return paragraphs.flatMap((p, para) =>
+    splitText(p.text).flatMap((t) => {
+      const n = whole++;
+      return smallPieces(t).map((text) => {
+        const key = norm(text);
+        start += key.length;
+        return { text, key, para, whole: n, start: start - key.length };
+      });
+    }),
+  );
+}
 
 /**
  * Where each sentence of the story is heard. The scenes' words are one line of letters (norm: no spacing or
  * punctuation), so a sentence cut over two scenes is found too. Longer sentences are found first; a short one
  * only where it stands by itself, not inside other words. Each place counts for one sentence, so a sentence
- * that is twice in the text must be heard twice.
+ * that is twice in the text must be heard twice. `moved`: heard, but not in the story's order.
  */
 function align(paragraphs: { text: string }[], scenes: SceneRow[]) {
-  const story: Sentence[] = paragraphs.flatMap((p, para) => splitText(p.text).map((text) => ({ text, key: norm(text), para })));
+  const story = sentencesOf(paragraphs);
   const edges = new Set([0]);
   const starts: number[] = [];
   let heard = "";
@@ -233,14 +279,16 @@ function align(paragraphs: { text: string }[], scenes: SceneRow[]) {
   }
   // … then the ones heard at another place
   const taken = new Set(at);
+  const moved: number[] = [];
   for (let i = 0; i < n; i++) {
     if (at[i] !== null) continue;
     const j = tokens.findIndex((t, k) => t.key === story[i].key && !taken.has(k));
     if (j < 0) continue;
     at[i] = j;
     taken.add(j);
+    moved.push(i);
   }
-  return { story, starts, edges, tokens, at };
+  return { story, starts, edges, tokens, at, moved, doubled: tokens.filter((_, j) => !taken.has(j)) };
 }
 
 /** The customer asked to leave these words out (the same words as the check "뺀 이야기"). */
@@ -249,12 +297,46 @@ const leftOut = (words: string[]) => {
   return (key: string) => keys.some((k) => key.includes(k));
 };
 
-/** The approved sentences that are heard in no scene, in the story's order. */
-export function missingSentences(paragraphs: { text: string }[], scenes: SceneRow[], leaveOutWords: string[]): string[] {
-  const { story, at } = align(paragraphs, scenes);
-  const skip = leftOut(leaveOutWords);
-  return story.filter((x, i) => at[i] === null && !skip(x.key)).map((x) => x.text);
+const pairs = (key: string) => new Set(Array.from({ length: Math.max(0, key.length - 1) }, (_, i) => key.slice(i, i + 2)));
+/** The same words said a little differently: most letter pairs of one are in the other. */
+function alike(a: string, b: string) {
+  const x = pairs(a), y = pairs(b);
+  if (Math.min(x.size, y.size) < 4) return false;
+  const both = [...x].filter((p) => y.has(p)).length;
+  return both / Math.min(x.size, y.size) >= 0.7;
 }
+
+/** How much of the approved text is heard, and what is wrong with it (letters as in norm). */
+export function heardReport(paragraphs: { text: string }[], scenes: SceneRow[], leaveOutWords: string[]) {
+  const { story, at, moved, doubled } = align(paragraphs, scenes);
+  const skip = leftOut(leaveOutWords);
+  const silent = story.filter((_, i) => at[i] === null);
+  const missing = silent.filter((x) => !skip(x.key));
+  const letters = (xs: { key: string }[]) => xs.reduce((n, x) => n + x.key.length, 0);
+  const missingLetters = letters(missing);
+  const wanted = letters(story) - letters(silent.filter((x) => skip(x.key)));
+  const own = new Set(story.map((x) => x.key));
+  // a real voice saying in other words what a narration says too
+  const twice = scenes
+    .filter((s) => s.sound === "original")
+    .flatMap((s) => splitText(heardWords(s)))
+    .filter((q) => !own.has(norm(q)) && story.some((x, i) => at[i] !== null && !norm(q).includes(x.key) && alike(norm(q), x.key)));
+  return {
+    missing: missing.map((x) => x.text),
+    skipped: silent.filter((x) => skip(x.key)).map((x) => x.text),
+    moved: moved.map((i) => story[i].text),
+    doubled: [...doubled.map((t) => story.find((x) => x.key === t.key)!.text), ...twice],
+    missingLetters,
+    share: wanted ? 1 - missingLetters / wanted : 1,
+  };
+}
+
+/** The approved sentences that are heard in no scene, in the story's order (of a very long one, the missing pieces). */
+export const missingSentences = (paragraphs: { text: string }[], scenes: SceneRow[], leaveOutWords: string[]): string[] =>
+  heardReport(paragraphs, scenes, leaveOutWords).missing;
+
+/** Scenes with more narration than one scene (one talk take) can hold. */
+const longScenes = (scenes: SceneRow[]) => scenes.filter((s) => s.sound === "narration" && readingSec(s.narration) > SCENE_LONG_SEC);
 
 type PutBackMaterial = Pick<ScenarioMaterial, "p" | "v" | "maxPictures"> & {
   m: { leaveOut: { words: string[] }[] };
@@ -285,71 +367,141 @@ function cutText(text: string, places: number[]) {
   return cuts.slice(1).map((end, k) => text.slice(cuts[k], end).trim());
 }
 
-type Unit = { text: string; sentence: number; para: number };
+type Unit = { text: string; sentence: number; whole: number; para: number };
 type Row = { s: SceneRow; units: Unit[]; changed: boolean; emptied: boolean };
 
-/** A scene holds at most this many sentences (the prompts' rule) and about 25 seconds of reading. */
-const sceneMax = (talking: boolean) => ({ sentences: talking ? 4 : 3, sec: 25 });
+/**
+ * Words of a scene that are no whole sentence (piece) of the story: the story's own words all the same (a clause
+ * beside a leave_out, part of a sentence)? Looked for between the sentences heard before and after, word by word
+ * (words may have been left out of it), else in one stretch anywhere. Returns the parts by the story sentence
+ * they come from, or null when they are the AI's own words.
+ */
+function ownWords(text: string, story: Sentence[], lo: number, hi: number): { text: string; i: number }[] | null {
+  const letters = story.map((x) => x.key).join("");
+  const words = text.split(/\s+/).filter((w) => norm(w));
+  const from = story[lo]?.start ?? letters.length;
+  const to = story[hi]?.start ?? letters.length;
+  const search = (a: number, b: number) => {
+    const found: number[] = [];
+    for (const w of words) {
+      const p = letters.indexOf(norm(w), a);
+      if (p < 0 || p + norm(w).length > b) return null;
+      found.push(p);
+      a = p + norm(w).length;
+    }
+    return found;
+  };
+  let places = from < to ? search(from, to) : null;
+  if (!places) {
+    const p = letters.indexOf(norm(text));
+    if (p < 0) return null;
+    let a = p;
+    places = words.map((w) => (a += norm(w).length) - norm(w).length);
+  }
+  const out: { text: string; i: number }[] = [];
+  words.forEach((w, k) => {
+    const i = story.findLastIndex((x) => x.start <= places[k]);
+    const last = out[out.length - 1];
+    if (last?.i === i) last.text += ` ${w}`;
+    else out.push({ text: w, i });
+  });
+  return out;
+}
 
 /** A changed scene's words in scenes within the rules; with fewer pictures left (`most`), in longer ones. */
 function pack(units: Unit[], talking: boolean, byPara: boolean, most: number) {
-  const max = sceneMax(talking);
-  const fit = (k: number, paras: boolean) => {
+  const fit = (sentences: number, sec: number, paras: boolean) => {
     const out: Unit[][] = [];
     for (const u of units) {
       const cur = out[out.length - 1];
-      const sec = cur && estimateSec([...cur, u].map((x) => x.text).join("")) - 2;
-      if (!cur || cur.length >= max.sentences * k || sec > max.sec * k || (paras && cur[cur.length - 1].para !== u.para)) out.push([u]);
+      const all = cur && [...cur, u];
+      if (!all || new Set(all.map((x) => x.whole)).size > sentences || readingSec(all.map((x) => x.text).join("")) > sec || (paras && cur[cur.length - 1].para !== u.para)) out.push([u]);
       else cur.push(u);
     }
     return out;
   };
-  let out = fit(1, byPara);
-  for (let k = 1; out.length > most; k *= 1.1) out = fit(k, false);
+  const max = talking ? 4 : 3;
+  let out = fit(max, SCENE_SEC, byPara);
+  for (let k = 1; out.length > most && k < 20; k *= 1.1) out = fit(max * k, Math.min(SCENE_SEC * k, SCENE_LONG_SEC), false);
+  // still too few pictures: past the long limit, but by as little as possible
+  for (let sec = SCENE_LONG_SEC; out.length > most; sec *= 1.1) out = fit(Infinity, sec, false);
   return out;
 }
+/** The fewest scenes these words need. */
+const fewest = (units: Unit[]) => {
+  let n = 0, cur = "";
+  for (const u of units) {
+    if (n && readingSec(cur + u.text) <= SCENE_LONG_SEC) cur += u.text;
+    else [n, cur] = [n + 1, u.text];
+  }
+  return Math.max(1, n);
+};
 
 /**
  * After the AI's last try: every approved sentence still missing goes next to its neighbours, word for word.
  * It goes to the scene holding the sentence before it, else the one after it (the one after it first when only
- * that one is of the same paragraph: recordings are read by paragraph, lib/scriptRead.ts). Words of a narration
- * that are not a sentence of the story (the AI's own wording of the missing one) go away, so it is not heard
- * twice; a scene emptied like this takes the missing sentence itself. Then a changed scene over the rules is split:
+ * that one is of the same paragraph: recordings are read by paragraph, lib/scriptRead.ts). Narration goes away only
+ * when it is not in the approved text (the AI's own wording of the missing one) or is part of a sentence put back,
+ * so nothing is heard twice; a scene emptied like this takes the missing sentence itself. A real-voice scene that
+ * says a missing sentence a little differently becomes that sentence. Then a changed or over-long scene is split:
  * the new scene shows the same thing in its own picture, as long as the story's picture count allows.
- * Nothing missing: the scenes as they are.
+ * Nothing missing and no over-long scene: the scenes as they are.
  */
 export function putBackMissing(scenes: SceneRow[], sm: PutBackMaterial): SceneRow[] {
   const given = scenes.map((s) => oneVoice(s, sm));
   const { story, starts, edges, tokens, at } = align(sm.p, given);
   const skip = leftOut(sm.m.leaveOut.flatMap((x) => x.words));
-  const gone = story.flatMap((x, i) => (at[i] === null && !skip(x.key) ? [i] : []));
-  if (!gone.length || !given.length) return given;
+  const gone = new Set(story.flatMap((x, i) => (at[i] === null && !skip(x.key) ? [i] : [])));
+  const tooLong = new Set(longScenes(given));
+  if (!given.length || (!gone.size && !tooLong.size)) return given;
 
   const sentenceOf = new Map(at.flatMap((j, i) => (j === null ? [] : [[j, i] as const])));
+  const unitOf = (text: string, i: number): Unit => ({ text, sentence: i, whole: story[i].whole, para: story[i].para });
+  const replaced = new Set<number>(); // missing sentences that take the place of a real voice
   const rows: Row[] = given.map((s, r) => {
     const text = heardWords(s);
     const from = starts[r], to = from + norm(text).length;
     if (from === to) return { s, units: [], changed: false, emptied: false };
     const places = [...edges].filter((e) => e > from && e < to).sort((x, y) => x - y);
     const parts = cutText(text, places.map((e) => e - from));
-    const units = parts.flatMap((part, k) => {
+    let dropped = false;
+    const units = parts.flatMap((part, k): Unit[] => {
       const a = k ? places[k - 1] : from;
-      const i = sentenceOf.get(tokens.findIndex((t) => t.a <= a && a < t.b));
-      return i === undefined ? [] : [{ text: part, sentence: i, para: story[i].para }];
+      const t = tokens.findIndex((x) => x.a <= a && a < x.b);
+      const i = sentenceOf.get(t);
+      if (i !== undefined) return [unitOf(part, i)];
+      // not a whole sentence: the sentences heard before and after it show where to look in the story
+      const near = (f: (x: Token) => boolean) => tokens.flatMap((x, j) => (f(x) && sentenceOf.has(j) ? [sentenceOf.get(j)!] : []));
+      const lo = (near((x) => x.b <= a).pop() ?? -1) + 1;
+      const hi = near((x) => x.a >= a + norm(part).length)[0] ?? story.length;
+      const own = ownWords(part, story, lo, hi);
+      const keep = (own ?? []).filter((x) => !gone.has(x.i));
+      if (!own || keep.length < own.length) dropped = true;
+      // a place in the story only for words of a sentence heard nowhere else
+      return keep.flatMap((x) => smallPieces(x.text).map((piece) => ({ ...unitOf(piece, x.i), sentence: at[x.i] === null ? x.i : -1 })));
     });
-    const changed = s.sound === "narration" && units.length < parts.length;
-    // a title read aloud that is no sentence of the story: the card stays, silent
-    if (changed && !units.length && s.method === "title_card") return { s: { ...s, sound: "music", narration: "" }, units, changed: false, emptied: false };
-    return { s, units, changed, emptied: changed && !units.length };
+    if (s.sound === "original") {
+      // the real voice in slightly other words: the approved sentence instead, not both
+      const said = norm(text);
+      const same = [...gone].filter((i) => !replaced.has(i) && alike(said, story[i].key));
+      if (!same.length) return { s, units, changed: false, emptied: false };
+      same.forEach((i) => replaced.add(i));
+      const all = [...units, ...same.map((i) => unitOf(story[i].text, i))].sort((x, y) => x.sentence - y.sentence);
+      return { s: { ...s, sound: "narration", originalTellingId: null, originalQuote: null }, units: all, changed: true, emptied: false };
+    }
+    // a title read aloud that is not in the story: the card stays, silent
+    if (dropped && !units.length && s.method === "title_card") return { s: { ...s, sound: "music", narration: "" }, units, changed: false, emptied: false };
+    return { s, units, changed: dropped || tooLong.has(s), emptied: dropped && !units.length };
   });
 
   const find = (i: number, last: boolean) => {
-    const all = rows.flatMap((r, k) => r.units.flatMap((u, n) => (u.sentence === i ? [{ r, k, n }] : [])));
+    const all = rows.flatMap((r, k) => r.units.flatMap((u, n) => (i >= 0 && u.sentence === i ? [{ r, k, n }] : [])));
     return last ? all[all.length - 1] : all[0];
   };
   const spoken = (r: Row) => r.s.sound === "narration";
   for (const i of gone) {
-    const unit: Unit = { text: story[i].text, sentence: i, para: story[i].para };
+    if (replaced.has(i)) continue;
+    const unit = unitOf(story[i].text, i);
     let b = i - 1, n = i + 1;
     while (b >= 0 && !find(b, true)) b--; // a sentence left out on purpose is in no scene
     while (n < story.length && !find(n, false)) n++;
@@ -373,16 +525,33 @@ export function putBackMissing(scenes: SceneRow[], sm: PutBackMaterial): SceneRo
     else put(rows.find((r) => r.s.method !== "title_card") ?? rows[0], 0); // no words anywhere
   }
 
+  const talking = sm.project.videoKind === "talking";
   const kept = rows.filter((r) => !r.emptied);
   const count = (f: (s: SceneRow) => boolean) => kept.filter((r) => f(r.s)).length;
   // as makeV4 counts them: a moving scene past its own limit takes a picture
   const videos = count((s) => s.method === "ai_video");
-  const pictures = count((s) => s.method !== "title_card" && s.method !== "ai_video") + (sm.project.videoKind === "talking" ? videos : Math.max(0, videos - sm.project.aiVideoMax));
+  const pictures = count((s) => s.method !== "title_card" && s.method !== "ai_video") + (talking ? videos : Math.max(0, videos - sm.project.aiVideoMax));
   let left = sm.maxPictures === null ? Infinity : Math.max(0, sm.maxPictures - pictures);
-  return kept.flatMap((r) => {
+  const picture = (r: Row) => r.s.method !== "title_card" && (talking || r.s.method !== "ai_video");
+  const extra = (r: Row) => (r.changed && r.s.method !== "title_card" ? fewest(r.units) - 1 : 0);
+  const extras = (from: number) => kept.slice(from).reduce((n, r) => n + extra(r), 0);
+  // no picture for a scene that must be split: two short neighbours share one
+  while (extras(0) > left) {
+    const words = (k: number) => norm([...kept[k].units, ...kept[k + 1].units].map((u) => u.text).join("")).length;
+    const pair = kept
+      .map((_, k) => k)
+      .filter((k) => k + 1 < kept.length && [kept[k], kept[k + 1]].every((r) => spoken(r) && picture(r)) && fewest([...kept[k].units, ...kept[k + 1].units]) === 1)
+      .sort((x, y) => words(x) - words(y))[0];
+    if (pair === undefined) break;
+    const [a, b] = [kept[pair], kept[pair + 1]];
+    kept.splice(pair, 2, { s: { ...a.s, paragraphIds: [...new Set([...a.s.paragraphIds, ...b.s.paragraphIds])] }, units: [...a.units, ...b.units], changed: true, emptied: false });
+    left++;
+  }
+  return kept.flatMap((r, at) => {
     if (!r.changed) return [r.s];
     const title = r.s.method === "title_card";
-    const parts = pack(r.units, sm.project.videoKind === "talking", customerVoice(sm.project.narrationVoice), title ? Infinity : 1 + left);
+    const most = title ? Infinity : 1 + Math.max(0, left - extras(at + 1));
+    const parts = pack(r.units, talking, customerVoice(sm.project.narrationVoice), most);
     if (!title) left -= parts.length - 1;
     return parts.map((units, k): SceneRow => {
       const narration = units.map((u) => u.text).join(" ");
@@ -396,6 +565,23 @@ export function putBackMissing(scenes: SceneRow[], sm: PutBackMaterial): SceneRo
       };
     });
   });
+}
+
+const quoted = (xs: string[]) => xs.slice(0, 20).map((x) => `“${x.slice(0, 60)}”`).join(", ");
+const MISSING = "빠진 문장";
+const LONG = "장면 길이";
+
+/** 7-step stories only. The details are also the reasons the AI is given for its next try. */
+function wholeTextChecks(heard: ReturnType<typeof heardReport>, scenes: SceneRow[]): CheckResult[] {
+  const { missing, skipped, moved, doubled } = heard;
+  const long = longScenes(scenes);
+  const left = skipped.length ? ` (빼 달라고 한 내용이 있어 넣지 않은 문장 ${skipped.length}개: ${quoted(skipped)})` : "";
+  const order = [moved.length ? `글의 차례와 다른 곳에 있음: ${quoted(moved)}` : "", doubled.length ? `글보다 여러 번 들림: ${quoted(doubled)}` : ""].filter(Boolean);
+  return [
+    { name: MISSING, ok: missing.length === 0, detail: (missing.length ? `확정 글에서 빠진 문장 ${missing.length}개: ${quoted(missing)}` : skipped.length ? "나머지 문장이 모두 들어감" : "확정 글의 모든 문장이 들어감") + left },
+    { name: LONG, ok: long.length === 0, detail: long.length ? `한 장면이 ${SCENE_LONG_SEC}초를 넘음 (장면 ${long.map((s) => scenes.indexOf(s) + 1).join(", ")}): 장면을 나눔` : `모든 장면이 ${SCENE_LONG_SEC}초 안` },
+    { name: "문장 차례", ok: order.length === 0, detail: order.join(" / ") || "글의 차례대로 한 번씩" },
+  ];
 }
 
 /** Automatic checks (code only) — the same idea as the draft checks. */
@@ -423,7 +609,7 @@ export function runScenarioChecks(
   const steps7 = sm.project.steps7;
   const base = steps7 ? fullTextSec(sm.p) : targetSec;
   const room = OVER_TARGET_SEC + (steps7 ? scenes.length * 3 : 0);
-  const missing = steps7 ? missingSentences(sm.p, scenes, sm.m.leaveOut.flatMap((x) => x.words)) : [];
+  const heard = steps7 ? heardReport(sm.p, scenes, sm.m.leaveOut.flatMap((x) => x.words)) : null;
   return [
     { name: "이야기 글에서만", ok: notInStory.length === 0, detail: notInStory.length ? `확정 글에 없는 문장: “${notInStory[0].slice(0, 40)}”` : "모든 내레이션이 확정 글의 문장" },
     { name: "실제 목소리", ok: badOriginal.length === 0, detail: badOriginal.length ? `녹음에 없는 말을 실제 목소리로 씀 (장면 ${scenes.indexOf(badOriginal[0]) + 1})` : `${scenes.filter((s) => s.sound === "original").length}곳, 녹음과 일치` },
@@ -431,9 +617,7 @@ export function runScenarioChecks(
     { name: "뺀 이야기", ok: usedBanned.length === 0, detail: usedBanned.length ? `빼 달라고 한 내용: “${usedBanned[0]}”` : "들어가지 않음" },
     { name: "근거 문단", ok: noSource.length === 0, detail: noSource.length ? `근거 없는 장면 ${noSource.length}개` : "모든 장면에 근거" },
     { name: "길이", ok: total > 0 && total <= base + room, detail: `${total}초 (기준 ${base}초${total < base / 2 ? ", 이야기가 짧아 짧은 영상" : ""})` },
-    ...(steps7
-      ? [{ name: "빠진 문장", ok: missing.length === 0, detail: missing.length ? `확정 글에서 빠진 문장 ${missing.length}개: ${missing.slice(0, 20).map((x) => `“${x.slice(0, 60)}”`).join(", ")}` : "확정 글의 모든 문장이 들어감" }]
-      : []),
+    ...(heard ? wholeTextChecks(heard, scenes) : []),
   ];
 }
 
@@ -601,8 +785,22 @@ const sceneData = (s: SceneRow, order: number, changed = false) => ({
   changed,
 });
 
+/** 7-step stories run inside a Vercel function of 300 seconds: no new try after this long. */
+const NEW_TRY_MS = 150_000;
+/** Only sentences missing, and no more than a tenth of the text: code puts them back, no other AI call. */
+const ENOUGH_HEARD = 0.9;
+
+/** Replaced in tests only: the AI call, the clock, and what comes after the scenes are saved. */
+type Deps = {
+  write: (sm: ScenarioMaterial, key: string, reasons: string[]) => Promise<ScenarioOut | null>;
+  now: () => number;
+  route: typeof routeScenario;
+};
+
 /** Make a new scenario version. Runs in the background. Never throws. */
-export async function generateScenario(projectId: string, opts: { timNote?: string } = {}) {
+export async function generateScenario(projectId: string, opts: { timNote?: string } & Partial<Deps> = {}) {
+  const now = opts.now ?? Date.now;
+  const started = now();
   const last = await db.scenario.findFirst({ where: { projectId }, orderBy: { version: "desc" } });
   const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
   const approvedDraft = await db.draft.findFirst({ where: { projectId, status: "approved" }, orderBy: { version: "desc" } });
@@ -620,43 +818,102 @@ export async function generateScenario(projectId: string, opts: { timNote?: stri
   });
   await db.project.update({ where: { id: projectId }, data: { stage: 6, status: "scenario_generating" } });
   try {
-    if (!hasClaudeCredentials()) throw new Error("Claude 키가 없어 시나리오를 만들 수 없습니다.");
+    if (!opts.write && !hasClaudeCredentials()) throw new Error("Claude 키가 없어 시나리오를 만들 수 없습니다.");
     const sm = await material(projectId);
+    const write = opts.write ?? ((m, key, why) => callWriter(projectId, m, key, why, opts.timNote));
     let scenes: SceneRow[] = [];
     let checks: CheckResult[] = [];
     let reasons: string[] = [];
     let attempts = 0;
+    let best: { scenes: SceneRow[]; checks: CheckResult[]; lost: number; failed: number } | null = null; // 7-step stories: the fewest letters missing
     for (; attempts <= MAX_RETRIES; attempts++) {
-      const out = await callWriter(projectId, sm, `scenario:${scenario.id}:${attempts}`, reasons, opts.timNote);
+      if (project.steps7 && attempts > 0 && now() - started >= NEW_TRY_MS) break;
+      const out = await write(sm, `scenario:${scenario.id}:${attempts}`, reasons);
       if (!out) continue;
       scenes = toScenes(out, sm);
       checks = runScenarioChecks(scenes, sm, project.targetSec);
-      reasons = checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`);
+      const failed = checks.filter((c) => !c.ok);
+      reasons = failed.map((c) => `${c.name}: ${c.detail}`);
+      if (project.steps7) {
+        const { missingLetters: lost, share } = heardReport(sm.p, scenes, sm.m.leaveOut.flatMap((x) => x.words));
+        if (!best || lost < best.lost || (lost === best.lost && failed.length < best.failed)) best = { scenes, checks, lost, failed: failed.length };
+        if (failed.length === 1 && failed[0].name === MISSING && share >= ENOUGH_HEARD) break;
+      }
       if (!reasons.length) break;
     }
+    if (best) ({ scenes, checks } = best);
     if (!scenes.length) throw new Error("시나리오를 만들지 못했습니다.");
-    // 7-step stories go on without Tim: what the AI still left out is put back by code
-    if (project.steps7 && checks.some((c) => c.name === "빠진 문장" && !c.ok)) {
+    // 7-step stories go on without Tim: what the AI still left out is put back by code, and over-long scenes are split
+    if (project.steps7 && checks.some((c) => (c.name === MISSING || c.name === LONG) && !c.ok)) {
       scenes = putBackMissing(scenes, sm);
       checks = runScenarioChecks(scenes, sm, project.targetSec);
     }
-    await db.scenario.update({
-      where: { id: scenario.id },
-      data: {
-        attempts: Math.min(attempts + 1, MAX_RETRIES + 1),
-        checks,
-        scenes: { create: scenes.map((s, i) => sceneData(s, i)) },
-      },
-    });
-    await routeScenario(projectId, scenario.id, checks.every((c) => c.ok));
+    const data = {
+      attempts: Math.min(attempts + 1, MAX_RETRIES + 1),
+      checks,
+      scenes: { create: scenes.map((s, i) => sceneData(s, i)) },
+    };
+    if (project.steps7) {
+      if (!(await stillMine(projectId, scenario.id, (tx) => tx.scenario.update({ where: { id: scenario.id }, data })))) return;
+    } else await db.scenario.update({ where: { id: scenario.id }, data });
+    await (opts.route ?? routeScenario)(projectId, scenario.id, checks.every((c) => c.ok));
   } catch (error) {
-    await db.scenario.update({
-      where: { id: scenario.id },
-      data: { status: "failed", checks: [{ name: "작성", ok: false, detail: describeError(error) }] },
-    });
-    await db.project.update({ where: { id: projectId }, data: { stage: 6, status: "scenario_failed" } });
-    await db.event.create({ data: { projectId, type: "scenario_failed", detail: { error: describeError(error) } } });
+    const fail = async (tx: Tx) => {
+      await tx.scenario.update({
+        where: { id: scenario.id },
+        data: { status: "failed", checks: [{ name: "작성", ok: false, detail: describeError(error) }] },
+      });
+      await tx.project.update({ where: { id: projectId }, data: { stage: 6, status: "scenario_failed" } });
+      await tx.event.create({ data: { projectId, type: "scenario_failed", detail: { error: describeError(error) } } });
+    };
+    if (project.steps7) await stillMine(projectId, scenario.id, fail);
+    else await fail(db);
   }
+}
+
+type Tx = Pick<typeof db, "scenario" | "project" | "event">;
+
+/**
+ * 7-step stories: write a run's result only while this run is the story's current one. A run started again by the
+ * Mac worker (claimScenario) marks the older one "superseded"; the late one then writes nothing. The project row is
+ * locked first, as in claimScenario, and its updatedAt moves on, so a run that has just saved is not started again.
+ */
+async function stillMine(projectId: string, scenarioId: string, write: (tx: Tx) => Promise<unknown>) {
+  return db.$transaction(async (tx) => {
+    const open = await tx.project.updateMany({ where: { id: projectId, status: "scenario_generating" }, data: { stage: 6 } });
+    if (!open.count || !(await tx.scenario.count({ where: { id: scenarioId, status: "generating" } }))) return false;
+    await write(tx);
+    return true;
+  }, { timeout: 30_000 });
+}
+
+/** A 7-step story waiting this long for its scenes: the run on the site was cut off (a time limit). */
+export const SCENARIO_STALE_MS = 20 * 60 * 1000;
+export const SCENARIO_RESTARTS = 2;
+const staleWhere = (now: number) => ({ making: "v4", steps7: true, status: "scenario_generating", erasedAt: null, canceledAt: null, updatedAt: { lt: new Date(now - SCENARIO_STALE_MS) } });
+
+/** Mac worker: the stories whose scene making was cut off. */
+export const staleScenarios = (now = Date.now()) => db.project.findMany({ where: staleWhere(now), select: { id: true, code: true } });
+
+/**
+ * Mac worker: take a cut-off story to start its scenes again. One claim only, however many ask at once: taking it
+ * moves updatedAt on. The run before loses its right to write (stillMine). After SCENARIO_RESTARTS the story stops as
+ * "scenario_failed" and Tim is told (timAlert).
+ */
+export async function claimScenario(projectId: string, now = Date.now()): Promise<"start" | "stopped" | null> {
+  return db.$transaction(async (tx) => {
+    const n = await tx.project.updateMany({ where: { ...staleWhere(now), id: projectId }, data: { stage: 6 } });
+    if (!n.count) return null;
+    await tx.scenario.updateMany({ where: { projectId, status: "generating" }, data: { status: "superseded" } });
+    const before = await tx.event.count({ where: { projectId, type: "scenario_restarted" } });
+    if (before >= SCENARIO_RESTARTS) {
+      await tx.project.update({ where: { id: projectId }, data: { status: "scenario_failed" } });
+      await tx.event.create({ data: { projectId, type: "scenario_failed", detail: { error: `cut off again after ${before} restarts` } } });
+      return "stopped";
+    }
+    await tx.event.create({ data: { projectId, type: "scenario_restarted", detail: { no: before + 1 } } });
+    return "start";
+  });
 }
 
 export async function currentScenario(projectId: string) {

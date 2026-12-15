@@ -14,6 +14,7 @@ import { draftsTick } from "../src/lib/drafts";
 import { timAlertTick } from "../src/lib/timAlert";
 import { cutVoice } from "../src/lib/ownVoice";
 import { prepareV4 } from "../src/lib/makeV4";
+import { claimScenario, generateScenario, staleScenarios } from "../src/lib/scenario";
 import { clipsTick } from "../src/lib/clips/tick";
 import { autoNarrationTick } from "../src/lib/narrationAuto";
 
@@ -25,6 +26,7 @@ import { autoNarrationTick } from "../src/lib/narrationAuto";
  *   - projects waiting in "video_rendering"                 → renderAutoVideo (ffmpeg)
  *   - projects waiting in "voice_cutting" (DEC-042 D2)      → cutVoice: the customer's recordings cut per scene (ffmpeg)
  *   - v4 scenes approved but still "scene_preparing" after 15 min (the site's prepare was cut off) → prepareV4
+ *   - 7-step stories still "scenario_generating" after 20 min (the same cut) → the scenes again, at most twice, then Tim
  *   - "pc_warm_wanted" events (customer tapped 고칠 곳)      → wake the PC early
  *   - "export_wanted" events (admin: 제작 꾸러미 내보내기)   → write the package to Work
  *   - "photo_copies_wanted" (v4 photo deleted on Vercel)    → delete its copies on Work and the PC
@@ -109,6 +111,17 @@ async function tick() {
       .then(() => log(`장면 준비 끝 ${p.code}`))
       .catch((e) => log(`장면 준비 오류 ${p.code}: ${e instanceof Error ? e.message : e} (30분 뒤 다시)`))
       .finally(() => preparing.set(p.id, Date.now()));
+  }
+
+  // 2c-1. The step before it, cut off the same way: the scenes are written again here (there is no time limit on the Mac).
+  for (const p of await staleScenarios()) {
+    const got = await claimScenario(p.id); // atomic: one run only, at most twice per story
+    if (got === "stopped") log(`장면 만들기가 두 번 다시 해도 안 끝남 ${p.code} → Tim에게 알림`);
+    if (got !== "start") continue;
+    log(`장면 만들기 다시 시작 ${p.code}`);
+    void generateScenario(p.id)
+      .then(() => log(`장면 만들기 끝 ${p.code}`))
+      .catch((e) => log(`장면 만들기 오류 ${p.code}: ${e instanceof Error ? e.message : e}`));
   }
 
   // 2d. DEC-050 ③ 영상 편집

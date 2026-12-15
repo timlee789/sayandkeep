@@ -1,15 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-// Local DB only (same guard as keep/toVideo.test.ts). Nothing here calls an AI service or writes to the DB.
+// Local DB only (same guard as keep/toVideo.test.ts). Nothing here calls an AI service: the writer is always given.
 if (/neon|vercel/i.test(process.env.DATABASE_URL ?? "")) {
   console.error("scenario.test: production DATABASE_URL found — refusing to run.");
   process.exit(1);
 }
 
 import { createHash } from "node:crypto";
+import { db } from "./db";
 import { norm } from "./draft";
-import { estimateSec, fullTextSec, missingSentences, putBackMissing, runScenarioChecks, systemFor, writerContent, type SceneRow } from "./scenario";
+import { claimScenario, estimateSec, fullTextSec, generateScenario, heardReport, missingSentences, putBackMissing, runScenarioChecks, SCENARIO_STALE_MS, staleScenarios, systemFor, writerContent, type SceneRow } from "./scenario";
 
 type Opt = { steps7?: boolean; leaveOut?: string[]; voices?: string[]; max?: number; kind?: string; reader?: string; title?: string };
 /** The material of a story, as material() makes it: one string per paragraph. */
@@ -45,7 +46,8 @@ const LONG_PARAS = Array.from({ length: 20 }, (_, i) => LONG.slice(i * 7, i * 7 
 test("a complete 3,500-syllable scenario passes every check", () => {
   const sm = story(LONG_PARAS);
   assert.equal(LONG.join("").replace(/[^가-힣]/g, "").length, 3500);
-  const rows = [card("바닷가 마을"), ...Array.from({ length: 47 }, (_, i) => scene(LONG.slice(i * 3, i * 3 + 3).join(" "))), card("고맙습니다")];
+  const rows = [card("바닷가 마을"), ...Array.from({ length: 35 }, (_, i) => scene(LONG.slice(i * 4, i * 4 + 4).join(" "))), card("고맙습니다")];
+  assert.ok(rows.filter((r) => r.method !== "title_card").length <= sm.maxPictures);
   const checks = runScenarioChecks(rows, sm, 600);
   assert.deepEqual(checks.filter((c) => !c.ok), []);
   assert.ok(checks.some((c) => c.name === "빠진 문장"));
@@ -152,7 +154,7 @@ test("a title card with the title as narration stays a card when a sentence is p
 test("any scenes the AI may give: the whole text is heard once, in order, within the picture count", () => {
   let seed = 7;
   const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
-  const names = [A, B, C, D, E, "네.", "그랬어요.", '"얘야, 밥 먹자!" 하고 부르셨지요.', "그 길에는"];
+  const names = [A, B, C, D, E, "네.", "그랬어요.", '"얘야, 밥 먹자!" 하고 부르셨지요.', "그 길에는요."];
   for (let t = 0; t < 400; t++) {
     const paras = Array.from({ length: 1 + rnd(4) }, () => Array.from({ length: 1 + rnd(6) }, () => names[rnd(names.length)]).join(" "));
     const max = 2 + rnd(8);
@@ -242,4 +244,212 @@ test("steps7 prompts: every sentence, the length follows the text", () => {
   assert.ok(text.includes("<target_seconds>912</target_seconds>"));
   assert.ok(text.includes("<max_pictures>36</max_pictures>"));
   assert.equal(norm("가 나."), "가나");
+});
+
+// --- fix round 1: the reviewer's cases ------------------------------------------
+
+/** Spoken text without full stops: `n` words of 5 letters, all different. */
+const spokenWords = (n: number, seed = 0) => Array.from({ length: n }, (_, i) => [3, 5, 7, 11, 13].map((k, j) => String.fromCharCode(0xac00 + ((i + seed + 1) * k * 97 + j * 613) % 11000)).join(""));
+const failing = (rows: SceneRow[], sm: ReturnType<typeof story>) => runScenarioChecks(rows, sm, 600).filter((c) => !c.ok).map((c) => c.name);
+const letters = (t: string) => norm(t).length;
+
+test("4,690 letters without full stops, one word changed: only its stretch is replaced", () => {
+  const words = spokenWords(938);
+  const sm = story([words.join(" ")]);
+  const said = [...words];
+  said[400] = "다르게말함";
+  const rows = Array.from({ length: 36 }, (_, i) => scene(said.slice(Math.floor((i * 938) / 36), Math.floor(((i + 1) * 938) / 36)).join(" "), { visual: `그림 ${i}` }));
+  assert.ok(heardReport(sm.p, rows, []).share > 0.98);
+  const out = putBackMissing(rows, sm);
+  assert.equal(heard(out), words.join(" "));
+  assert.equal(out.length, 36);
+  assert.deepEqual(out.map((r) => r.visual), rows.map((r) => r.visual));
+  assert.ok(out.filter((r, i) => r.narration !== rows[i].narration).length <= 2);
+  assert.deepEqual(failing(out, sm), []);
+});
+
+test("talk: 900 letters without full stops never become one scene past 50 seconds", () => {
+  const text = spokenWords(180).join(" ");
+  const sm = story([text], { kind: "talking", reader: "self_original", max: 12 });
+  const whole = [scene(text)];
+  assert.deepEqual(failing(whole, sm), ["장면 길이"]);
+  for (const rows of [whole, [scene("글에 없는 말이에요.")]]) {
+    const out = putBackMissing(rows, sm);
+    assert.equal(heard(out), text);
+    assert.ok(out.length > 1 && out.every((r) => letters(r.narration) / 4 <= 50));
+    assert.deepEqual(failing(out, sm), []);
+  }
+});
+
+test("no picture left for a scene that must be split: two short neighbours share one", () => {
+  const text = spokenWords(90).join(" ");
+  const sm = story([`${A} ${B} ${C}`, text], { kind: "talking", reader: "self_original", max: 4 });
+  const out = putBackMissing([scene(A), scene(B), scene(C), scene(text, { paragraphIds: ["p2"] })], sm);
+  assert.equal(heard(out), `${A} ${B} ${C} ${text}`);
+  assert.equal(out.length, 4);
+  assert.ok(out.every((r) => letters(r.narration) / 4 <= 50));
+});
+
+const SICK = "아버지는 큰 병원에 오래 계셨고 저는 혼자서 버스를 타고 학교에 다녔어요.";
+
+test("the approved words beside a leave_out stay, and the check says what was left out", () => {
+  const sm = story([`${A} ${SICK} ${B} ${C}`], { leaveOut: ["병원"] });
+  const clause = "저는 혼자서 버스를 타고 학교에 다녔어요.";
+  for (const rows of [[scene(A), scene(clause), scene(C)], [scene(`${A} ${clause} ${C}`)]]) {
+    assert.deepEqual(missing(sm, rows), [B]);
+    const out = putBackMissing(rows, sm);
+    assert.equal(heard(out), [A, clause, B, C].join(" "));
+    const c = check(out, sm, "빠진 문장");
+    assert.equal(c?.ok, true);
+    assert.ok(c?.detail.includes(SICK));
+  }
+});
+
+test("a leave_out word in a text without full stops exempts only its own stretch", () => {
+  const words = spokenWords(200);
+  words[100] = "병원에";
+  const sm = story([words.join(" ")], { leaveOut: ["병원"] });
+  const rows = [scene(words.slice(0, 20).join(" "))];
+  const lost = missing(sm, rows);
+  assert.ok(letters(lost.join("")) > 800, `${letters(lost.join(""))}`);
+  const out = putBackMissing(rows, sm);
+  assert.ok(!heard(out).includes("병원"));
+  assert.ok(letters(heard(out)) > 900);
+  assert.deepEqual(failing(out, sm), []);
+});
+
+test("a quote in slightly other words gives way to the approved sentence (not heard twice)", () => {
+  const sm = story([`${A} ${B} ${C}`], { voices: ["음 아버지는 새벽마다 배 타고 나가셨어 그랬지"] });
+  const rows = [scene(A), scene("", { sound: "original", originalTellingId: "v1", originalQuote: "아버지는 새벽마다 배 타고 나가셨어", visual: "새벽 배" }), scene(C)];
+  const out = putBackMissing(rows, sm);
+  assert.deepEqual(out.map((r) => [r.sound, r.narration]), [["narration", A], ["narration", B], ["narration", C]]);
+  assert.equal(out[1].visual, "새벽 배");
+  assert.equal(out[1].originalQuote, null);
+  assert.deepEqual(failing(out, sm), []);
+  // the quote as well as the sentence itself: told to the AI
+  assert.deepEqual(failing([scene(`${A} ${B}`), rows[1], scene(C)], sm), ["문장 차례"]);
+});
+
+test("sentences out of order or said twice are a reason for another try", () => {
+  const sm = story([`${A} ${B} ${C}`]);
+  const why = (rows: SceneRow[]) => check(rows, sm, "문장 차례");
+  assert.equal(why([scene(A), scene(B), scene(C)])?.ok, true);
+  const swapped = why([scene(B), scene(A), scene(C)]);
+  assert.ok(swapped && !swapped.ok && swapped.detail.includes("차례"));
+  const twice = why([scene(A), scene(`${B} ${A}`), scene(C)]);
+  assert.ok(twice && !twice.ok && twice.detail.includes(A));
+});
+
+// --- generateScenario with a given writer and clock (local DB, no AI, nothing after the scenes) ---
+
+// not left in "scenario_generating": a development worker would start them again with the real AI
+const made: string[] = [];
+test.after(() => db.project.updateMany({ where: { id: { in: made } }, data: { status: "canceled", canceledAt: new Date() } }));
+async function paidStory(text: string, steps7 = true) {
+  const p = await db.project.create({
+    data: {
+      code: `SC${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`, flow: "v9", service: "story", videoKind: "pictures", steps7, making: "v4", status: "scenario_generating", narrationVoice: "typecast",
+      drafts: { create: { version: 1, status: "approved", kind: "own", title: "바다", createdBy: "ai", checks: [], paragraphs: { create: [{ order: 0, text, sources: [], showingIds: [] }] } } },
+    },
+  });
+  made.push(p.id);
+  return p;
+}
+type Write = NonNullable<NonNullable<Parameters<typeof generateScenario>[1]>["write"]>;
+const said = (...texts: string[]): Awaited<ReturnType<Write>> => ({
+  scenes: texts.map((narration) => ({ paragraphRefs: ["P1"], narration, sound: "narration", originalRef: null, originalQuote: null, visual: "바닷가", method: "ai_image", showingRefs: [], durationSec: 3, face: "none" })),
+});
+/** Run with these answers, each taking `sec` seconds; what was asked, saved and passed on. */
+async function runWith(p: { id: string }, answers: Awaited<ReturnType<Write>>[], sec = 1, during?: () => Promise<unknown>) {
+  let clock = 1_000_000;
+  const asked: string[][] = [];
+  const routed: boolean[] = [];
+  await generateScenario(p.id, {
+    now: () => clock,
+    write: async (_sm, _key, reasons) => {
+      asked.push(reasons);
+      clock += sec * 1000;
+      await during?.();
+      return answers[asked.length - 1] ?? null;
+    },
+    route: async (_p, _s, ok) => void routed.push(ok),
+  });
+  const sc = await db.scenario.findFirst({ where: { projectId: p.id }, orderBy: { version: "desc" }, include: { scenes: { orderBy: { order: "asc" } } } });
+  return { asked, routed, sc, text: sc?.scenes.map((s) => s.narration).join(" ") };
+}
+const TEN = LONG.slice(0, 12);
+
+test("generateScenario: only missing sentences and 90% heard → put back at once, one AI call", async () => {
+  const r = await runWith(await paidStory(TEN.join(" ")), [said(...TEN.filter((_, i) => i !== 5))]);
+  assert.equal(r.asked.length, 1);
+  assert.equal(r.text, TEN.join(" "));
+  assert.deepEqual(r.routed, [true]);
+});
+
+test("generateScenario: less than 90% heard → asked again with the missing sentences", async () => {
+  const r = await runWith(await paidStory(TEN.join(" ")), [said(...TEN.slice(0, 9)), said(...TEN)]);
+  assert.equal(r.asked.length, 2);
+  assert.ok(r.asked[1].some((x) => x.startsWith("빠진 문장") && x.includes(TEN[11])));
+  assert.equal(r.text, TEN.join(" "));
+});
+
+test("generateScenario: no new try after 150 s, and the best scenes so far are used", async () => {
+  const p = await paidStory(TEN.join(" "));
+  const r = await runWith(p, [said(...TEN.slice(0, 9)), said(TEN[0]), said(...TEN)], 80);
+  assert.equal(r.asked.length, 2); // the third would start at 160 s
+  assert.equal(r.text, TEN.join(" "));
+  assert.ok(r.sc!.scenes.length >= 9); // from the first answer (9 scenes), not the second (1)
+  assert.deepEqual(r.routed, [true]);
+  // within the time: up to three tries as before
+  assert.equal((await runWith(await paidStory(TEN.join(" ")), [said(TEN[0]), said(TEN[0]), said(TEN[0]), said(...TEN)], 70)).asked.length, 3);
+});
+
+test("generateScenario: an older story keeps its three tries and its last scenes", async () => {
+  const bad = (n: number) => said(...TEN.slice(0, n), "글에 없는 말이에요.");
+  const r = await runWith(await paidStory(TEN.join(" "), false), [bad(9), bad(2), bad(1)], 200);
+  assert.equal(r.asked.length, 3);
+  assert.equal(r.text, [TEN[0], "글에 없는 말이에요."].join(" "));
+  assert.deepEqual(r.routed, [false]);
+});
+
+/** As if nothing had moved for `ms` (updatedAt is written by Prisma, so by SQL here). */
+const age = (id: string, ms: number) => db.$executeRaw`UPDATE "Project" SET "updatedAt" = ${new Date(Date.now() - ms)} WHERE id = ${id}`;
+
+test("claimScenario: after 20 minutes, one claim only, twice at most, then Tim", async () => {
+  const p = await paidStory(A);
+  await age(p.id, SCENARIO_STALE_MS - 60_000);
+  assert.equal(await claimScenario(p.id), null);
+  for (const no of [1, 2]) {
+    await age(p.id, SCENARIO_STALE_MS + 60_000);
+    assert.ok((await staleScenarios()).some((x) => x.id === p.id));
+    const got = await Promise.all([claimScenario(p.id), claimScenario(p.id), claimScenario(p.id)]);
+    assert.deepEqual(got.filter(Boolean), ["start"], `restart ${no}`);
+  }
+  await age(p.id, SCENARIO_STALE_MS + 60_000);
+  assert.equal(await claimScenario(p.id), "stopped");
+  assert.equal((await db.project.findUniqueOrThrow({ where: { id: p.id } })).status, "scenario_failed");
+  assert.equal(await db.event.count({ where: { projectId: p.id, type: "scenario_failed" } }), 1);
+  assert.equal(await claimScenario(p.id), null);
+  // an older flow is left alone
+  const old = await paidStory(A, false);
+  await age(old.id, SCENARIO_STALE_MS * 2);
+  assert.equal(await claimScenario(old.id), null);
+});
+
+test("a late first run writes nothing once the story was started again", async () => {
+  for (const answer of [said(A), null]) {
+    const p = await paidStory(A);
+    const late = await runWith(p, [answer], 1, async () => {
+      await age(p.id, SCENARIO_STALE_MS + 60_000);
+      if ((await claimScenario(p.id)) !== "start") return;
+      const second = await runWith(p, [said(A)]);
+      assert.deepEqual(second.routed, [true]);
+      await db.project.update({ where: { id: p.id }, data: { status: "scene_preparing" } });
+    });
+    assert.deepEqual(late.routed, []);
+    const all = await db.scenario.findMany({ where: { projectId: p.id }, orderBy: { version: "asc" }, include: { scenes: true } });
+    assert.deepEqual(all.map((s) => [s.status, s.scenes.length]), [["superseded", 0], ["generating", 1]]);
+    assert.equal((await db.project.findUniqueOrThrow({ where: { id: p.id } })).status, "scene_preparing");
+    assert.equal(await db.event.count({ where: { projectId: p.id, type: "scenario_failed" } }), 0);
+  }
 });
