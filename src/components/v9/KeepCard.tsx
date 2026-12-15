@@ -28,19 +28,19 @@ export function KeepCard({ openForAll, variant, children }: { openForAll: boolea
   if (variant === "new") {
     return (
       <div style={{ marginTop: 12 }}>
-      <a className="k-opt" href="/api/keep/start" style={{ marginTop: 0 }}>
-        <span className="k-opt-ic" aria-hidden>
-          🎤
-        </span>
-        <span className="k-opt-t">
-          <b>{KEEP_NAME}</b>
-          <span>목소리와 글을 간직해 드려요</span>
-        </span>
-        <span className="k-opt-end">
-          <Icon name="chev" />
-        </span>
-      </a>
-      {children}
+        <a className="k-opt" href="/api/keep/start" style={{ marginTop: 0 }}>
+          <span className="k-opt-ic" aria-hidden>
+            🎤
+          </span>
+          <span className="k-opt-t">
+            <b>{KEEP_NAME}</b>
+            <span>목소리와 글을 간직해 드려요</span>
+          </span>
+          <span className="k-opt-end">
+            <Icon name="chev" />
+          </span>
+        </a>
+        {children}
       </div>
     );
   }

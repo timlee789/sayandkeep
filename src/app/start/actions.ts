@@ -11,6 +11,7 @@ import { asKind, CHOICE_COOKIE } from "@/lib/price";
 import { serviceOf } from "@/lib/services";
 import { KEEP_COOKIE, startKeep } from "@/lib/keep/story";
 import { keepWins } from "@/lib/keep/rules";
+import { startsWithKeep } from "@/lib/keep/choose";
 import { applyAddon, clearCustomerCookie, currentAccount, linkFor, markPaid, normalizePhone, openPayment, paymentByChildToken, homeFor, startDraft, stopDraft, hideStory, sendLoginCode, smsTestMode, verifyLoginCode } from "@/lib/customer";
 
 const PHONE = "sk_phone"; // the number being logged in (not secret)
@@ -65,6 +66,8 @@ async function afterLogin(phone: string, back: boolean) {
   if (choice && !back) {
     c.delete(CHOICE_COOKIE);
     const [kind, , svc] = choice.split(":"); // kind:sec[:service:voice] (Tim 2026-12-11: the main page's menu)
+    // Tim 2026-12-14: an old story/talk choice goes to the keep start, never to an empty video draft
+    if (startsWithKeep(svc || null, svc ? null : kind)) return "/api/keep/start";
     return (await startDraft(account.id, asKind(kind), serviceOf(svc)?.id)) ?? "/new";
   }
   // DEC-045: the first [시작하기] (or 🎤) → straight into a new story; coming back → where they have something to do
@@ -201,5 +204,7 @@ export async function stopAndStart(projectId: string, service?: string | null) {
   await stopDraft(a.id, projectId);
   // A1 (Tim 2026-12-13): the service picked on the first page goes on; none picked → the three services
   const s = serviceOf(service);
+  // Tim 2026-12-14: story/talk videos are made from a kept story, not from an empty draft
+  if (startsWithKeep(service ?? null, null)) redirect("/keep");
   redirect(s ? ((await startDraft(a.id, s.kind, s.id)) ?? "/new") : "/new");
 }

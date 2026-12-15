@@ -7,6 +7,7 @@ import { continueStory, stopAndStart } from "@/app/start/actions";
 import { SERVICES, serviceOf } from "@/lib/services";
 import { db } from "@/lib/db";
 import { Icon } from "@/components/v9/Icons";
+import { startsWithKeep } from "@/lib/keep/choose";
 import { KeepVideos } from "@/components/v9/ServiceMenu";
 import { KeepCard } from "@/components/v9/KeepCard";
 import { keepOpenForAll } from "@/lib/keep/rules";
@@ -41,7 +42,7 @@ async function NewInner({ searchParams }: { searchParams: Promise<{ service?: st
               className="k-btn k-white"
               label="그만두고 새로 시작"
               title="쓰던 이야기를 그만둘까요?"
-              body={picked ? `그만둔 이야기는 내 영상에 남아요. 새로 ‘${picked.name}’을 시작해요.` : "그만둔 이야기는 내 영상에 남아요."}
+              body={picked && startsWithKeep(picked.id, null) ? "지금 쓰던 영상을 그만두면, 보관함에서 영상을 다시 고르실 수 있어요." : picked ? `그만둔 이야기는 내 영상에 남아요. 새로 ‘${picked.name}’을 시작해요.` : "그만둔 이야기는 내 영상에 남아요."}
               yes="네, 새로 시작할게요"
               no="아니요"
               action={stopAndStart.bind(null, draft.id, picked?.id ?? null)}
