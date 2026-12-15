@@ -57,8 +57,8 @@ async function tellReport(root: string, date: string) {
   const text = await readFile(path.join(root, REPORTS, `${date}.md`), "utf8").catch(() => "");
   const todo = reportTodo(text, date);
   if (todo === null || (await db.notice.findUnique({ where: { key } }))) return null;
-  const sent = await pushOnce(key, "아침 보고", todo ? `할 일 ${todo}개` : "오늘은 할 일이 없어요");
-  return sent ? `아침 보고 알림 (할 일 ${todo}개)` : null;
+  const sent = await pushOnce(key, "아침 보고", todo ? `할 일 ${todo}개` : "오늘은 할 일이 없어요", { again: true });
+  return sent ? `아침 보고 알림 (할 일 ${todo}개)` : "아침 보고 알림을 보내지 못함 — 1분 뒤 다시";
 }
 
 /**

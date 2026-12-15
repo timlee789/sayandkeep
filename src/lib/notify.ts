@@ -33,15 +33,20 @@ export async function pushPhone(title: string, message: string, opts: { click?: 
   }
 }
 
-/** Send once per key (kept in the Notice table). */
-export async function pushOnce(key: string, title: string, message: string, opts: { click?: string; urgent?: boolean } = {}) {
+/**
+ * Send once per key (kept in the Notice table). The key is kept even when the push did not get through; with `again`
+ * it is not, so that the caller's next try sends it.
+ */
+export async function pushOnce(key: string, title: string, message: string, opts: { click?: string; urgent?: boolean; again?: boolean } = {}) {
   if (!ntfyTopic()) return false;
   try {
     await db.notice.create({ data: { key } });
   } catch {
     return false; // already sent
   }
-  return pushPhone(title, message, opts);
+  const sent = await pushPhone(title, message, opts);
+  if (!sent && opts.again) await db.notice.deleteMany({ where: { key } });
+  return sent;
 }
 
 const MAC_DOWN_MIN = 10;

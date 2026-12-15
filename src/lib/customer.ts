@@ -128,6 +128,13 @@ export async function sendLoginCode(phone: string): Promise<{ testCode?: string 
   return {};
 }
 
+/** They came in (by link or by code): the last time, and, kept for good, the first. */
+export async function markLogin(accountId: string) {
+  const now = new Date();
+  await db.account.update({ where: { id: accountId }, data: { lastLoginAt: now } });
+  await db.account.updateMany({ where: { id: accountId, firstLoginAt: null }, data: { firstLoginAt: now } });
+}
+
 /** Check the code. On success the customer is logged in on this phone for 90 days. */
 export async function verifyLoginCode(phone: string, code: string): Promise<"ok" | "wrong" | "expired"> {
   const account = await db.account.findUnique({ where: { phone } });
@@ -151,7 +158,7 @@ export async function verifyLoginCode(phone: string, code: string): Promise<"ok"
     return "wrong";
   }
   await db.loginCode.update({ where: { id: lc.id }, data: { usedAt: new Date() } });
-  await db.account.update({ where: { id: account.id }, data: { lastLoginAt: new Date() } });
+  await markLogin(account.id);
   await setCustomerCookie(account.id);
   return "ok";
 }

@@ -553,6 +553,7 @@ model Account {
   name         String      @default("")
   credits      Int         @default(0) // DEC-020: stories left from a 3-story bundle
   creditsUntil DateTime? // bundle stories must be used within 12 months
+  firstLoginAt DateTime? // Tim 2026-12-15: the first time they came in (link or code); the morning report counts a person once, on this day
   lastLoginAt  DateTime?
   pilotFree    Boolean     @default(false) // Tim 2026-12-12: invited pilot customer — everything is free (no pay screen, no extras)
   isTest       Boolean     @default(false) // Tim 2026-12-15: not counted as a customer (Tim, family, everyone before the beta)

@@ -6,6 +6,7 @@ import { nyClock, nyDate } from "./day";
 export const REPORT_NOTICE = "ops-report:";
 
 const LATE_AT = "09:00";
+const TRIES = 3; // the site looks only once a day
 
 /**
  * AI 운영실: the report is written on the Mac, so a Mac that is off or a closed Claude app cannot say so. The site asks
@@ -17,5 +18,7 @@ export async function opsLate(now: Date): Promise<boolean> {
   const today = nyDate(now);
   if (await db.notice.findUnique({ where: { key: REPORT_NOTICE + today } })) return false;
   if (!(await db.notice.findFirst({ where: { key: { startsWith: REPORT_NOTICE } } }))) return false;
-  return pushOnce(`ops-late:${today}`, "⚠️ 아침 보고가 안 나왔어요", "Mac이 켜져 있고 Claude 앱이 열려 있는지 봐 주세요.", { urgent: true });
+  for (let i = 0; i < TRIES; i++)
+    if (await pushOnce(`ops-late:${today}`, "⚠️ 아침 보고가 안 나왔어요", "Mac이 켜져 있고 Claude 앱이 열려 있는지 봐 주세요.", { urgent: true, again: true })) return true;
+  return false;
 }

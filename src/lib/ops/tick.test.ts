@@ -23,8 +23,13 @@ const at = (clock: string) => new Date(`${DAY}T${clock}:00-05:00`);
 process.env.NTFY_TOPIC = "ops-test";
 const realFetch = globalThis.fetch;
 let sent: { title: string; message: string; priority: number }[] = [];
+let failing = 0; // how many of the next pushes do not get through
 globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
   if (!String(url).startsWith("https://ntfy.sh")) throw new Error(`unexpected call: ${url}`);
+  if (failing > 0) {
+    failing--;
+    throw new Error("ntfy away");
+  }
   sent.push(JSON.parse(String(init?.body)));
   return new Response("{}");
 }) as typeof fetch;
@@ -33,6 +38,7 @@ const roots: string[] = [];
 const clean = () => db.notice.deleteMany({ where: { key: { startsWith: "ops-" } } });
 test.beforeEach(async () => {
   sent = [];
+  failing = 0;
   await clean();
 });
 test.after(async () => {
@@ -112,6 +118,17 @@ test("one alert when the report is ready, with the number of to-dos", async () =
   assert.equal(sent[0].message, "할 일 3개");
 });
 
+test("an alert that did not get through is sent the next minute, and the log says so", async () => {
+  const root = drive();
+  report(root, front({ todo: "2" }));
+  failing = 1;
+  assert.match((await opsTick(at("07:40"), { root, make })).join(), /보내지 못함/);
+  assert.equal(sent.length, 0);
+  await opsTick(at("07:41"), { root, make });
+  await opsTick(at("07:42"), { root, make });
+  assert.deepEqual(sent.map((s) => s.message), ["할 일 2개"]);
+});
+
 test("a report with nothing to do says so", async () => {
   const root = drive();
   report(root, front({ todo: "0" }));
@@ -155,6 +172,15 @@ test("the warning: once, from 09:00, when there is no report", async () => {
   assert.equal(sent.length, 1);
   assert.match(sent[0].title, /아침 보고가 안 나왔어요/);
   assert.equal(sent[0].priority, 5);
+});
+
+test("the warning is tried three times, and an unsent one is not taken for sent", async () => {
+  await db.notice.create({ data: { key: "ops-report:2031-01-06" } });
+  failing = 3;
+  assert.equal(await opsLate(at("09:15")), false);
+  failing = 2;
+  assert.equal(await opsLate(at("09:20")), true);
+  assert.equal(sent.length, 1);
 });
 
 test("no warning when the report came", async () => {

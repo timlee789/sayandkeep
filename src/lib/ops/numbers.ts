@@ -22,7 +22,7 @@ export type OpsStory = {
   todo: string | null;
   stuck: boolean;
   hours: number; // since it last moved, rounded down
-  dueInHours: number | null; // until the scene pictures are due (PICTURES_DUE_HOURS after paying); negative = late
+  dueInHours: number | null; // until the scene pictures are due (PICTURES_DUE_HOURS after paying, or after their reading); negative = late
   aiUsd: number;
   test: boolean;
 };
@@ -31,8 +31,8 @@ export type OpsDaily = {
   v: 1;
   date: string; // the New York day it was made on; "yesterday" is the day before
   madeAt: string;
-  /** Stories (a title in parts is one), and accounts. videoStarted and delivered: every kind of video. */
-  yesterday: { newAccounts: number; keepStarted: number; kept: number; videoStarted: number; delivered: number; erased: number; aiUsd: number };
+  /** entered: people who came in for the first time. The rest are stories (a title in parts is one); videoStarted and delivered: every kind of video. */
+  yesterday: { entered: number; keepStarted: number; kept: number; videoStarted: number; delivered: number; erased: number; aiUsd: number };
   /** People so far, not stories. videoStarted, delivered and watched: 이야기 영상 only; 영상·사진 편집 is under clips*. */
   beta: {
     invited: number;
@@ -56,7 +56,7 @@ export type OpsDaily = {
 };
 
 const HOUR = 3600 * 1000;
-/** MakingWait.tsx tells the customer "24시간 안에 장면 그림을 먼저 보여 드려요". */
+/** MakingWait.tsx (timGate): "24시간 안에 장면 그림을 먼저 보여 드려요", told only to a picture story whose pictures Tim looks at first. */
 const PICTURES_DUE_HOURS = 24;
 
 const serviceOf = (p: { service: string | null; videoKind: string }): OpsStory["service"] =>
@@ -78,12 +78,11 @@ export async function opsDaily(now: Date, only?: { accountIds: string[] }): Prom
       select: {
         id: true,
         isTest: true,
-        createdAt: true,
-        lastLoginAt: true,
-        invites: { select: { openedAt: true } },
+        firstLoginAt: true,
+        invites: { select: { id: true }, take: 1 },
         projects: {
           select: {
-            id: true, service: true, videoKind: true, keepSeriesId: true, createdAt: true, keptAt: true, paidAt: true, picturesAt: true,
+            id: true, service: true, videoKind: true, gatePictures: true, keepSeriesId: true, createdAt: true, keptAt: true, paidAt: true, picturesAt: true,
             deliveredAt: true, erasedAt: true, stoppedAt: true, hiddenAt: true,
             tellings: { where: { kind: "voice" }, select: { id: true }, take: 1 },
             events: { where: { type: { in: ["video_opened", "video_downloaded"] } }, select: { id: true }, take: 1 },
@@ -123,7 +122,7 @@ export async function opsDaily(now: Date, only?: { accountIds: string[] }): Prom
     date,
     madeAt: now.toISOString(),
     yesterday: {
-      newAccounts: count((a) => yesterday(a.createdAt)),
+      entered: count((a) => yesterday(a.firstLoginAt)),
       keepStarted: keeps.filter((p) => yesterday(p.createdAt)).length,
       kept: keeps.filter((p) => yesterday(p.keptAt)).length,
       videoStarted: videos.filter((p) => yesterday(p.paidAt)).length,
@@ -133,7 +132,7 @@ export async function opsDaily(now: Date, only?: { accountIds: string[] }): Prom
     },
     beta: {
       invited: count((a) => a.invites.length > 0),
-      entered: count((a) => !!a.lastLoginAt || a.invites.some((i) => i.openedAt)),
+      entered: count((a) => !!a.firstLoginAt),
       opened: count((a) => a.keeps.length > 0),
       recorded: count((a) => a.keeps.some((p) => p.keptAt || p.tellings.length)),
       kept: count(kept),
@@ -153,7 +152,7 @@ export async function opsDaily(now: Date, only?: { accountIds: string[] }): Prom
   };
 }
 
-type Account = { isTest: boolean; projects: { id: string; service: string | null; videoKind: string; paidAt: Date | null; picturesAt: Date | null; stoppedAt: Date | null; hiddenAt: Date | null }[] };
+type Account = { isTest: boolean; projects: { id: string; service: string | null; videoKind: string; gatePictures: boolean; paidAt: Date | null; picturesAt: Date | null; stoppedAt: Date | null; hiddenAt: Date | null }[] };
 
 /**
  * The stories someone still has to act on, from the admin home's own list. Only the fields named here are copied: a row
@@ -163,21 +162,28 @@ async function openStories(now: Date, rows: Awaited<ReturnType<typeof adminBoard
   const known = new Map(accounts.flatMap((a) => a.projects.map((p) => [p.id, { ...p, test: a.isTest }] as const)));
   if (withLinks) {
     // links Tim made himself have no account: never a customer
-    const links = await db.project.findMany({ where: { accountId: null }, select: { id: true, service: true, videoKind: true, paidAt: true, picturesAt: true, stoppedAt: true, hiddenAt: true } });
+    const links = await db.project.findMany({ where: { accountId: null }, select: { id: true, service: true, videoKind: true, gatePictures: true, paidAt: true, picturesAt: true, stoppedAt: true, hiddenAt: true } });
     for (const p of links) known.set(p.id, { ...p, test: true });
   }
   const open = rows.flatMap((r) => {
     const p = known.get(r.id);
     return p && !p.stoppedAt && !p.hiddenAt && r.kind === "now" && r.next !== "end" && r.status !== "delivered" ? [{ r, p, next: r.next }] : [];
   });
-  const jobs = await db.job.findMany({ where: { projectId: { in: open.map((x) => x.p.id) } }, select: { projectId: true, model: true, inputTokens: true, outputTokens: true, audioSeconds: true } });
+  const ids = open.map((x) => x.p.id);
+  const [jobs, readings] = await Promise.all([
+    db.job.findMany({ where: { projectId: { in: ids } }, select: { projectId: true, model: true, inputTokens: true, outputTokens: true, audioSeconds: true } }),
+    db.event.groupBy({ by: ["projectId"], where: { projectId: { in: ids }, type: "reading_done" }, _max: { createdAt: true } }),
+  ]);
+  const readAt = new Map(readings.map((e) => [e.projectId, e._max.createdAt!]));
   const usd = new Map<string, number>();
   for (const j of jobs) usd.set(j.projectId, (usd.get(j.projectId) ?? 0) + jobUsd(j));
 
   return open
     .map(({ r, p, next }): OpsStory => {
       const service = serviceOf(p);
-      const promised = (service === "story" || service === "talk") && next !== "customer" && p.paidAt && !p.picturesAt;
+      // a reading of over a day is Tim's turn on the board (a call), but the customer is the one it waits for
+      const promised = service === "story" && p.gatePictures && next !== "customer" && r.status !== "reading" && p.paidAt && !p.picturesAt;
+      const from = Math.max(p.paidAt?.getTime() ?? 0, readAt.get(p.id)?.getTime() ?? 0);
       return {
         code: r.code,
         service,
@@ -186,7 +192,7 @@ async function openStories(now: Date, rows: Awaited<ReturnType<typeof adminBoard
         todo: r.todo,
         stuck: r.stuck,
         hours: Math.max(0, Math.floor((now.getTime() - r.since.getTime()) / HOUR)),
-        dueInHours: promised ? Math.floor((p.paidAt!.getTime() + PICTURES_DUE_HOURS * HOUR - now.getTime()) / HOUR) : null,
+        dueInHours: promised ? Math.floor((from + PICTURES_DUE_HOURS * HOUR - now.getTime()) / HOUR) : null,
         aiUsd: cents(usd.get(p.id) ?? 0),
         test: p.test,
       };

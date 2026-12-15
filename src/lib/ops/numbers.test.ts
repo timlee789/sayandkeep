@@ -60,7 +60,7 @@ test("no personal data reaches the file", async () => {
 });
 
 test("the funnel counts people, not stories", async () => {
-  const a = await person({ lastLoginAt: ago(5) });
+  const a = await person({ firstLoginAt: ago(24 * 5), lastLoginAt: ago(5) });
   await db.invite.create({ data: { accountId: a.id, token: `t${rand()}${rand()}`, openedAt: ago(5), opens: 1 } });
   await keep(a.id, ago(24 * 5));
   await keep(a.id, ago(24 * 4));
@@ -68,6 +68,18 @@ test("the funnel counts people, not stories", async () => {
   await db.event.create({ data: { projectId: v.id, type: "video_opened", detail: {} } });
   const { beta } = await numbers(a.id);
   assert.deepEqual(beta, { invited: 1, entered: 1, opened: 1, recorded: 1, kept: 1, videoStarted: 1, delivered: 1, watched: 1, keptOnly: 0, clipsStarted: 0, clipsDelivered: 0 });
+});
+
+test("a guest counts on the day they first come in, not when Tim makes the link", async () => {
+  const noon = new Date(YESTERDAY.getTime() + 12 * HOUR);
+  const waiting = await person({ createdAt: noon });
+  await db.invite.create({ data: { accountId: waiting.id, token: `t${rand()}${rand()}` } });
+  const came = await person({ firstLoginAt: noon, lastLoginAt: NOW });
+  const before = await person({ firstLoginAt: ago(24 * 9), lastLoginAt: noon });
+  const d = await numbers(waiting.id, came.id, before.id);
+  assert.equal(d.yesterday.entered, 1);
+  assert.equal(d.beta.invited, 1);
+  assert.equal(d.beta.entered, 2);
 });
 
 test("a person who kept a story and made no video", async () => {
@@ -90,7 +102,7 @@ test("a clips edit is counted apart from the story videos", async () => {
 });
 
 test("test accounts are not customers", async () => {
-  const a = await person({ isTest: true, createdAt: new Date(YESTERDAY.getTime() + HOUR) });
+  const a = await person({ isTest: true, firstLoginAt: new Date(YESTERDAY.getTime() + HOUR) });
   await keep(a.id, new Date(YESTERDAY.getTime() + 2 * HOUR));
   const p = await story(a.id, { status: "pictures_tim_review", paidAt: new Date(YESTERDAY.getTime() + 3 * HOUR) });
   await db.textTodo.create({ data: { projectId: p.id, kind: "pictures_ready" } });
@@ -104,7 +116,7 @@ test("test accounts are not customers", async () => {
 });
 
 test("yesterday is the New York day", async () => {
-  const a = await person({ createdAt: new Date(YESTERDAY.getTime() + HOUR) });
+  const a = await person({ firstLoginAt: new Date(YESTERDAY.getTime() + HOUR) });
   await keep(a.id, new Date(YESTERDAY.getTime() - HOUR / 2)); // 23:30 the day before
   await keep(a.id, new Date(TODAY.getTime() - HOUR / 2)); // 23:30 yesterday
   await keep(a.id, new Date(TODAY.getTime() + HOUR / 2)); // 00:30 today
@@ -113,7 +125,7 @@ test("yesterday is the New York day", async () => {
   await db.job.create({ data: { projectId: p.id, type: "x", key: `ops-${rand()}${rand()}`, status: "done", model: "claude-opus", inputTokens: 1e6, createdAt: new Date(TODAY.getTime() + 1000) } });
   const d = await numbers(a.id);
   assert.equal(d.date, nyDate(NOW));
-  assert.deepEqual(d.yesterday, { newAccounts: 1, keepStarted: 0, kept: 1, videoStarted: 1, delivered: 0, erased: 0, aiUsd: 4 });
+  assert.deepEqual(d.yesterday, { entered: 1, keepStarted: 0, kept: 1, videoStarted: 1, delivered: 0, erased: 0, aiUsd: 4 });
   assert.equal(d.open[0].aiUsd, 8);
 });
 
@@ -158,6 +170,24 @@ test("the nearest promised time comes first, then the longest waiting", async ()
   assert.equal(open[0].next, "tim");
   assert.equal(open[0].hours, 2);
   assert.equal(open[2].dueInHours, null);
+});
+
+test("the 24 hours do not run while the customer reads the script, and start again after", async () => {
+  const a = await person();
+  const due = async (o: Partial<Prisma.ProjectUncheckedCreateInput>) => {
+    const p = await story(a.id, { status: "collecting_assets", ...o });
+    return (await numbers(a.id)).open.find((x) => x.code === p.code)!.dueInHours;
+  };
+  // adminBoard makes a reading of more than a day Tim's turn (a call), but no promise was broken
+  assert.equal(await due({ status: "reading", paidAt: ago(30), events: { create: { type: "making_started", detail: {}, createdAt: ago(29) } } }), null);
+  assert.equal(await due({ paidAt: ago(50), events: { create: { type: "reading_done", detail: {}, createdAt: ago(2) } } }), 22);
+});
+
+test("the 24 hours are only for who was told so: pictures that Tim looks at first", async () => {
+  const a = await person();
+  await story(a.id, { service: "talk", videoKind: "talking", status: "collecting_assets", paidAt: ago(3) });
+  await story(a.id, { status: "collecting_assets", gatePictures: false, paidAt: ago(3) });
+  assert.deepEqual((await numbers(a.id)).open.map((x) => x.dueInHours), [null, null]);
 });
 
 test("texts Tim has not sent yet, and the oldest one", async () => {
