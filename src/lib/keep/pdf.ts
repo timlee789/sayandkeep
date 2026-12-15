@@ -2,11 +2,13 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
+import { bookTitle, real } from "./rules";
 
 /**
  * 말씀만 하세요 (keep): the transcript PDF of a kept story and the collected book. Pure — no DB, no storage.
  * A5 portrait, Noto Serif KR (OFL; converted to TrueType outlines as "SayAndKeep Serif KR") embedded as a subset so the file stays small and looks the same everywhere.
  */
+/** owner: "" when there is no real name (nothing then prints a name). */
 export type KeepStory = { owner: string; title: string; keptAt: Date; seconds: number; paragraphs: string[] };
 
 const W = 419.53;
@@ -83,6 +85,10 @@ function footer({ font }: Ctx, page: PDFPage, s: KeepStory) {
   page.drawText(t, { x: (W - font.widthOfTextAtSize(t, size)) / 2, y: 30, size, font, color: SOFT });
 }
 
+/** The line under the title. Without a real name: no name at all. */
+export const metaLine = (s: Pick<KeepStory, "owner" | "keptAt" | "seconds">): string =>
+  `${real(s.owner) ? `${real(s.owner)}님이 ` : ""}말씀하신 날 ${dateKo(s.keptAt)} · ${minutes(s.seconds)}`;
+
 /** Draws one story from a new page; returns the index of its first page. */
 function drawStory(ctx: Ctx, s: KeepStory): number {
   const { doc, font } = ctx;
@@ -98,7 +104,7 @@ function drawStory(ctx: Ctx, s: KeepStory): number {
     page.drawText(line, { x: MX, y, size: 18, font, color: INK });
   }
   y -= 20;
-  page.drawText(`${s.owner}님이 말씀하신 날 ${dateKo(s.keptAt)} · ${minutes(s.seconds)}`, { x: MX, y, size: 9, font, color: SOFT });
+  page.drawText(metaLine(s), { x: MX, y, size: 9, font, color: SOFT });
   y -= 14;
   page.drawLine({ start: { x: MX, y }, end: { x: W - MX, y }, thickness: 0.5, color: SOFT });
   y -= 10;
@@ -130,10 +136,10 @@ export async function makeStoryPdf(s: KeepStory): Promise<Uint8Array> {
 
 const PER_TOC_PAGE = 20;
 
-export async function makeBookPdf(b: { owner: string; stories: KeepStory[] }): Promise<Uint8Array> {
+export async function makeBookPdf(b: { owner: string; family?: boolean; stories: KeepStory[] }): Promise<Uint8Array> {
   const ctx = await newDoc();
   const { doc, font } = ctx;
-  const title = `${b.owner}님의 이야기`;
+  const title = bookTitle(b.owner, !!b.family);
   doc.setTitle(title);
 
   const cover = doc.addPage([W, H]);

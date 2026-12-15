@@ -12,6 +12,7 @@ import { isR2Key, r2Download, r2Info, r2Load, r2Remove, r2SignedGet } from "./r2
  * - BLOB_READ_WRITE_TOKEN set (Vercel and the Mac worker in production): Vercel Blob, private store.
  * - Not set (development on the Mac): local disk under UPLOAD_DIR.
  * Either way a file is known by the same key, "<projectId>/<time>-<random>.<ext>".
+ * Keys starting "keep_" (말씀만 하세요) go to ./keep/store.ts (the R2 keep bucket) and are never deleted.
  */
 const root = () => path.resolve(process.env.UPLOAD_DIR || ".data/uploads");
 /** Development (no Blob): where files live on this disk. Used by the resumable clip upload (DEC-050). */

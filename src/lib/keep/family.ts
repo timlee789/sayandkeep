@@ -1,14 +1,12 @@
 import { db } from "../db";
 import { newToken } from "../tokens";
-import { KEEP } from "./rules";
+import { KEEP, real } from "./rules";
 
 /** The site's absolute address (the same expression as notify.ts and stripe.ts, which are not changed on this branch). */
 export const keepSite = () => (process.env.SITE_URL ?? "https://sayandkeep.com").replace(/\/$/, "");
 
 /** The family page address for a code. */
 export const familyUrl = (code: string) => `${keepSite()}/f/${code}`;
-
-const real = (n?: string | null) => (n && n.trim() && n.trim() !== "고객" ? n.trim() : null);
 
 /** The newest link that is not revoked, or null. */
 async function current(accountId: string): Promise<string | null> {

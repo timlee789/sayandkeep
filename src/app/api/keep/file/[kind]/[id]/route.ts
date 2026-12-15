@@ -9,7 +9,7 @@ import { makeKeepPdf } from "@/lib/keep/story";
 
 /**
  * A kept story's recording or PDF for its owner, or for a family link (?f=<code>: then only the family's view counts, the login cookie is not looked at). Not allowed or not there: 404, the same
- * for both, so nobody can tell a story exists. Allowed: a 303 to a short-lived storage link (10 minutes).
+ * for both, so nobody can tell a story exists. Allowed: a 303 to a short-lived storage link (60 minutes for a recording, 10 for a PDF).
  * ?dl=1 on a recording makes the browser save it as "<title>-<n>.<ext>".
  */
 const notFound = () => new NextResponse("Not found", { status: 404 });
@@ -55,7 +55,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ kind: string; i
     return notFound();
   }
 
-  const signed = await keepSignedGet(key, 10, name);
+  // a recording is played for a long while (one piece can be 15 minutes) and later range requests use this link: 60 minutes, as /api/file. A PDF or the book is downloaded at once: 10 minutes.
+  const signed = await keepSignedGet(key, kind === "voice" ? 60 : 10, name);
   // local development gives a relative link (/api/keep/dev/...); R2 gives an absolute one
   return NextResponse.redirect(new URL(signed, req.url), { status: 303, headers: { "Cache-Control": "private, no-store" } });
 }

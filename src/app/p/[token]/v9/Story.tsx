@@ -114,8 +114,9 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
     );
   }
 
-  // DEC-050 ③ 영상 편집: its own screens; paid after 몇 가지 물음, so before the pay-first check below
+  // 말씀만 하세요: its own screens, free, so before the pay-first check below
   if (project.service === "keep") return <V9Keep token={token} found={found} sp={sp} />;
+  // DEC-050 ③ 영상 편집: its own screens; paid after 몇 가지 물음, so before the pay-first check below
   if (project.videoKind === "clips") return <V9Clips token={token} found={found} />;
 
   // DEC-039: a story chosen on the first screen (or split off a long one) is paid before it goes on → back to the payment

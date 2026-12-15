@@ -43,3 +43,18 @@ export function monthStartNY(now: Date): Date {
 
 /** Where-fragment that leaves keep stories out. A bare `not: "keep"` would also drop rows whose service is NULL. */
 export const notKeep: Prisma.ProjectWhereInput = { OR: [{ service: null }, { service: { not: KEEP } }] };
+
+/** A real name, or null: empty and the placeholder "고객" (what a phone login gets) count as none. */
+export const real = (n?: string | null): string | null => (n && n.trim() && n.trim() !== "고객" ? n.trim() : null);
+
+/** The book's title (and file name): "<이름>님의 이야기", or without a name "간직한 이야기" (owner) / "가족의 이야기" (family link). Never "나님". */
+export const bookTitle = (owner: string | null | undefined, forFamily: boolean): string => {
+  const name = real(owner);
+  return name ? `${name}님의 이야기` : forFamily ? "가족의 이야기" : "간직한 이야기";
+};
+
+/**
+ * Does a login that follows [시작하기] on the fourth card go to a keep story? Last choice wins:
+ * only when no video service was picked (CHOICE cookie) and it is not an "이어서 하기" login (back).
+ */
+export const keepWins = (x: { keep: boolean; choice: boolean; back: boolean }): boolean => x.keep && !x.choice && !x.back;

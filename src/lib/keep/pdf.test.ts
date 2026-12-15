@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PDFDocument } from "pdf-lib";
-import { wrapLines, makeStoryPdf, makeBookPdf } from "./pdf";
+import { wrapLines, makeStoryPdf, makeBookPdf, metaLine } from "./pdf";
 
 test("wrapLines packs words and keeps them whole", () => {
   assert.deepEqual(wrapLines("가나다 라마바사 아자차카타파하", 10, (s) => s.length), ["가나다 라마바사", "아자차카타파하"]);
@@ -35,4 +35,20 @@ test("makeBookPdf: cover and contents, then each story on a new page", async () 
   const doc = await PDFDocument.load(book);
   assert.ok(doc.getPageCount() >= 2 * one.getPageCount() + 1);
   assert.ok(book.length < 1_500_000);
+});
+
+test("metaLine and book title: with no name nothing prints 나님, 님의 or 가족님", async () => {
+  const noName = { ...story(), owner: "" };
+  const line = metaLine(noName);
+  assert.ok(line.startsWith("말씀하신 날 2026년 12월 14일"), line);
+  for (const bad of ["나님", "님의", "가족님", "님이"]) assert.ok(!line.includes(bad), `${bad} in ${line}`);
+  assert.equal(metaLine({ ...noName, owner: "고객" }), line);
+  assert.ok(metaLine(story()).startsWith("김영희님이 말씀하신 날"));
+  // the PDFs are made from such input without trouble
+  const one = await PDFDocument.load(await makeStoryPdf(noName));
+  assert.ok(one.getPageCount() >= 2);
+  const book = await PDFDocument.load(await makeBookPdf({ owner: "", stories: [noName] }));
+  assert.equal(book.getTitle(), "간직한 이야기");
+  const fam = await PDFDocument.load(await makeBookPdf({ owner: "", family: true, stories: [noName] }));
+  assert.equal(fam.getTitle(), "가족의 이야기");
 });

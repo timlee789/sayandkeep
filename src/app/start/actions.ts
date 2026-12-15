@@ -10,6 +10,7 @@ import { isAdmin } from "@/lib/access";
 import { asKind, CHOICE_COOKIE } from "@/lib/price";
 import { serviceOf } from "@/lib/services";
 import { KEEP_COOKIE, startKeep } from "@/lib/keep/story";
+import { keepWins } from "@/lib/keep/rules";
 import { applyAddon, clearCustomerCookie, currentAccount, linkFor, markPaid, normalizePhone, openPayment, paymentByChildToken, homeFor, startDraft, stopDraft, hideStory, sendLoginCode, smsTestMode, verifyLoginCode } from "@/lib/customer";
 
 const PHONE = "sk_phone"; // the number being logged in (not secret)
@@ -54,8 +55,9 @@ async function afterLogin(phone: string, back: boolean) {
   const account = await db.account.findUniqueOrThrow({ where: { phone } });
   const c = await cookies();
   // 말씀만 하세요: the fourth card was pressed before the login → straight to that story (or the "full" page)
-  if (c.get(KEEP_COOKIE)) {
-    c.delete(KEEP_COOKIE);
+  const keep = !!c.get(KEEP_COOKIE);
+  if (keep) c.delete(KEEP_COOKIE);
+  if (keepWins({ keep, choice: !!c.get(CHOICE_COOKIE), back })) {
     const r = await startKeep(account.id);
     return "link" in r ? r.link : "/keep?full=1";
   }

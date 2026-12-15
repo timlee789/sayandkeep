@@ -2,9 +2,8 @@ import { db } from "../db";
 import { createStory, linkFor } from "../customer";
 import { logEvent } from "../flow";
 import { storySeconds } from "../story";
-import { KEEP, KEPT, KEEP_STORY_MAX_SEC, keepMonthlyLimit, monthStartNY } from "./rules";
+import { KEEP, KEPT, KEEP_STORY_MAX_SEC, keepMonthlyLimit, monthStartNY, real } from "./rules";
 import { KEEP_PREFIX, keepInfo, keepPut } from "./store";
-import { makeStoryPdf } from "./pdf";
 
 /** Cookie that remembers "start a keep story" through the login (a day). */
 export const KEEP_COOKIE = "sk_keep_start";
@@ -89,14 +88,24 @@ export async function makeKeepPdf(projectId: string): Promise<string> {
     include: { paragraphs: { orderBy: { order: "asc" } } },
   });
   if (!draft) throw new Error("keep pdf: no approved text");
-  const real = (n?: string | null) => (n && n.trim() && n.trim() !== "고객" ? n.trim() : null);
-  const owner = real(project.participants[0]?.name) ?? real(project.account?.name) ?? "나";
+  const owner = real(project.participants[0]?.name) ?? real(project.account?.name) ?? "";
   const seconds = await storySeconds(projectId);
+  // loaded here so that the video pages (start/actions.ts imports this file) do not carry pdf-lib and the font code
+  const { makeStoryPdf } = await import("./pdf");
   const bytes = await makeStoryPdf(keepPdfInput(project, draft, owner, seconds));
   const key = `${KEEP_PREFIX}${projectId}/story-v${draft.version}.pdf`;
   await keepPut(key, bytes, "application/pdf");
   await db.project.update({ where: { id: projectId }, data: { keepPdfKey: key } });
   return key;
+}
+
+/**
+ * [다 했어요]'s database step: telling -> hearing, once. Returns true only for the call that made the change
+ * (that one starts the hearing job); a double tap gets false and starts nothing.
+ */
+export async function keepBeginHearing(projectId: string): Promise<boolean> {
+  const r = await db.project.updateMany({ where: { id: projectId, service: KEEP, status: "telling" }, data: { status: "hearing", stage: 5 } });
+  return r.count === 1;
 }
 
 /**

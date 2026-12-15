@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { resolveToken } from "@/lib/access";
 import { saveCustomerEdit, startHearing } from "@/lib/story";
 import { KEEP } from "@/lib/keep/rules";
-import { keepApprove, makeKeepPdf } from "@/lib/keep/story";
+import { keepApprove, keepBeginHearing, makeKeepPdf } from "@/lib/keep/story";
 
 /** [다 했어요] on the keep recording screen: write the words down (and ask about what was not heard, as the video services do). */
 export async function keepDoneTelling(token: string) {
@@ -17,7 +17,8 @@ export async function keepDoneTelling(token: string) {
   if (project.status !== "telling") throw new Error("지금은 할 수 없는 일이에요. 화면을 새로 열어 주세요.");
   const n = await db.telling.count({ where: { projectId: project.id, part: "story", excluded: false } });
   if (!n) throw new Error("아직 녹음하신 말씀이 없어요.");
-  after(() => startHearing(project.id));
+  // the status moves on first, so the refreshed page already shows the waiting screen; a double tap starts no second job
+  if (await keepBeginHearing(project.id)) after(() => startHearing(project.id));
   refresh();
 }
 

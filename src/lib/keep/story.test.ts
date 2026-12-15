@@ -9,7 +9,7 @@ if (/neon|vercel/i.test(process.env.DATABASE_URL ?? "")) {
 
 import { db } from "../db";
 import { openDraft, NEEDS_YOU } from "../customer";
-import { startKeep, keepInProgress, keepUsage, registerKeepVoice, makeKeepPdf, keepPdfInput, keepApprove } from "./story";
+import { startKeep, keepInProgress, keepUsage, registerKeepVoice, makeKeepPdf, keepPdfInput, keepApprove, keepBeginHearing } from "./story";
 import { keepKey, keepPut, keepLoad } from "./store";
 import { mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -245,4 +245,22 @@ test("keepApprove: already kept does nothing; no review text throws and changes 
   assert.equal(await db.event.count({ where: { projectId: project.id, type: "kept" } }), 1);
   assert.equal((await db.draft.findMany({ where: { projectId: project.id, status: "approved" } })).length, 1);
   assert.equal((await db.draft.findFirstOrThrow({ where: { projectId: project.id, version: 2 } })).status, "customer_review");
+});
+
+test("keepBeginHearing: telling becomes hearing once; a second call starts nothing", async () => {
+  const { project } = await keepStory();
+  assert.equal((await db.project.findUniqueOrThrow({ where: { id: project.id } })).status, "telling");
+  assert.equal(await keepBeginHearing(project.id), true);
+  const p = await db.project.findUniqueOrThrow({ where: { id: project.id } });
+  assert.equal(p.status, "hearing");
+  assert.equal(p.stage, 5);
+  assert.equal(await keepBeginHearing(project.id), false); // double tap: no second job
+  assert.equal((await db.project.findUniqueOrThrow({ where: { id: project.id } })).status, "hearing");
+});
+
+test("keepBeginHearing: a video story is never touched", async () => {
+  const { project } = await keepStory();
+  await db.project.update({ where: { id: project.id }, data: { service: "tv" } });
+  assert.equal(await keepBeginHearing(project.id), false);
+  assert.equal((await db.project.findUniqueOrThrow({ where: { id: project.id } })).status, "telling");
 });
