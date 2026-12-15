@@ -766,6 +766,9 @@ html.sk-big .H[data-k] { font-size: 24px; }
 .H .hv-svc { --c: #2F5D50; --c-d: #22463C; --c-l: #E4EEE9; background: var(--paper); border-radius: 22px; overflow: hidden; box-shadow: 0 10px 26px -18px rgba(30,43,42,.6); }
 .H .hv-svc.talk { --c: #2D4C73; --c-d: #213957; --c-l: #E5ECF5; }
 .H .hv-svc.clips { --c: #7A4B2E; --c-d: #5D3822; --c-l: #F3EAE3; }
+/* 말씀만 하세요 (keep): its own purple. Here, not in a CSS module: next.config turns every *.css (modules too) into plain CSS. */
+.H .hv-svc.keep { --c: #6B4A7A; --c-d: #503860; --c-l: #EFE8F3; }
+.H .hv-emoji { font-size: 1.5em; line-height: 1; }
 .H .hv-head { display: grid; grid-template-columns: 2.67em 1fr; gap: 14px; align-items: start; background: var(--c); color: #fff; padding: 16px 18px; }
 .H .hv-ic { width: 2.67em; height: 2.67em; border-radius: 16px; background: rgba(255,255,255,.16); display: grid; place-items: center; }
 .H .hv-ic svg { width: 1.5em; height: 1.5em; }

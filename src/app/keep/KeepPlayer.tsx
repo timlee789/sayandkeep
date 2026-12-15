@@ -1,32 +1,43 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { PLAYER_START, playerStep, type PlayerEvent } from "@/lib/keep/player";
 
-
-/** [▶ 듣기]: the pieces of one story, one after another. */
+/** [▶ 듣기]: the pieces of one story, one after another. What happens next is decided in lib/keep/player.ts. */
 export function KeepPlayer({ pieces }: { pieces: string[] }) {
   const audio = useRef<HTMLAudioElement>(null);
+  const state = useRef(PLAYER_START);
   const [at, setAt] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [broken, setBroken] = useState(false);
-  const reloaded = useRef<number | null>(null); // the piece that was already reloaded once after an error
   if (!pieces.length) return null;
 
-  const play = (i: number) => {
+  const step = (e: PlayerEvent) => {
     const el = audio.current;
     if (!el) return;
-    setAt(i);
-    setBroken(false);
-    reloaded.current = null;
-    el.src = pieces[i];
-    void el.play().catch(() => setPlaying(false));
+    const [next, action] = playerStep(state.current, e, pieces.length);
+    state.current = next;
+    setAt(next.at);
+    if (!action) return;
+    if ("load" in action) {
+      setBroken(false);
+      el.src = pieces[action.load]; // the piece's own address: it signs a fresh storage link every time
+      if (action.again) el.load();
+      void el.play().catch(() => setPlaying(false));
+    } else if ("seek" in action) {
+      el.currentTime = action.seek;
+    } else {
+      setPlaying(false);
+      if (action.broken) setBroken(true);
+    }
   };
+
   const toggle = () => {
     const el = audio.current;
     if (!el) return;
     if (playing) el.pause();
     else if (el.src && !el.ended) void el.play().catch(() => setPlaying(false));
-    else play(0);
+    else step({ type: "play", piece: 0 });
   };
 
   return (
@@ -41,39 +52,12 @@ export function KeepPlayer({ pieces }: { pieces: string[] }) {
         preload="none"
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
-        onEnded={() => {
-          if (at + 1 < pieces.length) play(at + 1);
-          else {
-            setPlaying(false);
-            setAt(0);
-          }
-        }}
+        onEnded={() => step({ type: "ended" })}
+        onLoadedMetadata={() => step({ type: "metadata" })}
         onError={() => {
           const el = audio.current;
-          if (!el || !el.getAttribute("src")) return;
-          // The storage link of a piece lasts a while and may have run out (a long piece, or a long pause).
-          // Open the piece again from its address (that signs a fresh link) and go on from the same second. Once per piece.
-          if (reloaded.current !== at) {
-            const t = el.currentTime;
-            reloaded.current = at;
-            el.addEventListener(
-              "loadedmetadata",
-              () => {
-                if (t > 0) el.currentTime = t;
-                void el.play().catch(() => setPlaying(false));
-              },
-              { once: true },
-            );
-            el.src = pieces[at];
-            el.load();
-            return;
-          }
-          // the second error on the same piece: go on with the next one, or say it cannot be played
-          if (at + 1 < pieces.length) play(at + 1);
-          else {
-            setPlaying(false);
-            setBroken(true);
-          }
+          if (!el || !el.getAttribute("src")) return; // no piece put in yet
+          step({ type: "error", time: el.currentTime });
         }}
       />
     </span>

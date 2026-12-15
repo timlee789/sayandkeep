@@ -124,6 +124,8 @@ function Shot({ id, img }: { id: ServiceId; img: string | null }) {
 export function ServiceMenu({ id = "services" }: { id?: string }) {
   return (
     <ol id={id} className="hv-menu" aria-label="영상 고르기">
+      {/* Tim 2026-12-14: 말씀만 하세요 is the first card (still behind its switch until KEEP_OPEN=all) */}
+      <KeepCard openForAll={keepOpenForAll()} variant="home" />
       {SERVICES.map((s) => {
         const look = LOOK[s.id];
         const yt = sampleYoutube(s.id);
@@ -171,7 +173,6 @@ export function ServiceMenu({ id = "services" }: { id?: string }) {
           </li>
         );
       })}
-      <KeepCard openForAll={keepOpenForAll()} variant="home" />
     </ol>
   );
 }

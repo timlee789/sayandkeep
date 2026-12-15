@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import css from "./KeepCard.module.css";
+import { Icon } from "./Icons";
 
 const KEY = "sk_keep";
 
 /**
- * The fourth service, 말씀만 하세요 (설계서 4.1). Hidden until released: KEEP_OPEN=all shows it to everyone;
+ * The fourth service, 말씀만 하세요 (설계서 4.1) — shown to customers as "이야기 저장하기" (Tim 2026-12-14). Hidden until released: KEEP_OPEN=all shows it to everyone;
  * otherwise only a phone that opened ?keep=on once (localStorage sk_keep=on; ?keep=off clears it).
  * Not open for all → nothing on the server and on the first client render, so the server HTML is the same as before.
  */
@@ -31,23 +31,26 @@ export function KeepCard({ openForAll, variant }: { openForAll: boolean; variant
           🎤
         </span>
         <span className="k-opt-t">
-          <b>말씀만 하세요</b>
+          <b>이야기 저장하기</b>
           <span>목소리와 글을 간직해 드려요</span>
+        </span>
+        <span className="k-opt-end">
+          <Icon name="chev" />
         </span>
       </a>
     );
   }
 
   return (
-    <li className={`hv-svc keep ${css.keep}`}>
+    <li className="hv-svc keep">
       <div className="hv-head">
         <span className="hv-ic">
-          <span className={css.emoji} aria-hidden>
+          <span className="hv-emoji" aria-hidden>
             🎤
           </span>
         </span>
         <div>
-          <h2>말씀만 하세요</h2>
+          <h2>이야기 저장하기</h2>
           <p>목소리와 글을 간직해 드려요</p>
         </div>
       </div>
