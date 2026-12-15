@@ -132,7 +132,7 @@ const BASE = dollars(scriptPrice("pictures", MIN_SCRIPT_SEC).cents);
 const PER_MIN = dollars(scriptPrice("pictures", MIN_SCRIPT_SEC + 60).cents - scriptPrice("pictures", MIN_SCRIPT_SEC).cents);
 
 /** Under the panels: the price, said here only (Tim 2026-12-13). Tim 2026-12-15: two lines only — 이야기 저장하기 and
- * 영상 제작 및 편집; the voice, fixes and refund lines went (they are on the 가격 page and in each flow). A4: a pilot customer reads "무료". */
+ * 영상 제작 및 편집; the voice, fixes and refund lines went (refund is on 우리의 약속, fixes and voice in each flow). A4: a pilot customer reads "무료". */
 export function SameForAll({ pilot = false }: { pilot?: boolean }) {
   const rows: [string, ReactNode, string, string][] = [
     ...(keepOpenForAll()
