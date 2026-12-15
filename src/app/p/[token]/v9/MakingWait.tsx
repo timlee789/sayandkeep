@@ -41,6 +41,18 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
   // Tim 2026-12-12: Tim looks at every scene picture first (gatePictures). The customer is not told about Tim's
   // look, only: the pictures come within 24 hours, and the video is made once they approve them.
   const timGate = project.gatePictures && !talking && !c;
+  // Tim 2026-12-15: "장면 그림을 그리고 있어요" says first when the pictures come, then the text message (both were on the pay page)
+  const drawing = pictures && !checking && !talking && !c;
+  const textLine = (
+    <li>
+      <Icon name="phone" />
+      <span>
+        {/* A2 (Tim 2026-12-13): the texts are sent by Tim by hand — the screen itself changes when it is ready */}
+        {drawing ? "다 되면 이 사이트 화면에 나오고, 문자로도 알려 드려요" : "다 되면 이 화면이 저절로 바뀌어요. 닫으셨으면 문자로도 알려 드려요"}
+        {tail ? <> (끝자리 <b>{tail}</b>)</> : ""}
+      </span>
+    </li>
+  );
   const lookKey = isLook(project.look) ? project.look : "watercolor";
   return (
     <Shell who={who} service={serviceTag(found.project)} step={3} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
@@ -83,13 +95,7 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
         )}
       </Waiting>
       <ul className="k-lines">
-        <li>
-          <Icon name="phone" />
-          <span>
-            {/* A2 (Tim 2026-12-13): the texts are sent by Tim by hand — the screen itself changes when it is ready */}
-            다 되면 이 화면이 저절로 바뀌어요. 닫으셨으면 문자로도 알려 드려요{tail ? <> (끝자리 <b>{tail}</b>)</> : ""}
-          </span>
-        </li>
+        {!drawing && textLine}
         {pictures && !checking ? (
           <>
             <li>
@@ -98,7 +104,7 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
                 "조금 늦어지고 있어요. 다 되면 바로 알려 드려요"
               ) : timGate ? (
                 <span>
-                  <b>24시간 안에</b> 장면 그림을 보내 드려요. 보시고 승인하시면 영상을 만들어요
+                  <b>24시간 안에</b> 장면 그림을 먼저 보여 드려요. 보시고 승인하시면 영상을 만들어요
                 </span>
               ) : (
                 <span>
@@ -110,6 +116,7 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
               <Icon name="check" />
               받으시면 {PICTURE_HOURS_WORD} 안에 봐 주세요
             </li>
+            {drawing && textLine}
             <li>
               <Icon name="redo" />
               {fixRuleFor(Boolean(account?.pilotFree))}

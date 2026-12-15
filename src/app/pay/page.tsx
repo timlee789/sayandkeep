@@ -6,7 +6,8 @@ import { FIX_RULE } from "@/lib/extras";
 import { redirect } from "next/navigation";
 import { Shell } from "@/components/v9/Shell";
 import { currentAccountOnce, dollars, linkFor, scriptSecOf } from "@/lib/customer";
-import { Submit } from "@/components/v9/Client";
+import { SheetButton, Submit } from "@/components/v9/Client";
+import { Icon } from "@/components/v9/Icons";
 import { db } from "@/lib/db";
 import { KIND_NAME, KIND_POINTS, asKind, minutes, priceOf } from "@/lib/price";
 
@@ -46,7 +47,6 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
   const script = scriptSec
     ? await db.draft.findFirst({ where: { projectId: project.id, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } })
     : null;
-  const timGate = project.gatePictures && kind === "pictures";
   return (
     <Shell who={a.pilotFree ? "시작하기" : "결제"} back={back} service={serviceTag(project)}>
       <h1>{atEnd ? "이제 영상을 만들어 드릴게요" : `${a.pilotFree ? "" : "결제하고 "}${kind === "clips" ? "편집을" : "이야기를"} 시작해요`}</h1>
@@ -68,12 +68,17 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
         </div>
         {project.topic && <p className="k-mute" style={{ margin: "6px 0 0" }}>‘{project.topic}’</p>}
         {script && script.paragraphs.length > 0 && (
-          <details style={{ marginTop: 8 }}>
-            <summary>대본 보기</summary>
-            {script.paragraphs.map((x) => (
-              <p key={x.id} style={{ margin: "8px 0 0" }}>{x.text}</p>
-            ))}
-          </details>
+          // Tim 2026-12-15: a real button (it was a small text with a triangle)
+          <div style={{ marginTop: 14 }}>
+            <SheetButton label={<><Icon name="book" /> 대본 보기</>}>
+              <h3>{script.title || project.topic || "이야기"}</h3>
+              <div className="k-text">
+                {script.paragraphs.map((x) => (
+                  <p key={x.id}>{x.text}</p>
+                ))}
+              </div>
+            </SheetButton>
+          </div>
         )}
         {!project.steps7 && price.launch && !pay.couponCode && <p className="k-note" style={{ marginBottom: 0 }}>시작 기념가예요. 앞으로 {price.left}명까지 이 값이에요.</p>}
         {!project.steps7 && <p className="k-mute" style={{ margin: "6px 0 0" }}>{KIND_POINTS[kind].join(" · ")} · YouTube 올릴 준비</p>}
@@ -100,15 +105,15 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
           <li>
             {kind === "talking"
               ? `내 사진이 ${project.narrationVoice === "typecast" ? "성우 목소리" : "내 목소리"}로 말하는 모습을 AI로 만들어요.`
-              : "장면마다 그림으로 보여 드려요. 그림 속 인물은 실제와 다를 수 있어요."}
+              : "장면마다 그림으로 보여 드려요."}
           </li>
-          {/* B6·C4 (Tim 2026-12-13): the talking video has no scene pictures; the times as the waiting screen says them */}
-          <li>
-            {kind === "talking"
-              ? "말하는 모습이 준비되면 영상에 넣을 사진을 여쭤 봐요. 그다음 영상을 만들어 보여 드려요."
-              : `${timGate ? "24시간 안에 " : ""}장면 그림을 먼저 보여 드려요. 받으시면 ${PICTURE_HOURS_WORD} 안에 봐 주세요.`}
-          </li>
-          <li>다 되면 이 사이트 화면에 나오고, 문자로도 알려 드려요.</li>
+          {/* Tim 2026-12-15: when the pictures come and the text message are said on the waiting screen (MakingWait), after the start */}
+          {kind === "talking" && (
+            <>
+              <li>말하는 모습이 준비되면 영상에 넣을 사진을 여쭤 봐요. 그다음 영상을 만들어 보여 드려요.</li>
+              <li>다 되면 이 사이트 화면에 나오고, 문자로도 알려 드려요.</li>
+            </>
+          )}
           {/* Tim 2026-12-12: pilot customers pay nothing → no refund or extra-charge lines */}
           {!a.pilotFree && (
             <>
