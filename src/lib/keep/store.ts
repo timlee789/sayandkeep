@@ -1,12 +1,12 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 /**
  * 말씀만 하세요 (keep): the customer's recordings and transcript PDFs live in their own Cloudflare R2 bucket
- * (sayandkeep-keep, private) and are never deleted.
+ * (sayandkeep-keep, private). Files are deleted only when the customer erases the story (keepRemove).
  *   R2_KEEP_ACCESS_KEY_ID / R2_KEEP_SECRET_ACCESS_KEY — a token scoped to that bucket. Never in files.
  *   R2_ENDPOINT (the same account endpoint as the clips bucket) · R2_KEEP_BUCKET (default sayandkeep-keep)
  * Without the keys, in development only, files go to local disk under UPLOAD_DIR and the "signed" links point
@@ -101,6 +101,16 @@ export async function keepLoad(key: string): Promise<Buffer> {
     return Buffer.from(await r.Body!.transformToByteArray());
   }
   return readFile(path.join(diskRoot(), key));
+}
+
+/** Delete a stored file (the customer erased the story). A file that is already gone is not an error. */
+export async function keepRemove(key: string): Promise<void> {
+  checkKeepKey(key);
+  if (onR2()) {
+    await s3().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key })); // R2 answers 204 for a missing key
+    return;
+  }
+  await rm(path.join(diskRoot(), key), { force: true });
 }
 
 /** Size (and type) of a stored file, or null when it is not there. */

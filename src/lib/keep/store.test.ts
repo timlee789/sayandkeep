@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { checkKeepKey, isKeepKey, keepKey, keepPut, keepLoad, keepInfo, keepSignedPut, keepSignedGet } from "./store";
+import { checkKeepKey, isKeepKey, keepKey, keepPut, keepLoad, keepInfo, keepRemove, keepSignedPut, keepSignedGet } from "./store";
 import * as storage from "../storage";
 
 // No R2 keys, not on Vercel: keep storage uses a throw-away local folder (both modules read env lazily).
@@ -73,4 +73,18 @@ test("checkKeepKey accepts a recording key and a story PDF key, nothing that cli
   assert.throws(() => checkKeepKey("keep_p1/../x.pdf"));
   assert.throws(() => checkKeepKey("keep_p1/a/b.pdf"));
   assert.throws(() => checkKeepKey("r2_p1/story-v3.pdf"));
+});
+
+test("keepRemove deletes a local keep file and ignores a missing one", async () => {
+  const key = keepKey("p2", "audio/webm");
+  await keepPut(key, new Uint8Array([9, 9]), "audio/webm");
+  assert.equal((await keepInfo(key))?.size, 2);
+  await keepRemove(key);
+  assert.equal(await keepInfo(key), null);
+  await keepRemove(key); // already gone: not an error
+});
+
+test("keepRemove refuses a bad key", async () => {
+  await assert.rejects(() => keepRemove("keep_x/../y"));
+  await assert.rejects(() => keepRemove("r2_p1/x.mp4"));
 });

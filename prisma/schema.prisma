@@ -75,6 +75,7 @@ model Project {
   familyHidden    Boolean   @default(false) // keep: hidden from the family link
   keepSeriesId    String? // keep: id of part 1 of the title (part 1 itself has null)
   keepPart        Int? // keep: 2 or 3 (null = part 1 / a story that is not a keep part)
+  erasedAt        DateTime? // Tim 2026-12-15: the customer erased this story (content deleted for good; the row stays for counts and money)
   keepFromId      String? // video copy: id of the kept part it was made from
   service         String? // Tim 2026-12-11: the service picked on the main page (story | talk | clips, lib/services.ts) — the steps follow it: the kind is not asked again, talk has no 성우
   layoutC         Boolean   @default(false) // screen C (DEC-049): started while TALK_LAYOUT=c — only these talking stories use it; older ones keep their screens
