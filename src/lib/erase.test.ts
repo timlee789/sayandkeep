@@ -21,6 +21,7 @@ import { keepInfo, keepKey, keepPut } from "./keep/store";
 import { keepUsage, registerKeepVoice, startKeep } from "./keep/story";
 import { keepToVideo } from "./keep/toVideo";
 import { eraseContent, eraseCopies, eraseCopiesWanted, eraseStory, eraseUnfinished, removeStored } from "./erase";
+import { deletePhotoCopies } from "./photoGone";
 import { WORK } from "./relay";
 
 // Every file goes to a throw-away folder: no R2, no Blob.
@@ -512,4 +513,59 @@ test("eraseUnfinished with a minimum age leaves a story the site is erasing righ
   await db.project.update({ where: { id }, data: { erasedAt: new Date(Date.now() - 6 * 60_000) } });
   assert.ok((await eraseUnfinished(5 * 60_000)).includes(id));
   assert.equal(await eraseContent(id), true);
+});
+
+test("eraseCopies: face copies go only when they are this story's: not an older story's with the same code, not C10's for C1", async () => {
+  await workDrive();
+  const { id, code } = await erasedVideo();
+  const refs = (c: string) => ["10_Projects", "5_SayAndKeep", "_ai_runs", c, "ref_inputs"];
+  const old = Date.now() - 3 * 24 * 3600 * 1000;
+  const newer = put(...refs(code), `${code}-S01-face-${Date.now()}.png`);
+  const older = put(...refs(code), `${code}-S01-face-${old}.png`);
+  const other = put(...refs(`${code}0`), `${code}0-S01-face-${Date.now()}.png`);
+  await eraseCopies(id);
+  assert.equal(existsSync(newer), false);
+  assert.equal(existsSync(older), true);
+  assert.equal(existsSync(other), true);
+  // the PC: one job only, and everything it deletes goes through the date guard
+  const sent = jobsSent();
+  assert.equal(sent.length, 1, sent.join(", "));
+  const lines = readFileSync(path.join(WORK(), "30_Workflows", "Jobs", "inbox", sent[0]), "utf8").split("\r\n");
+  const since = new Date((await db.project.findUniqueOrThrow({ where: { id } })).createdAt.getTime() - 60_000).toISOString();
+  assert.ok(lines.includes(`$since = [DateTimeOffset]::Parse('${since}').UtcDateTime`), lines.join("\n"));
+  assert.ok(lines.some((l) => l.startsWith("function Mine(") && l.includes("$_.Name -cmatch $re -and $_.LastWriteTimeUtc -ge $since")));
+  const removes = lines.filter((l) => l.includes("Remove-Item"));
+  assert.equal(removes.length, 2);
+  for (const l of removes) assert.ok(l.startsWith("Mine '"), l);
+  const inInput = new RegExp(removes[0].match(/'(\^sayandkeep_[^']+)'/)![1]);
+  assert.ok(inInput.test(`sayandkeep_${code}-S01_face_ref_abc123.png`));
+  assert.ok(!inInput.test(`sayandkeep_${code}0-S01_face_ref_abc123.png`));
+});
+
+test("the normal photo delete (photo_copies_wanted) is unchanged: every face copy of the code, whatever its date", async () => {
+  await workDrive();
+  const a = await newAccount();
+  const { id, code } = await createStory(a.id, { topic: "바다" });
+  const refs = ["10_Projects", "5_SayAndKeep", "_ai_runs", code, "ref_inputs"];
+  const old = `${code}-S01-face-${Date.now() - 3 * 24 * 3600 * 1000}.png`;
+  const now = `${code}-S02-face-${Date.now()}.png`;
+  const faces = [old, now].map((n) => put(...refs, n));
+  const ref = put(...refs, `${code}-S01-${Date.now()}.png`);
+  assert.deepEqual((await deletePhotoCopies(id)).sort(), [old, now].sort());
+  for (const f of faces) assert.equal(existsSync(f), false);
+  assert.equal(existsSync(ref), true);
+  const [job] = jobsSent();
+  assert.ok(job.includes(`-${code}-photo_gone-`));
+  const glob = `'C:\\ComfyUI_windows_portable\\ComfyUI\\input\\sayandkeep_${code}-S*_face_ref_*.png'`;
+  assert.equal(
+    readFileSync(path.join(WORK(), "30_Workflows", "Jobs", "inbox", job), "utf8"),
+    "\uFEFF" +
+      [
+        `# SayAndKeep: delete the customer's photo copies for ${code} (approved video)`,
+        `Remove-Item -Path ${glob} -Force -ErrorAction SilentlyContinue`,
+        `'left: ' + (Get-ChildItem -Path ${glob} -ErrorAction SilentlyContinue).Count`,
+      ].join("\r\n"),
+  );
+  const ev = await db.event.findFirstOrThrow({ where: { projectId: id, type: "photo_copies_deleted" } });
+  assert.deepEqual(ev.detail, { work: [old, now], pc: "job sent", backgroundCache: 0 });
 });

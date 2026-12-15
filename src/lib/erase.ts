@@ -265,11 +265,8 @@ export async function eraseCopies(projectId: string): Promise<void> {
   const { deleteMacCopies, deletePcCopies, deleteWorkCopies } = await import("./storyCopies");
   await deleteMacCopies(projectId);
   const { runs, requests, left } = await deleteWorkCopies(p);
-  try {
-    await (await import("./photoGone")).deletePhotoCopies(projectId);
-  } catch (e) {
-    console.error(`erase: photo copies of ${projectId}:`, e instanceof Error ? e.message.slice(0, 200) : "unknown");
-  }
+  // not photoGone.ts deletePhotoCopies: it goes by the code alone, and an older story may have had the same code. The
+  // face copies (ref_inputs, ComfyUI's input) are among the names storyCopies.ts deletes, with its date guard.
   await deletePcCopies(p);
   await logEvent(projectId, "erase_copies_done", { runs, requests, left, pc: "job sent" });
 }
