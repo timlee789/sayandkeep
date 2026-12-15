@@ -13,15 +13,17 @@ import { KeepCard } from "@/components/v9/KeepCard";
 import { keepOpenForAll } from "@/lib/keep/rules";
 
 /**
- * DEC-045 (Tim 2026-12-06): one story being written at a time. [+ 새 이야기] with one still being written
- * lands here: go on with it, or put it aside (kept, not deleted) and start a new one. Paid stories don't count.
+ * [+ 새 이야기]: choose what to make. DEC-045 (Tim 2026-12-06): one story being written at a time, so a service picked
+ * (?service=…) with one of its kind still being written asks here: go on with it, or put it aside (kept, not deleted)
+ * and start a new one. Paid stories don't count.
  */
 async function NewInner({ searchParams }: { searchParams: Promise<{ service?: string }> }) {
   const a = await currentAccountOnce();
   if (!a) redirect("/start");
   const picked = serviceOf((await searchParams).service); // picked on the first page, kept for [그만두고 새로 시작]
   // Tim 2026-12-15: an edit is only asked about another edit, a story only about another story
-  const open = await openDraft(a.id, undefined, undefined, picked ? laneOf(picked.kind) : undefined);
+  // [+ 새 이야기] (nothing picked yet) opens the choice at once; what is being made stays in 내 영상
+  const open = picked ? await openDraft(a.id, undefined, undefined, laneOf(picked.kind)) : null;
   // A1 (Tim 2026-12-13): a story with nothing in it is not "쓰던 이야기" — the three services instead
   const draft = open && !(await emptyDraft(open.id)) ? open : null;
   // Tim 2026-12-11: say which story it is — the service and how it begins

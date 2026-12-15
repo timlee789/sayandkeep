@@ -184,10 +184,7 @@ export async function logout() {
   redirect("/");
 }
 
-/**
- * 영상 리스트 [+ 새 이야기] (DEC-045): a new story opens at 1 대본 작성 at once — nothing to pick or pay first (DEC-043).
- * A story still being written → /new asks [이어서 하기] / [그만두고 새로 시작] first (one unpaid story at a time).
- */
+/** 내 영상 [+ 새 이야기]: the choice of what to make, at once (Tim 2026-12-15); /new asks about a draft only after a service is picked. */
 export async function newStory() {
   await needAccount();
   // A1 (Tim 2026-12-13): [+ 새 이야기] first asks which of the three services (it opened the old 7 steps before)
