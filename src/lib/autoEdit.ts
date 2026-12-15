@@ -448,6 +448,22 @@ async function takeCardPx(projectId: string) {
   return job ? (talkOf(job)!.cardPx ?? 480) : CARD_PX;
 }
 
+/**
+ * The customer's real voice in a scene: only the part of the recording with the quote (DEC-042 D2, 설계 1-2 3: found by word
+ * times). Null: a scene without a real voice. No such part: throw, so the video stops and Tim is told (timAlert) —
+ * never the whole recording, never a silent scene.
+ */
+export function realVoice(
+  s: { order: number; sound: string; originalTellingId: string | null; originalQuote: string | null; clipTellingId: string | null; clipStartSec: number | null; clipEndSec: number | null },
+  tellings: { id: string; audioPath: string | null }[],
+): { file: string; start: number; end: number } | null {
+  if (s.sound !== "original" || (!s.originalTellingId && !s.originalQuote?.trim())) return null;
+  const file = tellings.find((x) => x.id === s.originalTellingId)?.audioPath;
+  if (!file || s.clipTellingId !== s.originalTellingId || s.clipStartSec === null || s.clipEndSec === null || s.clipEndSec <= s.clipStartSec)
+    throw new Error(`장면 ${s.order + 1}: 처음 녹음에서 이 말의 자리를 찾지 못했어요`);
+  return { file, start: s.clipStartSec, end: s.clipEndSec };
+}
+
 /** A claim older than this is from a render that died (server restarted): it may be taken again. */
 export const CLAIM_STALE_MS = 30 * 60 * 1000;
 
@@ -548,14 +564,11 @@ export async function renderAutoVideo(projectId: string) {
       // Sound: narration asset, or the customer's real voice, or silence.
       let audio: string | null = null;
       if (r.narrationAsset) audio = await localPath(r.narrationAsset.filePath);
-      else if (s.sound === "original" && s.originalTellingId) {
-        const t = tellings.find((x) => x.id === s.originalTellingId);
-        if (t?.audioPath) audio = await localPath(t.audioPath);
-        // DEC-042 D2 (설계 1-2 3): only the part of the recording with the quote (found by word times), not all of it
-        if (audio && s.clipTellingId === s.originalTellingId && s.clipStartSec !== null && s.clipEndSec !== null && s.clipEndSec > s.clipStartSec) {
-          const clip = path.join(dir, `clip${String(i).padStart(2, "0")}.m4a`);
-          await cutAudio(audio, s.clipStartSec, s.clipEndSec, clip);
-          audio = clip;
+      else {
+        const real = realVoice(s, tellings);
+        if (real) {
+          audio = path.join(dir, `clip${String(i).padStart(2, "0")}.m4a`);
+          await cutAudio(await localPath(real.file), real.start, real.end, audio);
         }
       }
       const audioSec = audio ? await duration(audio) : 0;

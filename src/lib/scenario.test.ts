@@ -295,7 +295,7 @@ test("no picture left for a scene that must be split: two short neighbours share
 
 const SICK = "아버지는 큰 병원에 오래 계셨고 저는 혼자서 버스를 타고 학교에 다녔어요.";
 
-test("the approved words beside a leave_out stay, and the check says what was left out", () => {
+test("the approved words beside a leave_out stay, and the check stops the story and says what was left out", () => {
   const sm = story([`${A} ${SICK} ${B} ${C}`], { leaveOut: ["병원"] });
   const clause = "저는 혼자서 버스를 타고 학교에 다녔어요.";
   for (const rows of [[scene(A), scene(clause), scene(C)], [scene(`${A} ${clause} ${C}`)]]) {
@@ -303,7 +303,7 @@ test("the approved words beside a leave_out stay, and the check says what was le
     const out = putBackMissing(rows, sm);
     assert.equal(heard(out), [A, clause, B, C].join(" "));
     const c = check(out, sm, WHOLE);
-    assert.equal(c?.ok, true);
+    assert.equal(c?.ok, false); // approved text that is not heard: never silently
     assert.ok(c?.detail.includes(SICK));
   }
 });
@@ -318,7 +318,7 @@ test("a leave_out word in a text without full stops exempts only its own stretch
   const out = putBackMissing(rows, sm);
   assert.ok(!heard(out).includes("병원"));
   assert.ok(letters(heard(out)) > 900);
-  assert.deepEqual(failing(out, sm), []);
+  assert.deepEqual(failing(out, sm), [WHOLE]);
 });
 
 // --- fix round 2: a real voice plays only when its words are in the approved text ---
@@ -466,7 +466,7 @@ test("2,500 random stories and scenes: after the put-back the approved text is h
   const pick = <T,>(xs: readonly T[]) => xs[rnd(xs.length)];
   const vocabulary = "저는 우리 어머니가 아버지는 1975년에 미국에 New York 에서 작은 가게를 3번 열고 네 그 길에 동생과 JFK 공항 100달러 새벽마다 학교에 갔어요 했지요 그래요 바다 병원에 큰 좋은 날 (웃음) 빵집, 2층 집에서 살았습니다".split(" ");
   const sentence = () => Array.from({ length: 1 + rnd(12) }, () => pick(vocabulary)).join(" ");
-  let plays = 0, held = 0;
+  let plays = 0, held = 0, stopped = 0;
   for (let t = 0; t < 2500; t++) {
     const pool = Array.from({ length: 1 + rnd(7) }, sentence);
     const stops = rnd(3) > 0;
@@ -500,8 +500,17 @@ test("2,500 random stories and scenes: after the put-back the approved text is h
     const say = () => JSON.stringify({ paras, leaveOut, kind, rows: rows.map((r) => [r.sound, r.method, r.narration, r.originalQuote]), out: out.map((r) => [r.sound, r.narration, r.originalQuote]) });
     // judged here without the code's own rule when nothing is left out
     if (!leaveOut) assert.equal(norm(heard(out)), norm(paras.join("")), say());
-    assert.equal(check(out, sm, WHOLE)?.ok, true, say());
+    const ok = check(out, sm, WHOLE)?.ok;
+    if (!leaveOut) assert.equal(ok, norm(paras.join("")).length > 0, say());
+    // judged without the code's own rule: whatever the reason, approved text that is not heard stops the story
+    for (const xs of [out, rows]) if (check(xs, sm, WHOLE)?.ok) assert.equal(norm(heard(xs)), norm(paras.join("")), say());
     if (leaveOut) {
+      const word = norm(leaveOut[0]);
+      if (!norm(paras.join("")).includes(word)) assert.equal(ok, true, say());
+      if (paras.some((p) => norm(p).includes(word))) {
+        assert.equal(ok, false, say());
+        stopped++;
+      }
       // every sentence without the word is there, in order; and the word itself went away each time
       const all = norm(heard(out)), ban = norm(leaveOut[0]);
       let from = 0, cut = 0;
@@ -527,7 +536,7 @@ test("2,500 random stories and scenes: after the put-back the approved text is h
     if (out.some((r) => r.sound === "original")) plays++;
     if (check(rows, sm, WHOLE)?.ok) held++;
   }
-  assert.ok(plays > 100 && held > 50, `${plays} with a real voice, ${held} untouched`);
+  assert.ok(plays > 100 && held > 50 && stopped > 100, `${plays} with a real voice, ${held} untouched, ${stopped} stopped by a leave_out`);
 });
 
 test("any mix of exact and other quotes: the whole text is heard once, in order, and only exact quotes play", () => {
@@ -764,6 +773,19 @@ test("preparing the pictures fails after the automatic approval: the story stops
     const p = await paidStory(A);
     assert.deepEqual(await run(p, "scene_preparing", () => db.project.update({ where: { id: p.id }, data })), ["scene_preparing", 0]);
   }
+});
+
+test("generateScenario: approved text with a leave_out word, or with no words, stops before any AI call and Tim is told", async () => {
+  const leave = await paidStory(`${A} ${SICK} ${B}`);
+  await db.followUp.create({ data: { projectId: leave.id, tellingId: "t1", round: 1, key: "sensitive:t1", source: "ai", choices: [], showingIds: [], kind: "sensitive", text: "병원 이야기", status: "answered", answer: "빼 주세요" } });
+  await db.event.create({ data: { projectId: leave.id, type: "sensitive_flag", detail: { tellingId: "t1", note: "병원 이야기", words: ["병원"] } } });
+  for (const p of [leave, await paidStory("… ?!")]) {
+    const r = await runWith(p, [said(A, B), said(A, B), said(A, B)]);
+    assert.deepEqual([r.asked.length, r.routed], [0, []]);
+    assert.equal((await db.project.findUniqueOrThrow({ where: { id: p.id } })).status, "scenario_failed");
+    assert.equal(await db.event.count({ where: { projectId: p.id, type: "scenario_failed" } }), 1); // what timAlert 6b looks for
+  }
+  assert.equal(check([card("제목")], story(["…"]), WHOLE)?.ok, false); // the check itself, too
 });
 
 test("generateScenario: a quote that is not in the recording does not reach the scenes", async () => {

@@ -622,11 +622,12 @@ function wholeTextChecks(r: ReturnType<typeof heardReport>, scenes: SceneRow[]):
     ["빠진 문장", r.missing], ["차례가 다름", movedText], ["두 번 들림", of("twice").map((x) => x.text)],
     ["글에 없는 말", of("other").map((x) => x.text)], ["빼 달라고 한 말", of("leave").map((x) => x.text)],
   ] as const;
-  const left = r.skipped.length ? ` (빼 달라고 한 내용이 있어 넣지 않아도 되는 문장 ${r.skipped.length}개: ${quoted(r.skipped)})` : "";
+  const left = r.skipped.length ? ` (빼 달라고 한 내용이 있는 문장 ${r.skipped.length}개: ${quoted(r.skipped)})` : "";
   return [
     {
       name: WHOLE,
-      ok: r.ok,
+      // approved text that is not heard is never passed over in silence, also when a leave_out word is in it
+      ok: r.ok && !r.skipped.length && r.line.heard.length > 0,
       detail: (r.ok ? "확정 글이 차례대로 한 번씩 들림" : [`처음 다른 곳: ${first?.say ?? "알 수 없음"}`, ...all.filter(([, xs]) => xs.length).map(([name, xs]) => `${name} ${xs.length}개: ${quoted([...xs])}`)].join(" / ")) + left,
     },
     { name: LONG, ok: long.length === 0, detail: long.length ? `한 장면이 ${SCENE_LONG_SEC}초를 넘음 (장면 ${long.map((s) => scenes.indexOf(s) + 1).join(", ")}): 장면을 나눔` : `모든 장면이 ${SCENE_LONG_SEC}초 안` },
@@ -885,6 +886,12 @@ export async function generateScenario(projectId: string, opts: { timNote?: stri
   try {
     if (!opts.write && !hasClaudeCredentials()) throw new Error("Claude 키가 없어 시나리오를 만들 수 없습니다.");
     const sm = await material(projectId);
+    if (project.steps7) {
+      // known before any AI call: a sentence that may not be heard (leave_out), or no words at all
+      const told = heardReport(sm.p, [], sm.m.leaveOut.flatMap((x) => x.words));
+      if (told.skipped.length) throw new Error(`확정 글에 빼 달라고 한 내용이 있습니다: ${quoted(told.skipped)}`);
+      if (!told.story.some((x) => x.key)) throw new Error("확정 글에 읽을 말이 없습니다.");
+    }
     const write = opts.write ?? ((m, key, why) => callWriter(projectId, m, key, why, opts.timNote));
     let scenes: SceneRow[] = [];
     let checks: CheckResult[] = [];

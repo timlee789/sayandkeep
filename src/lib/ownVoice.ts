@@ -11,6 +11,7 @@ import { readLine } from "./reading";
 import { blockInfo } from "./readBlocks";
 import { customerVoice } from "./reader";
 import { addAsset, maybeReady } from "./collect";
+import { norm } from "./draft";
 
 /**
  * DEC-042 D2: the customer's own voice, cut per scene (Mac worker: ffmpeg).
@@ -184,6 +185,21 @@ export async function wordTimesLogged(projectId: string, audio: Buffer, mime: st
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/**
+ * 7-step narrator story: a real-voice scene whose words are not found in the recording is read by the narrator. The quote
+ * is approved text (scenario.ts lets no other through); should it not be, throw: the story stops and Tim is told.
+ * Nothing else may play here: never the whole recording.
+ */
+export async function giveToNarrator(projectId: string, scene: { id: string; originalQuote: string | null }) {
+  const quote = scene.originalQuote?.trim() ?? "";
+  const text = await db.draft.findFirst({ where: { projectId, status: "approved" }, orderBy: { version: "desc" }, select: { paragraphs: { orderBy: { order: "asc" }, select: { text: true } } } });
+  if (!norm(quote) || !norm(text?.paragraphs.map((x) => x.text).join(" ") ?? "").includes(norm(quote))) throw new Error("a real-voice scene was not found in the recording and is not approved text");
+  await db.scene.update({
+    where: { id: scene.id },
+    data: { sound: "narration", narration: quote, originalTellingId: null, originalQuote: null, clipTellingId: null, clipStartSec: null, clipEndSec: null },
+  });
+}
+
 /** The worker's step for a project in "voice_cutting". */
 export async function cutVoice(projectId: string) {
   const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
@@ -267,6 +283,8 @@ export async function cutVoice(projectId: string) {
         }
         if (!best || best.score < OWN_MIN) {
           made.missing++;
+          // a narrator story has nobody to read it again: the narrator does, before the Typecast step
+          if (project.steps7 && s.sound === "original" && !customerVoice(project.narrationVoice)) await giveToNarrator(projectId, s);
           continue;
         }
         const fromRead = best.id.startsWith("read:");
