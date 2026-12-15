@@ -41,8 +41,8 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
   // Tim 2026-12-12: Tim looks at every scene picture first (gatePictures). The customer is not told about Tim's
   // look, only: the pictures come within 24 hours, and the video is made once they approve them.
   const timGate = project.gatePictures && !talking && !c;
-  // Tim 2026-12-15: "장면 그림을 그리고 있어요" says first when the pictures come, then the text message (both were on the pay page)
-  const drawing = pictures && !checking && !talking && !c;
+  // Tim 2026-12-15: the first wait says first when it comes, then the text message (both were on the pay page)
+  const drawing = pictures && !checking;
   const textLine = (
     <li>
       <Icon name="phone" />

@@ -107,13 +107,7 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
               ? `내 사진이 ${project.narrationVoice === "typecast" ? "성우 목소리" : "내 목소리"}로 말하는 모습을 AI로 만들어요.`
               : "장면마다 그림으로 보여 드려요."}
           </li>
-          {/* Tim 2026-12-15: when the pictures come and the text message are said on the waiting screen (MakingWait), after the start */}
-          {kind === "talking" && (
-            <>
-              <li>말하는 모습이 준비되면 영상에 넣을 사진을 여쭤 봐요. 그다음 영상을 만들어 보여 드려요.</li>
-              <li>다 되면 이 사이트 화면에 나오고, 문자로도 알려 드려요.</li>
-            </>
-          )}
+          {/* Tim 2026-12-15: what comes next, when, and the text message are said on the waiting screen (MakingWait), after the start */}
           {/* Tim 2026-12-12: pilot customers pay nothing → no refund or extra-charge lines */}
           {!a.pilotFree && (
             <>
