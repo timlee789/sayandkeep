@@ -13,6 +13,8 @@ import { keepDoneTelling, keepNextPart, keepSaveText } from "../keepActions";
 import { TextStage } from "./TextReview";
 import { EditText } from "./EditText";
 import { serviceTag } from "@/lib/services";
+import { keepVideoState } from "@/lib/keep/toVideo";
+import { KeepVideoButtons } from "@/app/keep/KeepVideoButtons";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 
@@ -84,6 +86,7 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
       const partNo = project.keepPart ?? 1;
       const root = seriesRoot(project);
       const next = project.accountId ? await nextPartNo(project.accountId, root) : null;
+      const videoState = project.accountId ? await keepVideoState(project.accountId, project.id) : null;
       const hasMore = project.keepPart != null || (await db.project.count({ where: { keepSeriesId: project.id } })) > 0;
       return frame(
         <>
@@ -100,6 +103,7 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
             {link ? <KeepShare url={link} className="k-btn k-white" /> : <a className="k-btn k-white" href="/keep">가족에게 보내기</a>}
             <a className="k-btn k-white" href="/api/keep/start">다른 이야기 하기</a>
           </div>
+          {videoState && <KeepVideoButtons keptId={project.id} state={videoState} />}
         </>,
       );
     }

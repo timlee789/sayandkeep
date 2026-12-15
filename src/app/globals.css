@@ -892,3 +892,18 @@ html.sk-big .H[data-k] { font-size: 24px; }
 @media (min-width: 720px) { .H .hv-intro h1 { font-size: 2.2em; } }
 /* the notes sit on the picture, so they follow its width, not 큰 글씨 */
 @media (prefers-reduced-motion: reduce) { .H .hv-start:active, .H .hv-mine:active { transform: none; } }
+
+/* 간직했어요 화면의 영상 만들기 (buttons wear the 이야기 그림 / 내가 말하는 card colours) */
+.k .k-vid { margin-top: 22px; padding-top: 16px; border-top: 2px solid var(--line); }
+.k .k-vid h2 { font-size: calc(var(--fs) * .95); font-weight: 800; margin: 0 0 10px; word-break: keep-all; }
+.k .k-vid-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.k .k-vid-row > * { flex: 1 1 140px; min-width: 0; display: flex; }
+.k .k-vid .k-btn.k-vbtn { color: #fff; min-height: 56px; word-break: keep-all; font-size: calc(var(--fs) * .85); }
+.k .k-vid .k-vbtn.story { background: #2F5D50; }
+.k .k-vid .k-vbtn.story:active { background: #22463C; }
+.k .k-vid .k-vbtn.talk { background: #2D4C73; }
+.k .k-vid .k-vbtn.talk:active { background: #213957; }
+.k .k-vid-ask { margin-top: 12px; padding: 12px; border-radius: 16px; background: #E4EEE9; }
+.k .k-vid-q { margin: 0 0 8px; font-weight: 800; word-break: keep-all; }
+.k .k-vid .k-mute { margin: 10px 0 0; word-break: keep-all; }
+.k .k-vid-link { display: block; margin-top: 10px; font-weight: 800; color: #1c1917; text-decoration: underline; word-break: keep-all; }

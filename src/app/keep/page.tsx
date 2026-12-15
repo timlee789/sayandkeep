@@ -124,6 +124,9 @@ function Story({ x }: { x: KeepItem }) {
   );
 }
 
+/** the 영상 만들기 action copies recordings and can take up to ~3 minutes */
+export const maxDuration = 300;
+
 export default function KeepPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return (
     <Suspense fallback={<Opening />}>
