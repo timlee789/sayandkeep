@@ -203,3 +203,14 @@ test("startNextPart from part 2 still works after part 1 is erased", async () =>
   assert.equal(p3.keepSeriesId, p1.id);
   assert.equal(p3.topic, "부산 피난길");
 });
+
+test("keep erase: second tap is a quiet no-op, another account is refused", async () => {
+  // the exact call hideKeep makes: eraseStory(owner, id, "keep")
+  const { eraseStory } = await import("../erase");
+  const a = await newAccount();
+  const b = await newAccount();
+  const p = await part(a.id, { title: "두 번 누름" });
+  await assert.rejects(() => eraseStory(b.id, p.id, "keep"), { message: "이 이야기를 지울 수 없어요." });
+  await eraseStory(a.id, p.id, "keep");
+  assert.deepEqual(await eraseStory(a.id, p.id, "keep"), { erased: [] });
+});

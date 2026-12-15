@@ -67,10 +67,11 @@ export async function setFamilyHidden(id: string, hidden: boolean) {
 
 /** [지우기]: really deletes the story (erase.ts). The empty row stays, so the story still counts for the month. */
 export async function hideKeep(id: string) {
-  const p = await mine(id);
-  if (!p.accountId) throw new Error("이 이야기를 찾지 못했어요.");
+  // not mine(): it filters hiddenAt: null, so a second tap would throw; eraseStory checks owner and service itself
+  const a = await currentAccount();
+  if (!a) throw new Error("먼저 들어와 주세요.");
   const { eraseStory } = await import("@/lib/erase");
-  await eraseStory(p.accountId, id, "keep");
+  await eraseStory(a.id, id, "keep");
   refresh();
 }
 
