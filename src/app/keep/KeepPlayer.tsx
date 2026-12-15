@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { Icon } from "@/components/v9/Icons";
 import { PLAYER_START, playerStep, type PlayerEvent } from "@/lib/keep/player";
 
 /** [▶ 듣기]: the pieces of one story, one after another. What happens next is decided in lib/keep/player.ts. */
@@ -42,11 +43,11 @@ export function KeepPlayer({ pieces }: { pieces: string[] }) {
 
   return (
     <span className="k-keepplay">
-      <button type="button" className="k-btn k-primary" style={{ width: "auto", minHeight: 44, padding: "8px 14px" }} onClick={toggle} aria-pressed={playing}>
-        {playing ? "❚❚ 멈추기" : "▶ 듣기"}
+      <button type="button" className="k-btn k-primary" onClick={toggle} aria-pressed={playing}>
+        <Icon name={playing ? "pause" : "play"} /> {playing ? "멈추기" : "듣기"}
       </button>
-      {broken && <span className="k-mute k-small"> 지금은 들을 수 없어요. 잠시 뒤에 다시 눌러 주세요.</span>}
-      {playing && pieces.length > 1 && <span className="k-mute k-small"> {at + 1} / {pieces.length}번째 조각</span>}
+      {broken && <span className="k-mute k-small">지금은 들을 수 없어요. 잠시 뒤에 다시 눌러 주세요.</span>}
+      {playing && pieces.length > 1 && <span className="k-mute k-small">{at + 1} / {pieces.length}번째 조각</span>}
       <audio
         ref={audio}
         preload="none"

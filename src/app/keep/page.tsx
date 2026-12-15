@@ -1,4 +1,4 @@
-import { Suspense, type CSSProperties } from "react";
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { Opening, Shell } from "@/components/v9/Shell";
 import { KeepShare } from "@/components/v9/KeepShare";
@@ -9,13 +9,10 @@ import { familyLinkFor, familyUrl } from "@/lib/keep/family";
 import { KEEP, KEPT } from "@/lib/keep/rules";
 import { keepInProgress, keepUsage } from "@/lib/keep/story";
 import { hideKeep, renameKeepForm, renewFamily, setFamilyHidden } from "./actions";
-import { KeepPlayer } from "./KeepPlayer";
+import { KeepFold, KeepStoryCard } from "./KeepStoryCard";
 import { serviceTag } from "@/lib/services";
 
 /** 내 이야기 보관함 (설계서 4.5): the owner's kept stories. Login needed. */
-
-const small: CSSProperties = { width: "auto", minHeight: 44, padding: "8px 14px", flex: "1 1 auto" };
-const row: CSSProperties = { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginTop: 12 };
 
 const day = (d: Date) => {
   const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "numeric", day: "numeric" }).formatToParts(d);
@@ -75,69 +72,55 @@ async function KeepInner({ full }: { full: boolean }) {
 }
 
 function Story({ x }: { x: KeepItem }) {
-  const pieces = x.tellings.map((t) => `/api/keep/file/voice/${t.id}`);
   return (
-    <div className="k-card">
-      <b style={{ display: "block" }}>{x.title}</b>
-      <span className="k-mute">
-        {x.keptAt ? `${day(x.keptAt)} · ` : ""}
-        {minutes(x.seconds)}
-        {x.familyHidden ? " · 가족에게 안 보여요" : ""}
-      </span>
-      <div style={row}>
-        <KeepPlayer pieces={pieces} />
-        <a className="k-btn k-white" style={small} href={`/api/keep/file/pdf/${x.id}`}>
-          PDF 받기
-        </a>
-      </div>
-      <details style={{ marginTop: 12 }}>
-        <summary className="k-tlink">글 읽기</summary>
-        <div className="k-text" style={{ marginTop: 8 }}>
-          {x.paragraphs.map((t, i) => (
-            <p key={i}>{t}</p>
-          ))}
-        </div>
-      </details>
+    <KeepStoryCard
+      title={x.title}
+      meta={`${x.keptAt ? `${day(x.keptAt)} · ` : ""}${minutes(x.seconds)}`}
+      flag={x.familyHidden ? "가족에게 안 보여요" : undefined}
+      pieces={x.tellings.map((t) => `/api/keep/file/voice/${t.id}`)}
+      pdf={`/api/keep/file/pdf/${x.id}`}
+      paragraphs={x.paragraphs}
+    >
       {x.tellings.length > 0 && (
-        <details style={{ marginTop: 4 }}>
-          <summary className="k-tlink">조각 받기</summary>
-          <div style={row}>
+        <KeepFold title="녹음 조각 받기" note={`${x.tellings.length}개`}>
+          <div className="k-kcard-grid">
             {x.tellings.map((t, i) => (
-              <a key={t.id} className="k-btn k-white" style={small} href={`/api/keep/file/voice/${t.id}?dl=1`}>
+              <a key={t.id} className="k-btn k-white" href={`/api/keep/file/voice/${t.id}?dl=1`}>
                 {i + 1}번째 조각
               </a>
             ))}
           </div>
-        </details>
+        </KeepFold>
       )}
-      <details style={{ marginTop: 4 }}>
-        <summary className="k-tlink">⋯ 더 보기</summary>
-        <div className="k-stack" style={{ marginTop: 8, alignItems: "flex-start" }}>
-          <details>
-            <summary className="k-tlink">제목 바꾸기</summary>
-            <form action={renameKeepForm.bind(null, x.id)} style={row}>
-              <input className="k-input" name="title" defaultValue={x.title} maxLength={60} aria-label="제목" style={{ flex: "1 1 180px" }} />
-              <Submit className="k-btn k-white" >저장</Submit>
-            </form>
-          </details>
-          <a className="k-tlink" href={`/keep/${x.id}/edit`}>
+      <KeepFold title="바꾸기·지우기">
+        <form action={renameKeepForm.bind(null, x.id)} className="k-kcard-rename">
+          <label className="k-kcard-label" htmlFor={`title-${x.id}`}>
+            제목
+          </label>
+          <div>
+            <input id={`title-${x.id}`} className="k-input k-input-left" name="title" defaultValue={x.title} maxLength={60} />
+            <Submit className="k-btn k-white">저장</Submit>
+          </div>
+        </form>
+        <div className="k-kcard-grid">
+          <a className="k-btn k-white" href={`/keep/${x.id}/edit`}>
             글 고치기
           </a>
           <form action={setFamilyHidden.bind(null, x.id, !x.familyHidden)}>
-            <button className="k-tlink">{x.familyHidden ? "가족에게 보이기" : "가족에게 안 보이기"}</button>
+            <button className="k-btn k-white">{x.familyHidden ? "가족에게 보이기" : "가족에게 안 보이기"}</button>
           </form>
-          <ConfirmButton
-            className="k-tlink"
-            label="지우기"
-            title="이 이야기를 지울까요?"
-            body="보관함과 가족 화면에서 사라져요. 녹음과 글 파일은 지우지 않고 보관해요. 이번 달 이야기 수에는 그대로 세어요."
-            yes="네, 지울게요"
-            no="그대로 둘게요"
-            action={hideKeep.bind(null, x.id)}
-          />
         </div>
-      </details>
-    </div>
+        <ConfirmButton
+          className="k-kcard-del"
+          label="이 이야기 지우기"
+          title="이 이야기를 지울까요?"
+          body="보관함과 가족 화면에서 사라져요. 녹음과 글 파일은 지우지 않고 보관해요. 이번 달 이야기 수에는 그대로 세어요."
+          yes="네, 지울게요"
+          no="그대로 둘게요"
+          action={hideKeep.bind(null, x.id)}
+        />
+      </KeepFold>
+    </KeepStoryCard>
   );
 }
 

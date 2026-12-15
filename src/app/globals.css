@@ -95,6 +95,40 @@ body {
 .k .k-history { display: flex; justify-content: space-between; align-items: center; background: #f5f5f4; border-radius: 16px; padding: 10px 14px; font-size: calc(var(--fs) * .8); margin-top: 14px; }
 .k .k-text { background: #fff; border: 2px solid #e7e5e4; border-radius: 18px; padding: 14px 16px; margin-top: 10px; }
 .k .k-text p { margin: 0 0 10px; }
+/* Tim 2026-12-14 "보관함 카드 구조": a kept story. Name and when; 듣기 and PDF side by side, same size; then full-width
+   rows that open, each with its arrow on the right (they were underlined words stacked on the left). */
+.k .k-kcard { background: #fff; border: 1px solid #e7e5e4; border-radius: 22px; padding: 18px 18px 2px; margin-top: 14px; }
+.k .k-kcard-title { margin: 0; font-family: var(--serif); font-size: calc(var(--fs) * 1.06); font-weight: 700; line-height: 1.35; letter-spacing: -.01em; color: #1c1917; word-break: keep-all; overflow-wrap: anywhere; }
+.k .k-kcard-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 0 0; color: var(--mute); font-size: calc(var(--fs) * .8); }
+.k .k-kcard-flag { padding: 2px 10px; border-radius: 999px; background: #f2f0ee; font-size: calc(var(--fs) * .68); font-weight: 700; }
+.k .k-kcard-acts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 16px 0; } /* stretch: 듣기 and PDF always the same height */
+.k .k-kcard-acts > :only-child { grid-column: 1 / -1; } /* a story with no recording: PDF alone, full width */
+.k .k-kcard-acts .k-btn { min-height: 56px; border-radius: 16px; padding: 8px 10px; gap: 8px; word-break: keep-all; }
+@media (max-width: 360px) { .k .k-kcard-acts .k-btn .k-i { display: none; } } /* small phones and 큰 글씨: the words need the room */
+.k.big .k-kcard-acts .k-btn .k-i, html.sk-big .k[data-k] .k-kcard-acts .k-btn .k-i { display: none; }
+.k .k-kcard-acts { grid-auto-flow: row dense; }
+.k .k-kcard-acts .k-keepplay { display: contents; } /* its note ("1 / 2번째 조각", "지금은 들을 수 없어요") goes under both buttons */
+.k .k-kcard-acts .k-keepplay .k-small { grid-column: 1 / -1; text-align: center; word-break: keep-all; }
+.k .k-kfold { border-top: 1px solid #eeebe8; }
+.k .k-kfold > summary { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 2px; list-style: none; cursor: pointer; font-weight: 800; font-size: calc(var(--fs) * .88); color: #1c1917; }
+.k .k-kfold > summary::-webkit-details-marker { display: none; }
+.k .k-kfold > summary::after { content: ""; flex: none; margin: -5px 6px 0 auto; width: .5em; height: .5em; border-right: 3px solid var(--teal); border-bottom: 3px solid var(--teal); transform: rotate(45deg); transition: transform .2s, margin .2s; }
+.k .k-kfold[open] > summary::after { margin-top: 5px; transform: rotate(-135deg); }
+.k .k-kfold > summary:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; border-radius: 8px; }
+.k .k-kfold-n { color: var(--mute); font-weight: 600; font-size: .9em; }
+.k .k-kfold-body { padding: 0 0 18px; }
+.k .k-kread { background: #faf7f2; border-radius: 14px; padding: 14px 16px; font-family: var(--serif); font-size: calc(var(--fs) * .9); line-height: 1.8; }
+.k .k-kread p { margin: 0 0 12px; }
+.k .k-kread p:last-child { margin: 0; }
+.k .k-kcard-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.k .k-kcard-grid .k-btn { min-height: 52px; border-radius: 14px; padding: 8px 10px; font-size: calc(var(--fs) * .82); word-break: keep-all; }
+.k .k-kcard-rename { margin-bottom: 14px; }
+.k .k-kcard-label { display: block; margin-bottom: 6px; color: var(--mute); font-size: calc(var(--fs) * .78); font-weight: 700; }
+.k .k-kcard-rename > div { display: flex; gap: 10px; }
+.k .k-kcard-rename .k-input { flex: 1 1 auto; min-width: 0; margin: 0; border-width: 2px; border-radius: 14px; padding: 10px 14px; font-size: calc(var(--fs) * .9); }
+.k .k-kcard-rename .k-btn { flex: none; width: auto; min-height: 52px; margin: 0; border-radius: 14px; padding: 8px 18px; font-size: calc(var(--fs) * .85); }
+.k .k-kcard-del { display: block; margin: 16px auto 0; padding: 8px 4px; background: none; border: 0; color: var(--red); font-weight: 800; font-size: calc(var(--fs) * .8); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .k .k-kfold > summary::after { transition: none; } }
 .k .k-sent { border-radius: 6px; cursor: pointer; }
 .k .k-sent.yl { background: #fde68a; }
 .k .k-sent.on { outline: 3px solid var(--teal); background: var(--teal-l); }

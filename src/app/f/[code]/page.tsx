@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { Opening } from "@/components/v9/Shell";
 import { keepList } from "@/lib/keep/access";
 import { resolveFamily } from "@/lib/keep/family";
-import { KeepPlayer } from "@/app/keep/KeepPlayer";
+import { KeepStoryCard } from "@/app/keep/KeepStoryCard";
 
 /**
  * 가족 화면 (설계서 4.6): a family member opens the link — no login. Look, listen, save; nothing to change.
@@ -16,7 +16,8 @@ const minutes = (sec: number) => `${Math.max(1, Math.round(sec / 60))}분`;
 /** Only the logo: no 홈 / 내 영상, no owner actions. */
 function Frame({ children }: { children: React.ReactNode }) {
   return (
-    <div className="k" data-k>
+    // the family sees the purple of 이야기 저장하기, like the owner's 보관함
+    <div className="k" data-k data-svc="keep">
       <header>
         <div className="k-brand">
           <span className="k-logo">
@@ -56,24 +57,14 @@ async function Inner({ params }: { params: Params }) {
     <Frame>
       <h1>{fam.owner ? `${fam.owner}님의 이야기` : "가족의 이야기"}</h1>
       {items.map((x) => (
-        <div className="k-card" key={x.id}>
-          <b style={{ display: "block" }}>{x.title}</b>
-          <span className="k-mute">{minutes(x.seconds)}</span>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginTop: 12 }}>
-            <KeepPlayer pieces={x.tellings.map((t) => `/api/keep/file/voice/${t.id}${q}`)} />
-            <a className="k-btn k-white" style={{ width: "auto", minHeight: 44, padding: "8px 14px", flex: "1 1 auto" }} href={`/api/keep/file/pdf/${x.id}${q}`}>
-              PDF 받기
-            </a>
-          </div>
-          <details style={{ marginTop: 12 }}>
-            <summary className="k-tlink">글 읽기</summary>
-            <div className="k-text" style={{ marginTop: 8 }}>
-              {x.paragraphs.map((t, i) => (
-                <p key={i}>{t}</p>
-              ))}
-            </div>
-          </details>
-        </div>
+        <KeepStoryCard
+          key={x.id}
+          title={x.title}
+          meta={minutes(x.seconds)}
+          pieces={x.tellings.map((t) => `/api/keep/file/voice/${t.id}${q}`)}
+          pdf={`/api/keep/file/pdf/${x.id}${q}`}
+          paragraphs={x.paragraphs}
+        />
       ))}
       {!items.length && <p className="k-mute" style={{ marginTop: 12 }}>아직 보여 드릴 이야기가 없어요.</p>}
       {items.length > 0 && (
