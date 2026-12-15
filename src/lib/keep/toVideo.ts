@@ -17,6 +17,7 @@ export type VideoChoice = "story" | "talk";
 
 const NOT_FOUND = "이 이야기를 찾을 수 없어요.";
 const TOO_LONG = "10분이 넘는 이야기는 영상으로 만들 수 없어요.";
+const SHORTEN = "글을 조금 줄여 주세요.";
 const NEED_GENDER = "말씀하신 분을 골라 주세요.";
 
 /** A part longer than this (recordings in total) cannot become a video (old kept stories made before the 10-minute part). */
@@ -89,7 +90,7 @@ export async function keepToVideo(
 
   // the same fit approveText gives a copy (length capped at 10 minutes)
   const sec = textSeconds(draft);
-  if (textTooLong(sec)) return { error: TOO_LONG };
+  if (textTooLong(sec)) return { error: SHORTEN };
   // 처음 녹음 그대로 is the default when it can be used (ownVoiceAllowed on the copy), as doneTelling does for a voice-told story
   const ownVoice = draft.createdBy !== "customer" && tellings.some((t) => t.kind === "voice" && t.audioPath);
   const { LAYOUT_C } = await import("../talking");

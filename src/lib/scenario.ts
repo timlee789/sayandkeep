@@ -109,7 +109,32 @@ export const SYSTEM_TALK = SYSTEM.replace(
   // DEC-042 D2 (설계 2-3): longer scenes — 3 minutes is 8~12 scenes, not 36 (the background stays calmer too)
   .replace("장면 하나에 1~3문장.", "장면 하나에 2~4문장(읽어서 15~25초).");
 
-type SceneRow = {
+/**
+ * 7-step stories: the customer pays for the whole approved text and hears all of it (Tim does not look first).
+ * The same prompts, with only the lines that let sentences go changed.
+ */
+const wholeText = (system: string) =>
+  system
+    .replace(
+      "문장을 고르거나 빼는 것은 되지만, 새 문장을 쓰거나 문장을 바꾸지 않습니다.",
+      "이야기 글의 모든 문장을 글의 차례대로, 하나도 빠짐없이 장면에 나누어 넣습니다. 빼는 것은 leave_out에 있는 내용뿐입니다. 같은 문장을 글에 있는 것보다 더 넣지 않고, 새 문장을 쓰거나 문장을 바꾸지 않습니다.",
+    )
+    .replace(
+      "이때 narration은 비워도 됩니다.",
+      "originalQuote가 그 자리에 올 이야기 글의 문장과 똑같을 때만 씁니다. 이때 narration은 비웁니다(그 문장은 실제 목소리로 들립니다).",
+    )
+    .replace(
+      "- 전체 길이는 target_seconds를 넘지 않게. 이야기가 짧으면 영상도 짧게 둡니다 (억지로 늘리지 않음).",
+      "- 전체 길이는 이야기 글을 따라갑니다. target_seconds는 글 전체를 읽는 데 필요한 길이입니다. 길이를 맞추려고 문장을 빼거나 줄이지 않고, 억지로 늘리지도 않습니다.\n- max_pictures가 있으면 그림이 들어가는 장면(글자 화면이 아닌 장면)은 모두 합해 그 수까지입니다. 글이 길어 모자라면 문장을 빼지 말고 한 장면에 넣는 문장을 늘립니다.",
+    );
+
+/** The system prompt for a story: ② talk, ① own voice or narrator, and the older flow. */
+export function systemFor(p: { steps7: boolean; videoKind: string | null; making: string; narrationVoice: string | null }) {
+  const system = p.videoKind === "talking" ? SYSTEM_TALK : p.making === "v4" ? (customerVoice(p.narrationVoice) ? SYSTEM_V4_OWN : SYSTEM_V4) : SYSTEM;
+  return p.steps7 ? wholeText(system) : system;
+}
+
+export type SceneRow = {
   paragraphIds: string[];
   narration: string;
   sound: string;
@@ -137,17 +162,246 @@ async function material(projectId: string) {
   });
   const p = draft.paragraphs.map((x, i) => ({ ref: `P${i + 1}`, id: x.id, heading: x.heading, text: x.text }));
   const v = voices.map((x, i) => ({ ref: `V${i + 1}`, id: x.id, text: x.text! }));
-  return { m, draft, project, p, v };
+  // how many scenes may have a picture (makeV4 turns the ones past it into empty title cards); screen C has no scene pictures
+  const { screenC } = await import("./talking");
+  return { m, draft, project, p, v, maxPictures: screenC(project) ? null : project.aiImageMax };
 }
 type ScenarioMaterial = Awaited<ReturnType<typeof material>>;
 
 export const estimateSec = (narration: string) =>
   narration.trim() ? Math.ceil(narration.replace(/\s/g, "").length / SYLLABLES_PER_SEC) + 2 : 0;
 
+/** 7-step stories: how long the whole text is at estimateSec's speed (targetSec counts 5 syllables a second and stops at 10 minutes). */
+export const fullTextSec = (paragraphs: { text: string }[]) => estimateSec(paragraphs.map((x) => x.text).join(""));
+
+// --- 7-step stories: every approved sentence is heard ---------------------------
+
+const splitText = (t: string) => t.split(/(?<=[.!?。])\s+|\n+/).map((x) => x.trim()).filter((x) => norm(x));
+
+/**
+ * The words surely heard in a scene, whoever reads: the narration of a "narration" scene, or the quote of a
+ * real-voice scene. A "music" scene's narration is not read by the narrator. With both a quote and a narration,
+ * the narrator's and the first-recording videos play the quote and a customer reading again reads the narration,
+ * so neither is sure (oneVoice leaves one of them).
+ */
+const heardWords = (s: SceneRow) =>
+  s.sound === "narration" ? s.narration : s.sound === "original" && !s.narration.trim() ? (s.originalQuote ?? "") : "";
+
+type Sentence = { text: string; key: string; para: number };
+type Token = { key: string; a: number; b: number };
+
+/**
+ * Where each sentence of the story is heard. The scenes' words are one line of letters (norm: no spacing or
+ * punctuation), so a sentence cut over two scenes is found too. Longer sentences are found first; a short one
+ * only where it stands by itself, not inside other words. Each place counts for one sentence, so a sentence
+ * that is twice in the text must be heard twice.
+ */
+function align(paragraphs: { text: string }[], scenes: SceneRow[]) {
+  const story: Sentence[] = paragraphs.flatMap((p, para) => splitText(p.text).map((text) => ({ text, key: norm(text), para })));
+  const edges = new Set([0]);
+  const starts: number[] = [];
+  let heard = "";
+  for (const s of scenes) {
+    starts.push(heard.length);
+    for (const x of splitText(heardWords(s))) {
+      heard += norm(x);
+      edges.add(heard.length);
+    }
+  }
+  const used = new Uint8Array(heard.length);
+  const tokens: Token[] = [];
+  for (const key of [...new Set(story.map((x) => x.key))].sort((x, y) => y.length - x.length)) {
+    for (let a = heard.indexOf(key); a >= 0; a = heard.indexOf(key, a + 1)) {
+      const b = a + key.length;
+      if (used.subarray(a, b).some(Boolean) || (key.length < 8 && !(edges.has(a) && edges.has(b)))) continue;
+      used.fill(1, a, b);
+      edges.add(a).add(b);
+      tokens.push({ key, a, b });
+    }
+  }
+  tokens.sort((x, y) => x.a - y.a);
+  // the story and what is heard, side by side in order (longest common subsequence) …
+  const n = story.length, m = tokens.length;
+  const best = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--) best[i][j] = story[i].key === tokens[j].key ? best[i + 1][j + 1] + 1 : Math.max(best[i + 1][j], best[i][j + 1]);
+  const at: (number | null)[] = story.map(() => null);
+  for (let i = 0, j = 0; i < n && j < m; ) {
+    if (story[i].key === tokens[j].key) at[i++] = j++;
+    else if (best[i + 1][j] >= best[i][j + 1]) i++;
+    else j++;
+  }
+  // … then the ones heard at another place
+  const taken = new Set(at);
+  for (let i = 0; i < n; i++) {
+    if (at[i] !== null) continue;
+    const j = tokens.findIndex((t, k) => t.key === story[i].key && !taken.has(k));
+    if (j < 0) continue;
+    at[i] = j;
+    taken.add(j);
+  }
+  return { story, starts, edges, tokens, at };
+}
+
+/** The customer asked to leave these words out (the same words as the check "뺀 이야기"). */
+const leftOut = (words: string[]) => {
+  const keys = words.filter((w) => w.length >= 2).map(norm).filter(Boolean);
+  return (key: string) => keys.some((k) => key.includes(k));
+};
+
+/** The approved sentences that are heard in no scene, in the story's order. */
+export function missingSentences(paragraphs: { text: string }[], scenes: SceneRow[], leaveOutWords: string[]): string[] {
+  const { story, at } = align(paragraphs, scenes);
+  const skip = leftOut(leaveOutWords);
+  return story.filter((x, i) => at[i] === null && !skip(x.key)).map((x) => x.text);
+}
+
+type PutBackMaterial = Pick<ScenarioMaterial, "p" | "v" | "maxPictures"> & {
+  m: { leaveOut: { words: string[] }[] };
+  project: Pick<ScenarioMaterial["project"], "videoKind" | "narrationVoice" | "aiVideoMax">;
+};
+
+/** One text to hear per scene, the same for every reader: either the real voice's quote or the narration. */
+function oneVoice(s: SceneRow, sm: Pick<PutBackMaterial, "p" | "v" | "project">): SceneRow {
+  const story = norm(sm.p.map((x) => x.text).join("\n"));
+  const approved = (t: string) => splitText(t).some((x) => story.includes(norm(x)));
+  if (s.sound === "music") return approved(s.narration) ? { ...s, sound: "narration" } : s;
+  if (s.sound !== "original") return s;
+  const quote = s.originalQuote ?? "";
+  const recorded = norm(quote) !== "" && norm(sm.v.find((x) => x.id === s.originalTellingId)?.text ?? "").includes(norm(quote));
+  // talk: the person speaks only over narration (talkTimeline), so no real-voice scenes there
+  if (recorded && sm.project.videoKind !== "talking" && splitText(s.narration).every((x) => norm(quote).includes(norm(x)))) return { ...s, narration: "" };
+  return { ...s, sound: "narration", narration: approved(s.narration) ? s.narration : quote || s.narration, originalTellingId: null, originalQuote: null };
+}
+
+/** A text cut at these places (counted in norm letters); spacing and punctuation stay with the words before. */
+function cutText(text: string, places: number[]) {
+  const pos = [...text.split("").keys()].filter((i) => norm(text[i]));
+  const raw = (c: number) => {
+    const gap = text.slice(pos[c - 1] + 1, pos[c]).search(/\s\S*$/); // an opening quote goes with the next words
+    return gap < 0 ? pos[c] : pos[c - 1] + 1 + gap;
+  };
+  const cuts = [0, ...places.map(raw), text.length];
+  return cuts.slice(1).map((end, k) => text.slice(cuts[k], end).trim());
+}
+
+type Unit = { text: string; sentence: number; para: number };
+type Row = { s: SceneRow; units: Unit[]; changed: boolean; emptied: boolean };
+
+/** A scene holds at most this many sentences (the prompts' rule) and about 25 seconds of reading. */
+const sceneMax = (talking: boolean) => ({ sentences: talking ? 4 : 3, sec: 25 });
+
+/** A changed scene's words in scenes within the rules; with fewer pictures left (`most`), in longer ones. */
+function pack(units: Unit[], talking: boolean, byPara: boolean, most: number) {
+  const max = sceneMax(talking);
+  const fit = (k: number, paras: boolean) => {
+    const out: Unit[][] = [];
+    for (const u of units) {
+      const cur = out[out.length - 1];
+      const sec = cur && estimateSec([...cur, u].map((x) => x.text).join("")) - 2;
+      if (!cur || cur.length >= max.sentences * k || sec > max.sec * k || (paras && cur[cur.length - 1].para !== u.para)) out.push([u]);
+      else cur.push(u);
+    }
+    return out;
+  };
+  let out = fit(1, byPara);
+  for (let k = 1; out.length > most; k *= 1.1) out = fit(k, false);
+  return out;
+}
+
+/**
+ * After the AI's last try: every approved sentence still missing goes next to its neighbours, word for word.
+ * It goes to the scene holding the sentence before it, else the one after it (the one after it first when only
+ * that one is of the same paragraph: recordings are read by paragraph, lib/scriptRead.ts). Words of a narration
+ * that are not a sentence of the story (the AI's own wording of the missing one) go away, so it is not heard
+ * twice; a scene emptied like this takes the missing sentence itself. Then a changed scene over the rules is split:
+ * the new scene shows the same thing in its own picture, as long as the story's picture count allows.
+ * Nothing missing: the scenes as they are.
+ */
+export function putBackMissing(scenes: SceneRow[], sm: PutBackMaterial): SceneRow[] {
+  const given = scenes.map((s) => oneVoice(s, sm));
+  const { story, starts, edges, tokens, at } = align(sm.p, given);
+  const skip = leftOut(sm.m.leaveOut.flatMap((x) => x.words));
+  const gone = story.flatMap((x, i) => (at[i] === null && !skip(x.key) ? [i] : []));
+  if (!gone.length || !given.length) return given;
+
+  const sentenceOf = new Map(at.flatMap((j, i) => (j === null ? [] : [[j, i] as const])));
+  const rows: Row[] = given.map((s, r) => {
+    const text = heardWords(s);
+    const from = starts[r], to = from + norm(text).length;
+    if (from === to) return { s, units: [], changed: false, emptied: false };
+    const places = [...edges].filter((e) => e > from && e < to).sort((x, y) => x - y);
+    const parts = cutText(text, places.map((e) => e - from));
+    const units = parts.flatMap((part, k) => {
+      const a = k ? places[k - 1] : from;
+      const i = sentenceOf.get(tokens.findIndex((t) => t.a <= a && a < t.b));
+      return i === undefined ? [] : [{ text: part, sentence: i, para: story[i].para }];
+    });
+    const changed = s.sound === "narration" && units.length < parts.length;
+    // a title read aloud that is no sentence of the story: the card stays, silent
+    if (changed && !units.length && s.method === "title_card") return { s: { ...s, sound: "music", narration: "" }, units, changed: false, emptied: false };
+    return { s, units, changed, emptied: changed && !units.length };
+  });
+
+  const find = (i: number, last: boolean) => {
+    const all = rows.flatMap((r, k) => r.units.flatMap((u, n) => (u.sentence === i ? [{ r, k, n }] : [])));
+    return last ? all[all.length - 1] : all[0];
+  };
+  const spoken = (r: Row) => r.s.sound === "narration";
+  for (const i of gone) {
+    const unit: Unit = { text: story[i].text, sentence: i, para: story[i].para };
+    let b = i - 1, n = i + 1;
+    while (b >= 0 && !find(b, true)) b--; // a sentence left out on purpose is in no scene
+    while (n < story.length && !find(n, false)) n++;
+    const before = find(b, true), after = find(n, false);
+    const put = (r: Row, index: number) => {
+      if (!spoken(r)) r.s = { ...r.s, sound: "narration", originalTellingId: null, originalQuote: null };
+      r.units.splice(index, 0, unit);
+      r.changed = true;
+      r.emptied = false;
+    };
+    // a scene whose own words went away, between the neighbour before and the next words
+    const from = (before?.k ?? -1) + 1;
+    const next = rows.findIndex((r, k) => k >= from && r.units.length > 0);
+    const midScene = before && before.n < before.r.units.length - 1;
+    const empty = midScene ? undefined : rows.slice(from, next < 0 ? rows.length : next).find((r) => r.emptied);
+    const samePara = before && after && story[b].para !== unit.para && story[n].para === unit.para && after.n === 0;
+    if (empty) put(empty, 0);
+    else if (after && spoken(after.r) && (!before || samePara || !spoken(before.r))) put(after.r, after.n);
+    else if (before) put(before.r, before.n + 1);
+    else if (after) put(after.r, after.n);
+    else put(rows.find((r) => r.s.method !== "title_card") ?? rows[0], 0); // no words anywhere
+  }
+
+  const kept = rows.filter((r) => !r.emptied);
+  const count = (f: (s: SceneRow) => boolean) => kept.filter((r) => f(r.s)).length;
+  // as makeV4 counts them: a moving scene past its own limit takes a picture
+  const videos = count((s) => s.method === "ai_video");
+  const pictures = count((s) => s.method !== "title_card" && s.method !== "ai_video") + (sm.project.videoKind === "talking" ? videos : Math.max(0, videos - sm.project.aiVideoMax));
+  let left = sm.maxPictures === null ? Infinity : Math.max(0, sm.maxPictures - pictures);
+  return kept.flatMap((r) => {
+    if (!r.changed) return [r.s];
+    const title = r.s.method === "title_card";
+    const parts = pack(r.units, sm.project.videoKind === "talking", customerVoice(sm.project.narrationVoice), title ? Infinity : 1 + left);
+    if (!title) left -= parts.length - 1;
+    return parts.map((units, k): SceneRow => {
+      const narration = units.map((u) => u.text).join(" ");
+      const paras = units.map((u) => sm.p[u.para].id);
+      return {
+        ...r.s,
+        narration,
+        paragraphIds: [...new Set(parts.length > 1 ? paras : [...r.s.paragraphIds, ...paras])],
+        method: k > 0 && r.s.method === "ai_video" ? "ai_image" : r.s.method,
+        durationSec: Math.max(estimateSec(narration), 3),
+      };
+    });
+  });
+}
+
 /** Automatic checks (code only) — the same idea as the draft checks. */
 export function runScenarioChecks(
   scenes: SceneRow[],
-  sm: Pick<ScenarioMaterial, "p" | "v"> & { m: Pick<Material, "s" | "leaveOut"> },
+  sm: Pick<ScenarioMaterial, "p" | "v"> & { m: Pick<Material, "s" | "leaveOut">; project: { steps7: boolean } },
   targetSec: number,
   extraSources: string[] = [],
 ): CheckResult[] {
@@ -165,21 +419,36 @@ export function runScenarioChecks(
   const usedBanned = banned.filter((w) => scenes.some((s) => norm(`${s.narration}${s.visual}${s.originalQuote ?? ""}`).includes(norm(w))));
   const noSource = scenes.filter((s) => s.paragraphIds.length === 0);
   const total = scenes.reduce((n, s) => n + s.durationSec, 0);
+  // 7-step stories: the length is the whole text's, with room in every scene for its 2 seconds and the rounding up
+  const steps7 = sm.project.steps7;
+  const base = steps7 ? fullTextSec(sm.p) : targetSec;
+  const room = OVER_TARGET_SEC + (steps7 ? scenes.length * 3 : 0);
+  const missing = steps7 ? missingSentences(sm.p, scenes, sm.m.leaveOut.flatMap((x) => x.words)) : [];
   return [
     { name: "이야기 글에서만", ok: notInStory.length === 0, detail: notInStory.length ? `확정 글에 없는 문장: “${notInStory[0].slice(0, 40)}”` : "모든 내레이션이 확정 글의 문장" },
     { name: "실제 목소리", ok: badOriginal.length === 0, detail: badOriginal.length ? `녹음에 없는 말을 실제 목소리로 씀 (장면 ${scenes.indexOf(badOriginal[0]) + 1})` : `${scenes.filter((s) => s.sound === "original").length}곳, 녹음과 일치` },
     { name: "사진 사용 범위", ok: badPhotos.length === 0, detail: badPhotos.length ? `쓰면 안 되는 사진 ${badPhotos.length}장` : "범위 안" },
     { name: "뺀 이야기", ok: usedBanned.length === 0, detail: usedBanned.length ? `빼 달라고 한 내용: “${usedBanned[0]}”` : "들어가지 않음" },
     { name: "근거 문단", ok: noSource.length === 0, detail: noSource.length ? `근거 없는 장면 ${noSource.length}개` : "모든 장면에 근거" },
-    { name: "길이", ok: total > 0 && total <= targetSec + OVER_TARGET_SEC, detail: `${total}초 (기준 ${targetSec}초${total < targetSec / 2 ? ", 이야기가 짧아 짧은 영상" : ""})` },
+    { name: "길이", ok: total > 0 && total <= base + room, detail: `${total}초 (기준 ${base}초${total < base / 2 ? ", 이야기가 짧아 짧은 영상" : ""})` },
+    ...(steps7
+      ? [{ name: "빠진 문장", ok: missing.length === 0, detail: missing.length ? `확정 글에서 빠진 문장 ${missing.length}개: ${missing.slice(0, 20).map((x) => `“${x.slice(0, 60)}”`).join(", ")}` : "확정 글의 모든 문장이 들어감" }]
+      : []),
   ];
 }
 
-async function callWriter(projectId: string, sm: ScenarioMaterial, key: string, retry: string[], timNote?: string) {
+/** What the writer is given. */
+export function writerContent(
+  sm: Pick<ScenarioMaterial, "p" | "v" | "maxPictures"> & { m: Pick<Material, "s" | "leaveOut" | "unresolved">; project: { steps7: boolean; targetSec: number } },
+  title: string,
+  retry: string[],
+  timNote?: string,
+) {
   const { m, p, v, project } = sm;
-  const content = [
-    `<title>${m.plan.chosenTitle ?? sm.draft.title}</title>`,
-    `<target_seconds>${project.targetSec}</target_seconds>`,
+  return [
+    `<title>${title}</title>`,
+    `<target_seconds>${project.steps7 ? fullTextSec(p) : project.targetSec}</target_seconds>`,
+    project.steps7 && sm.maxPictures !== null ? `<max_pictures>${sm.maxPictures}</max_pictures>` : "",
     `<story>\n${p.map((x) => `[${x.ref}]${x.heading ? ` (${x.heading})` : ""} ${x.text}`).join("\n\n")}\n</story>`,
     v.length ? `<voice_recordings>\n${v.map((x) => `[${x.ref}] ${x.text}`).join("\n\n")}\n</voice_recordings>` : "",
     m.s.length ? `<photos>\n${m.s.map((x) => `[${x.ref}] ${x.text}`).join("\n")}\n</photos>` : "",
@@ -192,16 +461,21 @@ async function callWriter(projectId: string, sm: ScenarioMaterial, key: string, 
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+async function callWriter(projectId: string, sm: ScenarioMaterial, key: string, retry: string[], timNote?: string) {
+  const { project } = sm;
+  const content = writerContent(sm, sm.m.plan.chosenTitle ?? sm.draft.title, retry, timNote);
   try {
     const res = await new Anthropic().beta.messages
       .stream({
         model: claudeModel(),
-        max_tokens: 32000,
+        max_tokens: project.steps7 ? 64000 : 32000, // the whole text of a 15-minute reading, and the thinking
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
         thinking: { type: "adaptive" },
         output_config: { effort: "high", format: betaZodOutputFormat(ScenarioSchema) },
-        system: project.videoKind === "talking" ? SYSTEM_TALK : project.making === "v4" ? (customerVoice(project.narrationVoice) ? SYSTEM_V4_OWN : SYSTEM_V4) : SYSTEM,
+        system: systemFor(project),
         messages: [{ role: "user", content }],
       })
       .finalMessage();
@@ -233,7 +507,7 @@ function toScenes(out: ScenarioOut, sm: ScenarioMaterial): SceneRow[] {
   const para = new Map(sm.p.map((x) => [x.ref, x.id]));
   const voice = new Map(sm.v.map((x) => [x.ref, x.id]));
   const pic = new Map(sm.m.s.map((x) => [x.ref, x.id]));
-  return out.scenes.map((s) => {
+  const rows = out.scenes.map((s): SceneRow => {
     const narration = s.narration.trim();
     const original = s.sound === "original" && s.originalRef ? (voice.get(s.originalRef) ?? null) : null;
     const showingIds = s.showingRefs.map((r) => pic.get(r)).filter(Boolean) as string[];
@@ -253,6 +527,7 @@ function toScenes(out: ScenarioOut, sm: ScenarioMaterial): SceneRow[] {
       durationSec: Math.max(Math.round(s.durationSec) || 0, estimateSec(narration), quoteSec, 3),
     };
   });
+  return sm.project.steps7 ? rows.map((s) => oneVoice(s, sm)) : rows;
 }
 
 async function routeScenario(projectId: string, scenarioId: string, checksOk: boolean) {
@@ -360,6 +635,11 @@ export async function generateScenario(projectId: string, opts: { timNote?: stri
       if (!reasons.length) break;
     }
     if (!scenes.length) throw new Error("시나리오를 만들지 못했습니다.");
+    // 7-step stories go on without Tim: what the AI still left out is put back by code
+    if (project.steps7 && checks.some((c) => c.name === "빠진 문장" && !c.ok)) {
+      scenes = putBackMissing(scenes, sm);
+      checks = runScenarioChecks(scenes, sm, project.targetSec);
+    }
     await db.scenario.update({
       where: { id: scenario.id },
       data: {

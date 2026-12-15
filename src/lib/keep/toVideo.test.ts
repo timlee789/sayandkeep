@@ -17,8 +17,8 @@ import { ownVoicePossible } from "../reader";
 import { keepEditText } from "./access";
 import { KEEP_TEXT_MAX_SEC, KEPT } from "./rules";
 import { approveText } from "../story";
-import { createStory } from "../customer";
-import { scriptPrice } from "../price";
+import { createStory, scriptSecOf } from "../customer";
+import { asKind, scriptPrice } from "../price";
 import { keepKey, keepPut } from "./store";
 import { startKeep, keepUsage } from "./story";
 import { keepToVideo, keepVideoState, ownVoiceAllowed } from "./toVideo";
@@ -206,12 +206,19 @@ test("a fast speaker's part (text 700 s, recordings 590 s) becomes a video price
   await approveText(v.id, "own");
   const after = await db.project.findUniqueOrThrow({ where: { id: v.id } });
   assert.equal(after.targetSec, 600);
-  assert.equal(scriptPrice("talking", 700).sec, 600);
+  // the copy's own payment, by the same steps as openStoryPayment (no payment is opened)
+  const sec = await scriptSecOf(v.id);
+  assert.equal(sec, 700);
+  const price = scriptPrice(asKind(after.videoKind), sec);
+  assert.equal(price.sec, 600);
+  assert.equal(price.cents, scriptPrice("talking", 600).cents);
+  assert.ok(price.cents > scriptPrice("talking", 540).cents);
+  assert.equal(await db.payment.count({ where: { projectId: v.id } }), 0);
 });
 
 test("toVideo refuses text that reads over 15 minutes", async () => {
   const { account, kept } = await keptPart({ text: "가".repeat(4600) }); // 4,611 syllables = 922 s
-  assert.deepEqual(await keepToVideo(account.id, kept, "talk", null), { error: "10분이 넘는 이야기는 영상으로 만들 수 없어요." });
+  assert.deepEqual(await keepToVideo(account.id, kept, "talk", null), { error: "글을 조금 줄여 주세요." });
   assert.equal(await db.project.count({ where: { keepFromId: kept } }), 0);
   assert.deepEqual(await keepVideoState(account.id, kept), { ok: false, reason: "long" });
 });
