@@ -7,13 +7,13 @@ import { exportPackage } from "../src/lib/collect";
 import { usesBlob } from "../src/lib/storage";
 import { writeBeat } from "../src/lib/workerBeat";
 import { deletePhotoCopies, photoCopiesWanted } from "../src/lib/photoGone";
-import { ERASE_GRACE_MS, eraseContent, eraseCopies, eraseCopiesWanted, eraseUnfinished } from "../src/lib/erase";
+import { eraseTick } from "../src/lib/erase";
 import { autoApproveTick } from "../src/lib/autoApprove";
 import { picturesTick } from "../src/lib/pictures";
 import { draftsTick } from "../src/lib/drafts";
 import { timAlertTick } from "../src/lib/timAlert";
 import { cutVoice } from "../src/lib/ownVoice";
-import { prepareV4 } from "../src/lib/makeV4";
+import { prepareAgain, stalePreparations } from "../src/lib/makeV4";
 import { claimScenario, generateScenario, staleScenarios } from "../src/lib/scenario";
 import { clipsTick } from "../src/lib/clips/tick";
 import { autoNarrationTick } from "../src/lib/narrationAuto";
@@ -46,9 +46,7 @@ const cutting = new Map<string, number>(); // project → when its voice cut was
 const preparing = new Map<string, number>(); // project → when prepareV4 was last tried here (0: running now)
 const writing = new Map<string, number>(); // project → when its scenes began to be written again here
 const WRITING_MAX_MS = 60 * 60 * 1000; // a run that has not ended by then is taken for stuck: the next claim (two at most) or the alert
-const erasing = new Map<string, number>(); // "content:" or "copies:" + project → when the erase was last tried (a failed one waits 30 minutes)
-const ERASE_RETRY_MS = 30 * 60 * 1000;
-const PREP_STALE_MS = 15 * 60 * 1000;
+let erasedAt = 0; // when eraseTick last ran
 const seen = new Set<string>();
 const since = new Date(Date.now() - 30 * 60 * 1000); // notes left while the worker was off (30 min)
 const log = (m: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${m}`);
@@ -100,16 +98,12 @@ async function tick() {
   // 2c. Tim 2026-12-06: 7-step scenes are approved by code and prepared at once on Vercel (lib/scenario.ts).
   // If that run was cut off (a time limit), the story stays in "scene_preparing": prepare it here.
   // prepareV4 moves the status on before it queues any picture, so nothing was spent on pictures yet.
-  const stale = await db.project.findMany({
-    where: { making: "v4", status: "scene_preparing", updatedAt: { lt: new Date(Date.now() - PREP_STALE_MS) } },
-    select: { id: true, code: true },
-  });
-  for (const p of stale) {
+  for (const p of await stalePreparations()) {
     const tried = preparing.get(p.id);
     if (tried !== undefined && (tried === 0 || Date.now() - tried < 30 * 60 * 1000)) continue;
     preparing.set(p.id, 0);
     log(`장면 준비 다시 시작 ${p.code}`);
-    void prepareV4(p.id)
+    void prepareAgain(p.id)
       .then(() => log(`장면 준비 끝 ${p.code}`))
       .catch((e) => log(`장면 준비 오류 ${p.code}: ${e instanceof Error ? e.message : e} (30분 뒤 다시)`))
       .finally(() => preparing.set(p.id, Date.now()));
@@ -146,23 +140,10 @@ async function tick() {
   }
 
   // 3b. The customer erased a story: finish what the site could not, then its copies on this Mac, Work, its backup and the PC.
-  const due = (key: string) => Date.now() - (erasing.get(key) ?? 0) >= ERASE_RETRY_MS;
-  for (const projectId of await eraseUnfinished(ERASE_GRACE_MS)) {
-    if (!due(`content:${projectId}`)) continue;
-    erasing.set(`content:${projectId}`, Date.now());
-    await eraseContent(projectId)
-      .then((ok) => log(ok ? `지우기 마저 끝 ${projectId}` : `지우기: 파일이 남음 ${projectId} (30분 뒤 다시)`))
-      .catch((e) => log(`지우기 오류 ${projectId}: ${e instanceof Error ? e.message : e} (30분 뒤 다시)`));
-  }
-  const copies = await eraseCopiesWanted();
-  // the rows first: while they are there, the AI jobs could still make new copies
-  const unfinished = copies.length ? new Set(await eraseUnfinished()) : new Set<string>();
-  for (const projectId of copies) {
-    if (unfinished.has(projectId) || !due(`copies:${projectId}`)) continue;
-    erasing.set(`copies:${projectId}`, Date.now());
-    await eraseCopies(projectId)
-      .then(() => log(`지운 이야기 사본 지움 ${projectId} (PC 일 보냄)`))
-      .catch((e) => log(`지운 이야기 사본 지우기 오류 ${projectId}: ${e instanceof Error ? e.message : e} (30분 뒤 다시)`));
+  // (once a minute: it looks through every erased story for words that came back)
+  if (Date.now() - erasedAt >= 60_000) {
+    erasedAt = Date.now();
+    await eraseTick(log);
   }
 
   // 4. Notes from the site.

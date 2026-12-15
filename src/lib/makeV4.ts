@@ -48,8 +48,34 @@ paint — 아래에 "장면 그림 규칙 v1.2"가 없으면 null.
 
 motion — 방법이 ai_video인 장면만. 영어 한 문장: 조용히 움직이는 것(커튼, 잎, 풀, 빛, 물결, 아주 느린 카메라 밀기). 인물에게 동작을 시키지 않고 "the person keeps the same pose"를 붙입니다. 다른 장면은 null.`;
 
-/** T1 passed (Tim approved the scenario): prepare every scene and start the PC. Never throws. */
+/** A story the customer has neither canceled nor erased. */
+const OPEN = { canceledAt: null, erasedAt: null };
+/** "scene_preparing" longer than this: the site's run was cut off (a Vercel time limit). */
+const PREP_STALE_MS = 15 * 60 * 1000;
+
+/** Mac worker: stories whose preparing was cut off. */
+export const stalePreparations = () =>
+  db.project.findMany({
+    where: { making: "v4", status: "scene_preparing", updatedAt: { lt: new Date(Date.now() - PREP_STALE_MS) }, ...OPEN },
+    select: { id: true, code: true },
+  });
+
+/** Mac worker: prepare it again. When it throws, prepare_failed (once per reason and scenario) is what timAlert.ts looks for. */
+export async function prepareAgain(projectId: string, prepare: (id: string) => Promise<void> = prepareV4) {
+  try {
+    await prepare(projectId);
+  } catch (e) {
+    const error = describeError(e);
+    const sc = await db.scenario.findFirst({ where: { projectId, status: "approved" }, orderBy: { version: "desc" }, select: { createdAt: true } });
+    const before = await db.event.findMany({ where: { projectId, type: "prepare_failed", ...(sc ? { createdAt: { gt: sc.createdAt } } : {}) }, select: { detail: true } });
+    if (!before.some((x) => (x.detail as { error?: string } | null)?.error === error)) await logEvent(projectId, "prepare_failed", { error });
+    throw e;
+  }
+}
+
+/** T1 passed (Tim approved the scenario): prepare every scene and start the PC. A canceled or erased story is left alone. */
 export async function prepareV4(projectId: string) {
+  if (!(await db.project.count({ where: { id: projectId, ...OPEN } }))) return;
   const sc = await db.scenario.findFirst({
     where: { projectId, status: "approved" },
     orderBy: { version: "desc" },
@@ -158,7 +184,8 @@ export async function prepareV4(projectId: string) {
   const reads = !readFirst && (voice === "self_read" || voice === "self" || (talking && voice !== "self_original" && voice !== "typecast"));
   const cuts = readFirst || voice === "self_original" || (!reads && sc.scenes.some((s) => s.sound === "original" && s.originalTellingId));
   const status = reads ? "reading" : cuts ? "voice_cutting" : "collecting_assets";
-  await db.project.update({ where: { id: projectId }, data: { stage: 8, status, ...(talking && reads && voice !== "self_read" ? { narrationVoice: "self_read" } : {}) } });
+  const going = await db.project.updateMany({ where: { id: projectId, ...OPEN }, data: { stage: 8, status, ...(talking && reads && voice !== "self_read" ? { narrationVoice: "self_read" } : {}) } });
+  if (!going.count) return; // canceled or erased meanwhile: no pictures
   await logEvent(projectId, "making_started", { scenarioId: sc.id, written, images, videos: talking ? 0 : videos, kind: talking ? "talking" : "picture", voice, next: status });
   if (reads) {
     const { addText } = await import("./texts");

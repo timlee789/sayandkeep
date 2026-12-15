@@ -6,6 +6,7 @@ import { collectProgress } from "./collect";
 import { pushOnce, pushPhone } from "./notify";
 import { relayAlive } from "./relay";
 import { ACTIVE } from "./aiGen";
+import { eraseLate } from "./erase";
 
 /**
  * Tim 2026-12-04: "AI가 문자 보낼 시점에 나한테 이메일 혹은 warning sign 같은 걸 보내 주어야 합니다."
@@ -14,6 +15,8 @@ import { ACTIVE } from "./aiGen";
  *   - the pictures were approved and the narration is missing → Typecast, with the voice the customer picked
  *     (with TYPECAST_API_KEY: only when the one automatic recording could not make it all)
  *   - a finished video waiting for Tim's check               → admin [고객에게 보내기]
+ *   - something stopped: money for an erased story (Tim refunds it), an erase not finished after 24 hours, the preparing,
+ *     the voice cutting or the video edit failed (brokenAlerts)
  *   - a 7-step story's scenes could not be made (paid, nothing goes on) → admin: make them again
  *   - the customer said the video came out different (3 days) → read it and fix
  * Email is not sent yet (it needs a mail account on this Mac or a mail service — Tim decides).
@@ -35,8 +38,60 @@ async function once(projectId: string, type: string, since?: Date | null) {
   return true;
 }
 
-export async function timAlertTick() {
+/** Where something stopped and only Tim can go on: once each. notify and only: for tests. */
+export async function brokenAlerts(notify: (title: string, body: string) => unknown = notifyMac, only?: string[]) {
   const shown: string[] = [];
+  const mine = only ? { id: { in: only } } : {};
+  // money that came in for a story the customer had erased: one alert for each payment (never refunded by itself)
+  const money = await db.event.findMany({
+    where: { type: { in: ["paid_after_erase", "tim_alert_refund"] }, project: mine },
+    orderBy: { createdAt: "asc" },
+    select: { projectId: true, type: true, detail: true, project: { select: { code: true } } },
+  });
+  for (const id of new Set(money.map((e) => e.projectId))) {
+    const of = money.filter((e) => e.projectId === id);
+    const told = of.filter((e) => e.type === "tim_alert_refund").length;
+    for (const e of of.filter((x) => x.type === "paid_after_erase").slice(told)) {
+      await logEvent(id, "tim_alert_refund");
+      const cents = (e.detail as { cents?: number } | null)?.cents ?? 0;
+      await notify(`💳 지운 이야기에 결제가 들어왔어요 · ${e.project.code}`, `$${(cents / 100).toFixed(2)} — Stripe에서 직접 돌려 드려 주세요. 영상은 만들지 않아요.`);
+      shown.push(`refund:${e.project.code}`);
+    }
+  }
+  // an erase still not finished after 24 hours (the worker goes on trying)
+  const late = await db.project.findMany({ where: { id: { in: (await eraseLate()).filter((id) => !only || only.includes(id)) } }, select: { id: true, code: true } });
+  for (const p of late)
+    if (await once(p.id, "tim_alert_erase")) {
+      await notify(`⚠️ 지우기가 끝나지 않았어요 · ${p.code}`, "24시간이 지났는데 아직 남은 파일이 있어요. 저장소와 Work 드라이브, 백업 드라이브를 확인해 주세요.");
+      shown.push(`erase:${p.code}`);
+    }
+  // a paid story that stopped: the worker's log was the only place that said so
+  const STOPPED = [
+    { status: "scene_preparing", failed: "prepare_failed", mark: "tim_alert_prepare", title: "장면 준비가 멈췄어요" },
+    { status: "voice_cutting", failed: "voice_cut_failed", mark: "tim_alert_voice", title: "목소리 나누기가 멈췄어요" },
+    { status: "video_failed", failed: "video_failed", mark: "tim_alert_video_failed", title: "영상 엮기가 멈췄어요" },
+  ];
+  for (const x of STOPPED) {
+    const ps = await db.project.findMany({
+      where: { ...mine, status: x.status, erasedAt: null, canceledAt: null, events: { some: { type: x.failed } } },
+      select: { id: true, code: true, events: { where: { type: { in: [x.failed, "making_started", "reading_done"] } }, orderBy: { createdAt: "desc" }, select: { type: true, createdAt: true } } },
+    });
+    for (const p of ps) {
+      const failures = p.events.filter((e) => e.type === x.failed); // newest first
+      // the voice cutting is tried again every 10 minutes and fails anew each time: the first failure of this go
+      const go = x.status === "voice_cutting" ? p.events.find((e) => e.type !== x.failed)?.createdAt : null;
+      const at = x.status === "voice_cutting" ? failures.filter((e) => !go || e.createdAt > go).at(-1) : failures[0];
+      if (at && (await once(p.id, x.mark, new Date(at.createdAt.getTime() - 1)))) {
+        await notify(`⚠️ ${x.title} · ${p.code}`, "관리 화면에서 까닭을 보시고 고쳐 주세요.");
+        shown.push(`${x.failed}:${p.code}`);
+      }
+    }
+  }
+  return shown;
+}
+
+export async function timAlertTick() {
+  const shown: string[] = await brokenAlerts();
   // 1. texts
   const texts = await db.textTodo.findMany({ where: { status: "due", alertedAt: null }, include: { project: { select: { code: true } } } });
   for (const t of texts) {
