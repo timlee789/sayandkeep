@@ -5,7 +5,7 @@ import { PILOT_COOKIE, pilotCode, pilotCookieValue } from "@/lib/pilotGate";
  * Pilot gate: pages need the pilot code cookie when PILOT_CODE is set.
  * Not gated (see matcher): /api (every route checks its own token or admin login),
  * /admin (own password), /p/<token> and /pay/child/<token> (secret links),
- * /pilot itself, /i/<token> (invite links), /privacy, /r/<code> (old YouTube description links → home), and static files.
+ * /pilot itself, /i/<token> (invite links), /f/<code> (the family link: the children have no pilot cookie), /privacy, /r/<code> (old YouTube description links → home), and static files.
  */
 export async function proxy(request: NextRequest) {
   if (!pilotCode()) return NextResponse.next();
@@ -18,5 +18,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!api|admin|p/|i/|pay/child/|pilot|privacy|r/|_next/static|_next/image|favicon.ico|apple-icon.png|manifest.webmanifest|robots.txt).*)"],
+  matcher: ["/((?!api|admin|p/|i/|f/|pay/child/|pilot|privacy|r/|_next/static|_next/image|favicon.ico|apple-icon.png|manifest.webmanifest|robots.txt).*)"],
 };

@@ -193,7 +193,7 @@ export async function adminBoard(only?: string) {
         }
       }
     }
-    if (p.status === "canceled") next = "end";
+    if (p.status === "canceled" || p.status === "kept" || p.status === "erased") next = "end"; // over: nobody has to act
     if (kind !== "old") label = `${p.videoKind === "talking" ? "②" : "①"} ${p.targetSec / 60}분 · ${label}`;
     if (p.status === "video_approved" || p.status === "approved") next = "end";
 
