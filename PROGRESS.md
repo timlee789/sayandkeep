@@ -22,7 +22,7 @@ Tim은 이 프로젝트를 두 곳에서 Claude와 함께 작업한다.
 
 ## 지금 열려 있는 일
 
-- **네 번째 서비스 "말씀만 하세요" — 만들기 끝, Tim 승인 대기 (2026-12-14):** 브랜치 `claude/keep` 891507c(작업 폴더 `~/Documents/projects/sayandkeep-keep`, **push 안 함** — 마이그레이션이 들어 있어 push만 해도 미리보기가 운영 DB에 적용). 시험 51개·tsc·lint·build 통과, 세 영상 서비스 화면 35개 전·뒤 같음(/privacy 한 문장만). 다음: Tim Task 0(R2 버킷 `sayandkeep-keep`·열쇠 `R2_KEEP_*`를 로컬 .env와 Vercel에) → Tim 승인 → main 합치기·배포(숨김, `KEEP_OPEN` 안 넣음) → 아이폰 시험 → `KEEP_OPEN=all`. `KEEP_OPEN=all` 뒤에는 옛 main으로 되돌리지 말 것(KEEP_OPEN 빼기나 앞으로 고치기). **주의(Duet도):** 합치기 전까지 세 영상 서비스의 같은 파일(Story.tsx, Recorder.tsx, storage.ts, start/actions.ts, my/page.tsx 등)을 고치면 Tim에게 먼저. 자세한 것: vault `01_작업기록/2026-12-14_말씀만하세요_만들기.md`.
+- **네 번째 서비스 "말씀만 하세요" — 만들기 끝, Tim 승인 대기 (2026-12-14):** 브랜치 `claude/keep` 891507c(작업 폴더 `~/Documents/projects/sayandkeep-keep`, **push 안 함** — 마이그레이션이 들어 있어 push만 해도 미리보기가 운영 DB에 적용). 시험 51개·tsc·lint·build 통과, 세 영상 서비스 화면 35개 전·뒤 같음(/privacy 한 문장만). Task 0 끝(2026-12-14 밤: R2 버킷·토큰·CORS, 열쇠는 로컬 .env와 Vercel Production에, 실제 R2 시험 통과). 다음: Tim 승인 → main 합치기·배포(숨김, `KEEP_OPEN` 안 넣음) → 아이폰 시험 → `KEEP_OPEN=all`. `KEEP_OPEN=all` 뒤에는 옛 main으로 되돌리지 말 것(KEEP_OPEN 빼기나 앞으로 고치기). **주의(Duet도):** 합치기 전까지 세 영상 서비스의 같은 파일(Story.tsx, Recorder.tsx, storage.ts, start/actions.ts, my/page.tsx 등)을 고치면 Tim에게 먼저. 자세한 것: vault `01_작업기록/2026-12-14_말씀만하세요_만들기.md`.
 - **손님 흐름 문제 목록 (2026-12-13):** 세 서비스 시뮬레이션에서 문제 46개를 찾음. Tim과 하나씩 고치는 중 — 고치기 전에 vault `01_작업기록/2026-12-13_손님흐름_시뮬레이션_문제목록.md`의 번호(A1, B2 …)를 볼 것. 시범 기간이라 고장 고치기 위주, 디자인이 바뀌는 것은 Tim에게 먼저.
 - **첫 화면 새 디자인 (배포됨 2026-12-13):** main b59ea7c. 실제 아이폰으로는 아직 안 봄. 손글씨 설명 자리는 지금 견본 그림(public/samples)에 맞춘 것 — 견본을 바꾸면 ServiceMenu.tsx의 LOOK 자리도 다시 맞출 것. 편집 서비스 견본 영상은 아직 없음.
 - **Google 포토 가져오기 시험 (Tim):** 아이폰에서 영상 올리기 화면 링크 끝에 `?gphotos=on`을 붙여 열고 시험. 버튼은 그 폰에서만 보인다.
@@ -35,6 +35,10 @@ Tim은 이 프로젝트를 두 곳에서 Claude와 함께 작업한다.
 - **브랜치 (2026-12-13 정리):** Mac·GitHub 모두 `main` 하나만 남음. 옛 브랜치는 모두 main에 들어가 있어 지움. 새 작업은 새 브랜치로.
 
 ## 작업 기록 (최신이 위)
+
+### 2026-12-14 · Mac — "말씀만 하세요" Task 0: R2 보관 버킷 준비 끝 (코드 변경 없음)
+- Tim이 버킷 `sayandkeep-keep`·이 버킷만 쓰는 토큰을 만들고 `R2_KEEP_*` 열쇠를 로컬 .env와 Vercel(Production)에 넣음. Claude가 CORS(편집 버킷과 같음 + localhost:3210)를 넣고 실제 R2로 올리기·받기·CORS·토큰 범위를 시험(모두 통과, 시험 파일은 지움). `SITE_URL`은 없어도 코드가 sayandkeep.com을 씀.
+- 남은 일: Tim 승인 → 합치기·숨김 배포. 자세한 것: vault `01_작업기록/2026-12-14_말씀만하세요_만들기.md`.
 
 ### 2026-12-14 · Mac — "말씀만 하세요" Task 1~9 만들기 (브랜치 claude/keep, push·배포 안 함)
 - 보관 녹음(새 R2 버킷, 없으면 로컬 디스크) → 받아쓰기 → 안 들린 곳 → 글 확인 → 간직함 + 한글 PDF, 내 이야기 보관함 `/keep`, 가족 화면 `/f/<코드>`, 한 달 10개 무료. 첫 화면 카드는 `?keep=on`일 때만.
