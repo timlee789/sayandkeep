@@ -136,7 +136,7 @@ export async function makeStoryPdf(s: KeepStory): Promise<Uint8Array> {
 
 const PER_TOC_PAGE = 20;
 
-export async function makeBookPdf(b: { owner: string; family?: boolean; stories: KeepStory[] }): Promise<Uint8Array> {
+export async function makeBookPdf(b: { owner: string; family?: boolean; stories: KeepStory[]; /** how many titles (a title may have several parts); default: one per story */ titles?: number }): Promise<Uint8Array> {
   const ctx = await newDoc();
   const { doc, font } = ctx;
   const title = bookTitle(b.owner, !!b.family);
@@ -145,7 +145,7 @@ export async function makeBookPdf(b: { owner: string; family?: boolean; stories:
   const cover = doc.addPage([W, H]);
   const size = 26;
   cover.drawText(title, { x: Math.max(MX, (W - font.widthOfTextAtSize(title, size)) / 2), y: H / 2 + 20, size, font, color: INK });
-  const sub = `이야기 ${b.stories.length}편`;
+  const sub = `이야기 ${b.titles ?? b.stories.length}편`;
   cover.drawText(sub, { x: (W - font.widthOfTextAtSize(sub, 10)) / 2, y: H / 2 - 12, size: 10, font, color: SOFT });
 
   const tocPages = Math.max(1, Math.ceil(b.stories.length / PER_TOC_PAGE));

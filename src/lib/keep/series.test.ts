@@ -9,7 +9,7 @@ if (/neon|vercel/i.test(process.env.DATABASE_URL ?? "")) {
 
 import { db } from "../db";
 import { keepUsage, keepApprove } from "./story";
-import { startNextPart, seriesRoot, nextPartNo, seriesTitle } from "./series";
+import { BUSY, startNextPart, seriesRoot, nextPartNo, seriesTitle } from "./series";
 import { KEPT } from "./rules";
 
 const uniq = () => `T${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -159,4 +159,21 @@ test("a removed unkept part does not block the title", async () => {
   assert.equal(p3.keepSeriesId, p1.id);
   await db.project.update({ where: { id: p3.id }, data: { status: KEPT, keptAt: new Date() } });
   assert.deepEqual(await startNextPart(a.id, p1.id), { error: "한 제목에 3편까지 말씀하실 수 있어요." });
+});
+
+test("startNextPart refuses while another story is being told", async () => {
+  const a = await newAccount();
+  const p1 = await part(a.id, { title: "부산 피난길" });
+  const other = await part(a.id, { status: "telling" }); // a new story, untitled, being told
+  assert.deepEqual(await startNextPart(a.id, p1.id), { error: BUSY });
+  assert.equal(await db.project.count({ where: { accountId: a.id, keepSeriesId: p1.id } }), 0);
+  // once that story is kept, part 2 starts; asked again while part 2 is told: part 2's own link, no second part
+  await db.project.update({ where: { id: other.id }, data: { status: KEPT, keptAt: new Date() } });
+  const r = await startNextPart(a.id, p1.id);
+  assert.ok("link" in r);
+  const again = await startNextPart(a.id, p1.id);
+  assert.ok("link" in again);
+  assert.equal(await db.project.count({ where: { accountId: a.id, keepSeriesId: p1.id } }), 1);
+  // and part 2 being told blocks another title's next part
+  assert.deepEqual(await startNextPart(a.id, other.id), { error: BUSY });
 });

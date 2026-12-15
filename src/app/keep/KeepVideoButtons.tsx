@@ -6,7 +6,11 @@ import type { keepVideoState } from "@/lib/keep/toVideo";
 import { keepMakeVideo } from "./videoActions";
 
 /** 간직했어요 화면: make a video from the kept part. Client only for the 남자/여자 choice of 이야기 그림 영상. */
-export function KeepVideoButtons({ keptId, state }: { keptId: string; state: Awaited<ReturnType<typeof keepVideoState>> }) {
+/**
+ * `inFold` (the shelf's 영상으로 만들기 fold): no heading (the fold names it) and no video lines (the shelf shows them
+ * above the fold with KeepVideoLinks, so they are seen without opening it).
+ */
+export function KeepVideoButtons({ keptId, state, inFold = false }: { keptId: string; state: Awaited<ReturnType<typeof keepVideoState>>; inFold?: boolean }) {
   const [ask, setAsk] = useState(false);
   if (!state.ok && state.reason !== "long") return null;
   if (!state.ok) {
@@ -18,7 +22,7 @@ export function KeepVideoButtons({ keptId, state }: { keptId: string; state: Awa
   }
   return (
     <section className="k-vid" aria-label="영상 만들기">
-      <h2>이 이야기로 영상도 만들 수 있어요</h2>
+      {!inFold && <h2>이 이야기로 영상도 만들 수 있어요</h2>}
       <div className="k-vid-row">
         <button type="button" className="k-btn k-vbtn story" aria-expanded={ask} onClick={() => setAsk((v) => !v)}>이야기 그림 영상</button>
         <form action={keepMakeVideo.bind(null, keptId, "talk")}>
@@ -39,9 +43,14 @@ export function KeepVideoButtons({ keptId, state }: { keptId: string; state: Awa
         </div>
       )}
       <p className="k-mute k-small">그림과 목소리를 고르고, 마지막에 값을 보고 결제해요.</p>
-      {state.videos.map((v) => (
-        <a key={v.id} className="k-vid-link" href="/my">{v.delivered ? "영상이 있어요" : "영상 만드는 중"} · 내 영상에서 보기</a>
-      ))}
+      {!inFold && <KeepVideoLinks videos={state.videos} />}
     </section>
   );
+}
+
+/** One line per video made from the part: 영상이 있어요 / 영상 만드는 중 · 내 영상에서 보기. */
+export function KeepVideoLinks({ videos }: { videos: { id: string; delivered: boolean }[] }) {
+  return videos.map((v) => (
+    <a key={v.id} className="k-vid-link" href="/my">{v.delivered ? "영상이 있어요" : "영상 만드는 중"} · 내 영상에서 보기</a>
+  ));
 }

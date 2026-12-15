@@ -137,6 +137,8 @@ body {
 .k .k-kcard-parts > .k-kcard-next { border-top-width: 2px; border-top-color: #e7e5e4; margin-top: 2px; }
 .k .k-kcard-next .k-btn { width: 100%; margin: 0; min-height: 56px; border-radius: 16px; word-break: keep-all; }
 .k .k-kfold .k-vid { margin-top: 0; padding-top: 0; border-top: 0; }
+.k .k-kcard-note { margin: 0; padding: 14px 2px; border-top: 1px solid #eeebe8; font-size: calc(var(--fs) * .82); word-break: keep-all; }
+.k .k-kcard-vids { border-top: 1px solid #eeebe8; padding: 4px 2px 14px; }
 .k .k-sent { border-radius: 6px; cursor: pointer; }
 .k .k-sent.yl { background: #fde68a; }
 .k .k-sent.on { outline: 3px solid var(--teal); background: var(--teal-l); }

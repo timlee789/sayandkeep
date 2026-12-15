@@ -3,6 +3,9 @@ import { createStory, linkFor } from "../customer";
 import { logEvent } from "../flow";
 import { KEEP, KEPT, KEEP_MAX_PARTS } from "./rules";
 
+/** Shown when another story is still being told. */
+export const BUSY = "말씀하시던 이야기가 있어요. 그 이야기를 먼저 마치고 이어서 말해 주세요.";
+
 /** Part 1's id: a part 2/3 points at it (keepSeriesId), part 1 is its own root. */
 export const seriesRoot = (p: { id: string; keepSeriesId: string | null }): string => p.keepSeriesId ?? p.id;
 
@@ -34,20 +37,23 @@ export async function nextPartNo(accountId: string, rootId: string): Promise<num
 
 /**
  * [다음 편 말씀하기]: a new keep story that is part 2 or 3 of the same title. `projectId` is any part of it.
- * Parts do not use the month (keepUsage counts part 1 only). Like startKeep, a story still being told is returned instead.
+ * Parts do not use the month (keepUsage counts part 1 only). This title's next part already being told is returned instead;
+ * any other story being told refuses ({ error: BUSY }): the customer finishes it first.
  * Two taps at once: the unique (keepSeriesId, keepPart) lets one create win; the other gets the winner's link.
  */
 export async function startNextPart(accountId: string, projectId: string): Promise<{ link: string } | { error: string }> {
   const from = await db.project.findFirst({ where: { id: projectId, accountId, service: KEEP, hiddenAt: null }, select: { id: true, keepSeriesId: true } });
   if (!from) return { error: "이 이야기를 찾을 수 없어요." };
   const root = seriesRoot(from);
-  const open = await db.project.findFirst({
-    where: { accountId, service: KEEP, status: { not: KEPT }, hiddenAt: null, canceledAt: null },
-    orderBy: { updatedAt: "desc" },
-    select: { id: true },
-  });
-  // a story already being told (a part just started, or another one): its link. The given story itself being told is not "next": it falls through to the error.
-  if (open && open.id !== from.id) return { link: await linkFor(accountId, open.id) };
+  const openWhere = { accountId, service: KEEP, status: { not: KEPT }, hiddenAt: null, canceledAt: null };
+  // this title's next part already being told (a second tap, or asked again): its link
+  const mineOpen = await db.project.findFirst({ where: { ...openWhere, keepSeriesId: root, id: { not: from.id } }, orderBy: { updatedAt: "desc" }, select: { id: true } });
+  if (mineOpen) return { link: await linkFor(accountId, mineOpen.id) };
+  // another story being told: it is finished first (opening it here would let the customer think they tell this title's next part).
+  // The given story itself being told is not "next": it falls through to the error below.
+  // (no NOT on keepSeriesId: a standalone story has NULL there and would be lost; this title's open part returned above)
+  const other = await db.project.findFirst({ where: { ...openWhere, id: { not: from.id } }, select: { id: true } });
+  if (other) return { error: BUSY };
   const parts = await partsOf(accountId, root);
   if (highest(parts) >= KEEP_MAX_PARTS) return { error: "한 제목에 3편까지 말씀하실 수 있어요." };
   const no = await nextPartNo(accountId, root);

@@ -12,7 +12,7 @@ import { nextPartNo } from "@/lib/keep/series";
 import { keepVideoState } from "@/lib/keep/toVideo";
 import { hideKeep, keepNextPartById, renameKeepForm, renewFamily, setFamilyHidden } from "./actions";
 import { KeepFold, KeepPartSection, KeepStoryCard, KeepTitleCard } from "./KeepStoryCard";
-import { KeepVideoButtons } from "./KeepVideoButtons";
+import { KeepVideoButtons, KeepVideoLinks } from "./KeepVideoButtons";
 import { serviceTag } from "@/lib/services";
 
 /** 내 이야기 보관함 (설계서 4.5): the owner's kept stories. Login needed. */
@@ -45,7 +45,7 @@ async function KeepInner({ full }: { full: boolean }) {
       {full && <p className="k-warn">이번 달은 {usage.limit}개를 다 쓰셨어요. 다음 달 1일에 다시 하실 수 있어요.</p>}
       {open && !openInTitle && <GoOn />}
       {shown.map((t) => (
-        <Title key={t.rootId} t={t} accountId={a.id} />
+        <Title key={t.rootId} t={t} accountId={a.id} busy={!!open} />
       ))}
       {!shown.length && !open && <p className="k-mute" style={{ marginTop: 12 }}>아직 간직한 이야기가 없어요.</p>}
       {shown.length > 0 && (
@@ -91,9 +91,10 @@ const keptOf = (x: KeepItem) => ({ pieces: x.tellings.map((t) => `/api/keep/file
  * One title: with one part it looks as a story always did (plus 영상으로 만들기 and 이어서 말하기); with more, each part under
  * "1편", "2편"… with its own rows, the name once for the whole title.
  */
-async function Title({ t, accountId }: { t: KeepTitle; accountId: string }) {
+async function Title({ t, accountId, busy }: { t: KeepTitle; accountId: string; busy: boolean }) {
   const kept = t.parts.filter((x) => x.status === KEPT);
-  const [next, videos] = await Promise.all([nextPartNo(accountId, t.rootId), Promise.all(kept.map((x) => keepVideoState(accountId, x.id)))]);
+  // busy: a story is being told — no 이어서 말하기 anywhere (startNextPart refuses another title's; this title's own open part has no next)
+  const [next, videos] = await Promise.all([busy ? null : nextPartNo(accountId, t.rootId), Promise.all(kept.map((x) => keepVideoState(accountId, x.id)))]);
   const videoOf = new Map(kept.map((x, i) => [x.id, videos[i]]));
   // any part shown: renameKeep and startNextPart find the whole title from it
   const anyId = t.parts[0].id;
@@ -154,10 +155,18 @@ function PartRows({ x, video }: { x: KeepItem; video: Awaited<ReturnType<typeof 
           </div>
         </KeepFold>
       )}
-      {video && (video.ok || video.reason === "long") && (
-        <KeepFold title="영상으로 만들기">
-          <KeepVideoButtons keptId={x.id} state={video} />
-        </KeepFold>
+      {video && !video.ok && video.reason === "long" && <p className="k-mute k-kcard-note">10분이 넘는 이야기는 영상으로 만들 수 없어요.</p>}
+      {video?.ok && (
+        <>
+          {video.videos.length > 0 && (
+            <div className="k-kcard-vids">
+              <KeepVideoLinks videos={video.videos} />
+            </div>
+          )}
+          <KeepFold title="영상으로 만들기">
+            <KeepVideoButtons keptId={x.id} state={video} inFold />
+          </KeepFold>
+        </>
       )}
     </>
   );

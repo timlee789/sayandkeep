@@ -8,6 +8,7 @@ import { readingText, storySeconds } from "@/lib/story";
 import { familyLinkFor, familyUrl } from "@/lib/keep/family";
 import { nextPartNo, seriesRoot } from "@/lib/keep/series";
 import { KEEP_STORY_MAX_SEC, KEEP_TAKE_MAX_SEC, KEPT } from "@/lib/keep/rules";
+import { keepInProgress } from "@/lib/keep/story";
 import { backTelling, backUnclear, dropLastStory, tryAgain } from "../v9actions";
 import { keepDoneTelling, keepNextPart, keepSaveText } from "../keepActions";
 import { TextStage } from "./TextReview";
@@ -85,7 +86,8 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
       const link = project.accountId ? familyUrl(await familyLinkFor(project.accountId)) : null;
       const partNo = project.keepPart ?? 1;
       const root = seriesRoot(project);
-      const next = project.accountId ? await nextPartNo(project.accountId, root) : null;
+      // another story being told: no 이어서 말하기 (startNextPart would refuse; that story is finished first)
+      const next = project.accountId && !(await keepInProgress(project.accountId)) ? await nextPartNo(project.accountId, root) : null;
       const videoState = project.accountId ? await keepVideoState(project.accountId, project.id) : null;
       const hasMore = project.keepPart != null || (await db.project.count({ where: { keepSeriesId: project.id } })) > 0;
       return frame(

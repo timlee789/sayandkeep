@@ -28,6 +28,7 @@ export async function GET(req: Request) {
   const bytes = await makeBookPdf({
     owner,
     family: !!fam,
+    titles: titles.length,
     stories: items.map((x) => ({ owner, title: x.title, keptAt: x.keptAt ?? new Date(), seconds: x.seconds, paragraphs: x.paragraphs })),
   });
   return new NextResponse(new Uint8Array(bytes), {
