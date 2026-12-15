@@ -867,10 +867,6 @@ html.sk-big .H[data-k] { font-size: 24px; }
 .hv-vlen { display: block; margin-top: 4px; font-size: .74em; color: var(--pencil, #5b6360); }
 .hv-vthumb:hover .hv-vimg img, .hv-vthumb:focus-visible .hv-vimg img { filter: brightness(.88); }
 .k .hv-vids { margin-top: 10px; padding-top: 12px; }
-.H .hv-need-h { margin: 18px 0 0; font-size: .81em; color: var(--pencil); }
-.H .hv-needs { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: .9em; }
-.H .hv-needs li { display: flex; align-items: center; gap: 8px; }
-.H .hv-needs svg { width: 1.16em; height: 1.16em; flex: none; }
 .H .hv-start { margin-top: 18px; display: flex; align-items: center; justify-content: center; min-height: 64px; border-radius: 16px; background: var(--c); color: #fff;
   text-decoration: none; font-weight: 800; font-size: 1.05em; box-shadow: 0 3px 0 var(--c-d); }
 .H .hv-start:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--c-d); }

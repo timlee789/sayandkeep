@@ -4,7 +4,6 @@ import { SERVICES, sampleYoutube, type ServiceId } from "@/lib/services";
 import { FIX_CENTS, FREE_FIXES } from "@/lib/extras";
 import { MIN_SCRIPT_SEC, scriptPrice } from "@/lib/price";
 import { SamplePop } from "./SamplePop";
-import { Icon } from "./Icons";
 import { KeepCard } from "./KeepCard";
 import { ClipsArt } from "./HvArt";
 import { KEEP_NAME, keepOpenForAll } from "@/lib/keep/rules";
@@ -118,15 +117,6 @@ export function ServiceMenu({ id = "services" }: { id?: string }) {
                 <li>배경 음악 넣기</li>
                 <li>영상 설명 넣기 (원하시면 내 목소리로)</li>
               </ol>
-              <p className="hv-need-h">준비하실 것</p>
-              <ul className="hv-needs">
-                {s.brings.map((c) => (
-                  <li key={c.label}>
-                    <Icon name={c.icon} />
-                    {c.label}
-                  </li>
-                ))}
-              </ul>
               <a className="hv-start" href={`/api/choose?service=${s.id}`}>
                 시작하기
               </a>
