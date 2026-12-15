@@ -61,6 +61,8 @@ export const standInEmail = (phone: string) => `${phone.replace(/\D/g, "") || "c
 /** A Checkout page for one pending payment. Returns the URL to send the customer to. */
 export async function checkoutUrl(paymentId: string, phone: string, cancelPath: string) {
   const pay = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
+  const { paymentErased } = await import("./customer");
+  if (await paymentErased(pay)) throw new Error("the story was erased");
   const session = await api<{ id: string; url: string }>(
     "POST",
     "checkout/sessions",
@@ -88,6 +90,30 @@ export async function checkoutUrl(paymentId: string, phone: string, cancelPath: 
   return session.url;
 }
 
+/** Close an open Checkout page (its story was erased). Never throws: a page already paid or expired answers with an error. */
+export async function expireCheckout(sessionId: string): Promise<void> {
+  if (!stripeOn() || !sessionId.startsWith("cs_")) return;
+  await api("POST", `checkout/sessions/${encodeURIComponent(sessionId)}/expire`).catch(() => {}); // api() wrote the reason to the log
+}
+
+/** Where a customer goes whose money arrived for a story they erased (the sentence is on /my). */
+const RECEIVED_ERASED = "/my?refund=1";
+
+/**
+ * Money for an erased story: recorded as received, and nothing else — no paidAt, no work. Tim refunds it by hand
+ * (paid_after_erase → timAlert.ts). The webhook and the return page may come at once: one event.
+ */
+async function receivedForErased(pay: { id: string; projectId: string | null; addonFor: string | null; amountCents: number }, ref: string): Promise<string> {
+  await db.$transaction(async (tx) => {
+    const n = await tx.payment.updateMany({
+      where: { id: pay.id, status: { notIn: ["paid", "refunded"] } },
+      data: { status: "paid", method: "card", paidAt: new Date(), provider: "stripe", providerRef: ref },
+    });
+    if (n.count) await tx.event.create({ data: { projectId: (pay.projectId ?? pay.addonFor)!, type: "paid_after_erase", detail: { cents: pay.amountCents } } });
+  });
+  return RECEIVED_ERASED;
+}
+
 type Session = { id: string; payment_status: string; payment_intent: string | null; metadata?: { paymentId?: string }; amount_total: number | null };
 
 /**
@@ -100,20 +126,31 @@ export async function settleSession(sessionId: string): Promise<string | null> {
   if (!paymentId || s.payment_status !== "paid") return null;
   const pay = await db.payment.findUnique({ where: { id: paymentId } });
   if (!pay) return null;
-  const { applyAddon, linkFor, markPaid } = await import("./customer");
+  const { applyAddon, linkFor, markPaid, paymentErased } = await import("./customer");
+  const ref = s.payment_intent ?? s.id;
+  if (await paymentErased(pay)) {
+    // refunded or paid before the erase: an old link opened again, nothing new arrived
+    const known = pay.status === "refunded" || (pay.status === "paid" && !(await db.event.count({ where: { projectId: (pay.projectId ?? pay.addonFor)!, type: "paid_after_erase" } })));
+    return known ? "/my" : receivedForErased(pay, ref);
+  }
   if (pay.status !== "paid") {
-    await db.payment.update({ where: { id: pay.id }, data: { provider: "stripe", providerRef: s.payment_intent ?? s.id } });
+    await db.payment.update({ where: { id: pay.id }, data: { provider: "stripe", providerRef: ref } });
     if (pay.kind === "extras") {
       await db.payment.update({ where: { id: pay.id }, data: { status: "paid", method: "card", paidAt: new Date() } });
       if (pay.addonFor) await logEvent(pay.addonFor, "extras_paid", { cents: pay.amountCents, provider: "stripe" });
     } else if (pay.kind !== "story") {
-      const projectId = await applyAddon(pay.id, "card");
+      const projectId = await applyAddon(pay.id, "card").catch(async (e) => {
+        if (await paymentErased(pay)) return null; // erased this moment
+        throw e;
+      });
+      if (!projectId) return receivedForErased(pay, ref);
       if (pay.kind === "long" || pay.kind === "upgrade") {
         const { afterLongPaid, startScenario } = await import("./story");
         if (await afterLongPaid(projectId)) after(() => startScenario(projectId));
       }
     } else {
-      return markPaid(pay.id, "card");
+      const next = await markPaid(pay.id, "card");
+      return (await paymentErased(pay)) ? receivedForErased(pay, ref) : next; // erased this moment: markPaid left it alone
     }
   }
   const projectId = pay.projectId ?? pay.addonFor;

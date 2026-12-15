@@ -27,9 +27,10 @@ const day = (d: Date) => `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDa
  * G5 — 내 이야기 (Tim 2026-12-04): every story with where it is. A story we are making shows that and no button
  * ([이어서 하기] there was confusing); a story waiting for the customer has its button. [+ 새 이야기 시작하기] always.
  */
-async function MyInner() {
+async function MyInner({ searchParams }: PageProps<"/my">) {
   const a = await currentAccountOnce();
   if (!a) redirect("/start?back=1");
+  const refund = (await searchParams).refund === "1"; // back from Stripe, paid for a story erased meanwhile (lib/stripe.ts)
   const [all, waiting] = await Promise.all([
     // Tim 2026-12-12: a story the customer took off the list ([지우기]) is not shown
     db.project.findMany({ where: { accountId: a.id, hiddenAt: null, ...notKeep }, orderBy: { updatedAt: "desc" } }),
@@ -76,6 +77,7 @@ async function MyInner() {
           </span>
         </a>
       )}
+      {refund && <p className="k-note">지우신 이야기의 결제가 들어왔어요. 영상은 만들지 않아요. 저희가 확인하고 돌려 드릴게요.</p>}
       {waiting && <p className="k-note">자녀분께 결제를 부탁하셨어요. 자녀분이 내시면 여기에 이야기가 생겨요.</p>}
       {finished.length > 0 && (
         <section className="k-done">
@@ -180,10 +182,10 @@ async function MyInner() {
   );
 }
 
-export default function My() {
+export default function My(props: PageProps<"/my">) {
   return (
     <Suspense fallback={<Opening />}>
-      <MyInner />
+      <MyInner {...props} />
     </Suspense>
   );
 }

@@ -7,7 +7,7 @@ import { currentAccount } from "@/lib/customer";
 import { keepEditText } from "@/lib/keep/access";
 import { renewFamilyLink } from "@/lib/keep/family";
 import { KEEP, KEPT } from "@/lib/keep/rules";
-import { seriesRoot, startNextPart } from "@/lib/keep/series";
+import { renameTitle, startNextPart } from "@/lib/keep/series";
 import { makeKeepPdf } from "@/lib/keep/story";
 
 /** The logged-in customer's own keep story that is not removed, or throws. */
@@ -21,26 +21,9 @@ async function mine(id: string) {
 
 /** [제목 바꾸기]: the title in the shelf and in the PDF. All parts of the title get it. An empty title changes nothing. */
 export async function renameKeep(id: string, title: string) {
-  const p = await mine(id);
-  const t = title.replace(/\s+/g, " ").trim().slice(0, 60);
-  if (!t) return;
-  const root = seriesRoot(p);
-  const parts = await db.project.findMany({ where: { accountId: p.accountId, service: KEEP, OR: [{ id: root }, { keepSeriesId: root }] }, select: { id: true, status: true } });
-  const drafts = await db.draft.findMany({
-    where: { projectId: { in: parts.map((x) => x.id) }, status: "approved" },
-    orderBy: { version: "desc" },
-    select: { id: true, projectId: true, title: true },
-  });
-  const latest = new Map<string, { id: string; title: string }>();
-  for (const d of drafts) if (!latest.has(d.projectId)) latest.set(d.projectId, d);
-  const stale = [...latest.entries()].filter(([, d]) => d.title !== t);
-  const topicChange = await db.project.count({ where: { id: { in: parts.map((x) => x.id) }, OR: [{ topic: null }, { topic: { not: t } }] } });
-  if (!stale.length && !topicChange) return;
-  await db.$transaction([
-    db.project.updateMany({ where: { id: { in: parts.map((x) => x.id) } }, data: { topic: t } }),
-    ...stale.map(([, d]) => db.draft.update({ where: { id: d.id }, data: { title: t } })),
-  ]);
-  for (const [pid] of stale) if (parts.find((x) => x.id === pid)?.status === KEPT) await makeKeepPdf(pid);
+  const stale = await renameTitle(await mine(id), title);
+  if (!stale) return;
+  for (const pid of stale) await makeKeepPdf(pid);
   refresh();
 }
 

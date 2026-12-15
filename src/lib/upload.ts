@@ -1,11 +1,20 @@
 import { NextResponse } from "next/server";
 import { resolveToken } from "./access";
-import { allowedMime, fileInfo, loadFile, saveFile } from "./storage";
+import { db } from "./db";
+import { allowedMime, fileInfo, loadFile, removeFile, saveFile } from "./storage";
 
 /** What the upload routes read from a received file (a File, or a file already in Blob). */
 export type Uploaded = { type: string; name: string; size: number; arrayBuffer: () => Promise<ArrayBuffer> };
 
 export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
+
+/** The story was erased while this file was on its way: the file goes too (the erase did not know it). True when erased. */
+export async function dropIfErased(projectId: string, path: string): Promise<boolean> {
+  if (!(await db.project.count({ where: { id: projectId, erasedAt: { not: null } } }))) return false;
+  await removeFile(path);
+  return true;
+}
+const gone = () => ({ error: NextResponse.json({ error: "링크를 쓸 수 없습니다." }, { status: 404 }) });
 
 /** Shared checks for customer uploads. Returns the stored file or an error response. */
 export async function receiveUpload(token: string, request: Request, field: string, opts: { helper?: boolean } = {}) {
@@ -30,6 +39,7 @@ export async function receiveUpload(token: string, request: Request, field: stri
       size: info.size,
       arrayBuffer: async () => new Uint8Array(await loadFile(blobKey)).buffer,
     };
+    if (await dropIfErased(found.project.id, blobKey)) return gone();
     return { ...found, form, file, path: blobKey };
   }
   const file = form.get(field);
@@ -43,5 +53,6 @@ export async function receiveUpload(token: string, request: Request, field: stri
     return { error: NextResponse.json({ error: "이 종류의 파일은 받을 수 없습니다." }, { status: 415 }) };
   }
   const path = await saveFile(found.project.id, file.type, Buffer.from(await file.arrayBuffer()));
+  if (await dropIfErased(found.project.id, path)) return gone();
   return { ...found, form, file: file as Uploaded, path };
 }

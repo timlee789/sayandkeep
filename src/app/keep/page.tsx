@@ -9,7 +9,7 @@ import { familyLinkFor, familyUrl } from "@/lib/keep/family";
 import { KEEP, KEPT, keptMeta } from "@/lib/keep/rules";
 import { keepInProgress, keepUsage } from "@/lib/keep/story";
 import { nextPartNo } from "@/lib/keep/series";
-import { keepVideoState } from "@/lib/keep/toVideo";
+import { keepVideoState, videosMadeFrom } from "@/lib/keep/toVideo";
 import { hideKeep, keepNextPartById, renameKeepForm, renewFamily, setFamilyHidden } from "./actions";
 import { KeepFold, KeepPartSection, KeepStoryCard, KeepTitleCard } from "./KeepStoryCard";
 import { KeepVideoButtons, KeepVideoLinks } from "./KeepVideoButtons";
@@ -103,7 +103,7 @@ async function Title({ t, accountId, busy }: { t: KeepTitle; accountId: string; 
         <PartRows x={x} video={videoOf.get(x.id)} />
         <KeepFold title="바꾸기·지우기">
           <Rename id={x.id} title={x.title} />
-          <PartChanges x={x} one />
+          <PartChanges x={x} one accountId={accountId} />
         </KeepFold>
         {nextForm}
       </KeepStoryCard>
@@ -116,7 +116,7 @@ async function Title({ t, accountId, busy }: { t: KeepTitle; accountId: string; 
           <KeepPartSection key={x.id} no={x.part} meta={keptMeta(x)} flag={flagOf(x)} kept={keptOf(x)}>
             <PartRows x={x} video={videoOf.get(x.id)} />
             <KeepFold title="바꾸기·지우기">
-              <PartChanges x={x} one={false} />
+              <PartChanges x={x} one={false} accountId={accountId} />
             </KeepFold>
           </KeepPartSection>
         ) : (
@@ -181,7 +181,8 @@ function Rename({ id, title }: { id: string; title: string }) {
 }
 
 /** 글 고치기, 가족에게 보이기/안 보이기, 지우기 of one part. `one`: the title has this part only (worded as a whole story). */
-function PartChanges({ x, one }: { x: KeepItem; one: boolean }) {
+async function PartChanges({ x, one, accountId }: { x: KeepItem; one: boolean; accountId: string }) {
+  const made = await videosMadeFrom(accountId, x.id);
   return (
     <>
       <div className="k-kcard-grid">
@@ -196,7 +197,7 @@ function PartChanges({ x, one }: { x: KeepItem; one: boolean }) {
         className="k-kcard-del"
         label={one ? "이 이야기 지우기" : `${x.part}편 지우기`}
         title={one ? "이 이야기를 지울까요?" : `${x.part}편을 지울까요?`}
-        body={`녹음과 글이 모두 지워져요. 지우면 되살릴 수 없어요.${one || x.part === 1 ? " 이번 달 이야기 수에는 그대로 세어요." : ""}`}
+        body={`녹음과 글이 모두 지워져요. 지우면 되살릴 수 없어요.${one || x.part === 1 ? " 이번 달 이야기 수에는 그대로 세어요." : ""}${made.unpaid ? " 결제하지 않은 영상도 함께 지워져요." : ""}${made.paid ? " 결제하신 영상은 그대로 남아요." : ""}`}
         yes="네, 지울게요"
         no="그대로 둘게요"
         action={hideKeep.bind(null, x.id)}

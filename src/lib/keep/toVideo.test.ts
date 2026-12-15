@@ -7,7 +7,7 @@ if (/neon|vercel/i.test(process.env.DATABASE_URL ?? "")) {
   process.exit(1);
 }
 
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -30,6 +30,7 @@ delete process.env.R2_KEEP_ACCESS_KEY_ID;
 delete process.env.R2_KEEP_SECRET_ACCESS_KEY;
 delete process.env.BLOB_READ_WRITE_TOKEN;
 delete process.env.VERCEL;
+delete process.env.STRIPE_SECRET_KEY; // an erase closes open Stripe pages: never the real ones here
 test.after(() => rm(dir, { recursive: true, force: true }));
 
 async function newAccount() {
@@ -373,4 +374,112 @@ test("toVideo makes a fresh copy after the kept text was fixed", async () => {
   // a second tap now opens the fresh copy
   linkOf(await keepToVideo(account.id, kept, "talk", null));
   assert.equal(await db.project.count({ where: { keepFromId: kept } }), 2);
+});
+
+test("the part erased while its recordings are being copied: no video, no files left", async () => {
+  const { eraseStory } = await import("../erase");
+  const { account, kept } = await keptPart();
+  const before = new Set(readdirSync(dir));
+  let n = 0;
+  const r = await keepToVideo(account.id, kept, "talk", null, async (key) => {
+    const data = await loadFile(key);
+    if (++n === 2) await eraseStory(account.id, kept, "keep");
+    return data;
+  });
+  assert.deepEqual(r, { error: "이 이야기를 찾을 수 없어요." });
+  assert.equal(await db.project.count({ where: { keepFromId: kept } }), 0);
+  assert.deepEqual(readdirSync(dir).filter((x) => !before.has(x)).flatMap((x) => readdirSync(path.join(dir, x))), []);
+});
+
+test("another story opened while the recordings are being copied: refused, and the copied files go", async () => {
+  const { account, kept } = await keptPart();
+  const before = new Set(readdirSync(dir));
+  const r = await keepToVideo(account.id, kept, "talk", null, async (key) => {
+    if (!(await db.project.count({ where: { accountId: account.id, topic: "다른 이야기" } }))) {
+      const o = await createStory(account.id, { topic: "다른 이야기", steps7: true });
+      await db.telling.create({ data: { projectId: o.id, participantId: (await db.participant.findFirstOrThrow({ where: { projectId: o.id } })).id, kind: "voice", text: "말씀" } });
+    }
+    return loadFile(key);
+  });
+  assert.deepEqual(r, { busy: true });
+  assert.deepEqual(readdirSync(dir).filter((x) => !before.has(x)).flatMap((x) => readdirSync(path.join(dir, x))), []);
+});
+
+test("an erase and a video copy take the same lock", async () => {
+  const { eraseStory } = await import("../erase");
+  const { account, kept } = await keptPart();
+  const locks = async (go: () => Promise<unknown>) => {
+    const seen: string[] = [];
+    const own = db.$transaction.bind(db);
+    // every transaction's raw statements, as they are sent
+    (db as unknown as { $transaction: unknown }).$transaction = (f: unknown, o: unknown) =>
+      typeof f !== "function"
+        ? (own as (a: unknown, b: unknown) => unknown)(f, o)
+        : own((tx) => f(new Proxy(tx, { get: (t, k) => (k === "$executeRaw" ? (s: TemplateStringsArray, ...v: unknown[]) => (seen.push(String(v[0])), t.$executeRaw(s, ...v)) : Reflect.get(t, k)) })) as Promise<unknown>, o as object);
+    try {
+      await go();
+    } finally {
+      (db as unknown as { $transaction: unknown }).$transaction = own;
+    }
+    return seen;
+  };
+  const lock = `keep_to_video:${account.id}`;
+  assert.ok((await locks(() => keepToVideo(account.id, kept, "talk", null))).includes(lock));
+  assert.ok((await locks(() => eraseStory(account.id, kept, "keep"))).includes(lock));
+  assert.equal(await db.project.count({ where: { keepFromId: kept, erasedAt: null } }), 0);
+});
+
+test("[지우기] says truly what happens to the videos made from the part", async () => {
+  const { videosMadeFrom } = await import("./toVideo");
+  const { account, kept } = await keptPart();
+  assert.deepEqual(await videosMadeFrom(account.id, kept), { unpaid: false, paid: false });
+  await createStory(account.id, { keepFromId: kept, service: "story" });
+  assert.deepEqual(await videosMadeFrom(account.id, kept), { unpaid: true, paid: false });
+  // put aside: the erase takes it too
+  await db.project.updateMany({ where: { keepFromId: kept }, data: { stoppedAt: new Date() } });
+  assert.deepEqual(await videosMadeFrom(account.id, kept), { unpaid: true, paid: false });
+  await createStory(account.id, { keepFromId: kept, service: "talk", paidAt: new Date() });
+  assert.deepEqual(await videosMadeFrom(account.id, kept), { unpaid: true, paid: true });
+  const { eraseStory } = await import("../erase");
+  await eraseStory(account.id, kept, "keep");
+  assert.deepEqual(await videosMadeFrom(account.id, kept), { unpaid: false, paid: true });
+});
+
+test("a story code taken this moment by another new story: tried again, for a new story and for a video copy", async () => {
+  const { account, kept } = await keptPart();
+  const p = db.project as unknown as { create: (a: { data: { code: string } }) => Promise<unknown> };
+  const create = p.create.bind(db.project);
+  let left = 2;
+  // another story takes the very code just before this one is written, twice
+  p.create = async (a) => {
+    if (left-- > 0) await create({ data: { code: a.data.code, canceledAt: new Date() } as { code: string } });
+    return create(a);
+  };
+  try {
+    await createStory(account.id, { topic: "새 이야기", stage: 1 });
+  } finally {
+    p.create = create;
+  }
+  assert.equal(left, -1);
+  await db.project.updateMany({ where: { accountId: account.id, service: null }, data: { stoppedAt: new Date() } });
+
+  // the copy is written in one transaction, which the failed create ends: all of it again, and one set of files
+  const d = db as unknown as { $transaction: (...x: unknown[]) => Promise<unknown> };
+  const own = d.$transaction.bind(db);
+  let once = true;
+  d.$transaction = (...x) => {
+    if (typeof x[0] === "function" && once) {
+      once = false;
+      return Promise.reject(Object.assign(new Error("taken"), { code: "P2002", meta: { driverAdapterError: { cause: { constraint: { index: "Project_code_key" } } } } }));
+    }
+    return own(...x);
+  };
+  try {
+    linkOf(await keepToVideo(account.id, kept, "talk", null));
+  } finally {
+    d.$transaction = own;
+  }
+  assert.equal(once, false);
+  assert.equal(await db.project.count({ where: { keepFromId: kept } }), 1);
+  assert.equal(readdirSync(path.join(dir, (await copyOf(kept)).id)).length, 2);
 });

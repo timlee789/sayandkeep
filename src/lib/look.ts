@@ -223,7 +223,8 @@ export async function writeCharacter(projectId: string) {
     });
     if (!out?.card.trim()) return null;
     const meta: CharacterMeta = { age: out.age ? Math.round(out.age) : null, gender: gender ?? out.gender, hair: out.hair.trim() };
-    await db.project.update({ where: { id: projectId }, data: { character: out.card.trim().replace(/\s+/g, " ").slice(0, 1200), characterMeta: meta } });
+    const n = await db.project.updateMany({ where: { id: projectId, erasedAt: null }, data: { character: out.card.trim().replace(/\s+/g, " ").slice(0, 1200), characterMeta: meta } });
+    if (!n.count) return null; // erased meanwhile
     await logEvent(projectId, "character_written", { from: photo ? "photo" : story ? "story" : "words" });
     return out.card;
   } catch (error) {

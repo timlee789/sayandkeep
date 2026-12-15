@@ -172,7 +172,7 @@ export async function openPayment(accountId: string, kind: "one" | "bundle" = "o
 /** A coupon gives 20% (or what the coupon says) off the list price — or the launch price, whichever is lower. Not for bundles. */
 /** Tim 2026-12-04: the payment for a story that already exists, right before it is made. The price follows its length. */
 export async function openStoryPayment(accountId: string, projectId: string) {
-  const p = await db.project.findFirstOrThrow({ where: { id: projectId, accountId } });
+  const p = await db.project.findFirstOrThrow({ where: { id: projectId, accountId, erasedAt: null } });
   let amount: number;
   if (p.videoKind === "clips") {
     // DEC-054 ③: $25 (up to 3 minutes) now; the minutes past it when the edit is approved (approveEdit)
@@ -223,14 +223,27 @@ export async function cancelStory(accountId: string, projectId: string) {
   return true;
 }
 
-/** Mark paid and open the story. Returns the customer link path. */
+/** The story this payment is for (its own, or the one an add-on is for) was erased by the customer: nothing to pay. */
+export async function paymentErased(pay: { projectId: string | null; addonFor: string | null }): Promise<boolean> {
+  const id = pay.projectId ?? pay.addonFor;
+  return !!id && (await db.project.count({ where: { id, erasedAt: { not: null } } })) > 0;
+}
+
+/** Mark paid and open the story. Returns the customer link path (/my for a story erased meanwhile: nothing is marked paid). */
 export async function markPaid(paymentId: string, method: string, extra: { couponCode?: string } = {}) {
   const pay = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
   if (pay.status === "paid" && pay.projectId) return linkFor(pay.accountId, pay.projectId);
   // Tim 2026-12-04: paying for a story that already exists (at the end) → it is locked and making starts
   if (pay.projectId && pay.kind === "story") {
-    await db.payment.update({ where: { id: pay.id }, data: { status: "paid", method, paidAt: new Date(), couponCode: extra.couponCode ?? pay.couponCode } });
-    const p = await db.project.update({ where: { id: pay.projectId }, data: { paidAt: new Date() } });
+    const projectId = pay.projectId;
+    // both or neither, the story first (as the erase does): a story is either paid or erased, never both
+    const paid = await db.$transaction(async (tx) => {
+      if (!(await tx.project.updateMany({ where: { id: projectId, erasedAt: null }, data: { paidAt: new Date() } })).count) return false;
+      await tx.payment.update({ where: { id: pay.id }, data: { status: "paid", method, paidAt: new Date(), couponCode: extra.couponCode ?? pay.couponCode } });
+      return true;
+    });
+    if (!paid) return "/my";
+    const p = await db.project.findUniqueOrThrow({ where: { id: projectId } });
     // DEC-039: paid first (before the story) → just open the story; paid at the last check (older stories) → start making
     const atEnd = p.status === "look_confirm";
     await logEvent(pay.projectId, "paid", { method, cents: pay.amountCents, provider: pay.provider, at: atEnd ? "before_making" : "first" });
@@ -295,7 +308,12 @@ export async function applyAddon(paymentId: string, method: string) {
   const pay = await db.payment.findUniqueOrThrow({ where: { id: paymentId } });
   if (!pay.addonFor || pay.kind === "story") throw new Error("not an add-on");
   if (pay.status === "paid") return pay.addonFor;
-  await db.payment.update({ where: { id: pay.id }, data: { status: "paid", method, paidAt: new Date() } });
+  const addonFor = pay.addonFor;
+  await db.$transaction(async (tx) => {
+    // the story's row first, as the erase does: an add-on never becomes paid on an erased story
+    if (!(await tx.project.updateMany({ where: { id: addonFor, erasedAt: null }, data: { updatedAt: new Date() } })).count) throw new Error("the story was erased");
+    await tx.payment.update({ where: { id: pay.id }, data: { status: "paid", method, paidAt: new Date() } });
+  });
   const p = await db.project.findUniqueOrThrow({ where: { id: pay.addonFor } });
   if (pay.kind === "long" && !p.longPaid) {
     await db.project.update({
@@ -314,23 +332,52 @@ export async function applyAddon(paymentId: string, method: string) {
 /** The database, or a transaction of it (keep/toVideo.ts makes a video copy inside one). */
 export type DbClient = Omit<typeof db, "$connect" | "$disconnect" | "$on" | "$transaction" | "$extends">;
 
-/** A new story (project) for this account, like the admin "새 이야기". */
-export async function createStory(accountId: string, extra: {
-    videoKind?: VideoKind; targetSec?: number; aiImageMax?: number; aiVideoMax?: number;
-    /** keep stories: set in the same write as the create, so a unique violation leaves nothing behind */
-    service?: string; steps7?: boolean; status?: string; paidAt?: Date; look?: string | null; layoutC?: boolean; topic?: string; keepSeriesId?: string; keepPart?: number; wantVideo?: string | null;
-    /** video copies of a kept part (keep/toVideo.ts) */
-    keepFromId?: string; textMode?: string; stage?: number; tellerGender?: string | null; narrationVoice?: string | null;
-  } = {}, client: DbClient = db) {
+/**
+ * One at a time per account: making a video copy of a kept part (keep/toVideo.ts) and erasing (erase.ts), so a part being
+ * erased gets no new copy and a copy being made is seen by the erase. Held until the transaction ends.
+ */
+export const lockKeepVideos = (accountId: string, tx: DbClient) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`keep_to_video:${accountId}`}))`;
+
+/** The story code was taken by a story made at the same moment (not another unique rule, such as a title's part number). */
+export const codeTaken = (e: unknown) =>
+  (e as { code?: string }).code === "P2002" && /Project_code_key|"fields":\["\W*code\W*"\]|"target":\["code"\]/.test(JSON.stringify((e as { meta?: unknown }).meta ?? null));
+
+type StoryExtra = {
+  /** chosen before the create, so files can be stored in its folder first (keep/toVideo.ts) */
+  id?: string;
+  videoKind?: VideoKind; targetSec?: number; aiImageMax?: number; aiVideoMax?: number;
+  /** keep stories: set in the same write as the create, so a unique violation leaves nothing behind */
+  service?: string; steps7?: boolean; status?: string; paidAt?: Date; look?: string | null; layoutC?: boolean; topic?: string; keepSeriesId?: string; keepPart?: number; wantVideo?: string | null;
+  /** video copies of a kept part (keep/toVideo.ts) */
+  keepFromId?: string; textMode?: string; stage?: number; tellerGender?: string | null; narrationVoice?: string | null;
+};
+
+/**
+ * A new story (project) for this account, like the admin "새 이야기". Two stories made at once may take the same code:
+ * tried again. Inside a transaction (client) the failed write has ended it, so its owner runs it again (keepToVideo).
+ */
+export async function createStory(accountId: string, extra: StoryExtra = {}, client: DbClient = db) {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await newStory(accountId, extra, client);
+    } catch (e) {
+      if (client !== db || tries >= 5 || !codeTaken(e)) throw e;
+    }
+  }
+}
+
+async function newStory(accountId: string, extra: StoryExtra, client: DbClient) {
   const account = await client.account.findUniqueOrThrow({ where: { id: accountId } });
   const template = await client.guideTemplate.findFirst({
     where: { status: "active" },
     orderBy: [{ caseType: "asc" }, { version: "desc" }],
   });
-  const count = await client.project.count();
+  const codeOf = (n: number) => `C${String(n).padStart(2, "0")}`;
+  let no = (await client.project.count()) + 1;
+  while (await client.project.count({ where: { code: codeOf(no) } })) no++;
   return client.project.create({
     data: {
-      code: `C${String(count + 1).padStart(2, "0")}`,
+      code: codeOf(no),
       flow: "v9",
       accountId,
       ...extra,
@@ -396,9 +443,9 @@ export async function paymentByChildToken(token: string) {
 export const NEEDS_YOU = ["reading", "pictures_review", "video_customer_review", "edit_review", "clips_final_review", "voice_pick", "voice_script", "voice_reading"];
 
 /** The one story still being written (not paid, not canceled, not put aside). */
-export async function openDraft(accountId: string, client: DbClient = db) {
+export async function openDraft(accountId: string, client: DbClient = db, except?: string) {
   return client.project.findFirst({
-    where: { accountId, paidAt: null, canceledAt: null, stoppedAt: null, hiddenAt: null, status: { notIn: ["canceled", "delivered", "done"] } },
+    where: { accountId, ...(except ? { id: { not: except } } : {}), paidAt: null, canceledAt: null, stoppedAt: null, hiddenAt: null, status: { notIn: ["canceled", "delivered", "done"] } },
     orderBy: { updatedAt: "desc" },
   });
 }

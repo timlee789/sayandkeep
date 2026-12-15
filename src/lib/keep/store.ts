@@ -1,7 +1,7 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 /**
@@ -121,6 +121,31 @@ export async function keepRemove(key: string): Promise<void> {
   }
   if (keepKeysMissing(process.env.DATABASE_URL, hasKeys())) throw new Error("keep storage is not configured");
   await rm(path.join(diskRoot(), key), { force: true });
+}
+
+/**
+ * Every stored file of one story: the ones in keep_<projectId>/ and nowhere else (a recording uploaded and never registered
+ * is found only here). Throws when the list cannot be read (the R2 token may not allow it).
+ */
+export async function keepFiles(projectId: string): Promise<string[]> {
+  const folder = `${KEEP_PREFIX}${projectId}/`;
+  checkKeepKey(`${folder}x`); // an odd or empty id never becomes a wider prefix
+  const found: string[] = [];
+  if (onR2()) {
+    let next: string | undefined;
+    do {
+      const r = await s3().send(new ListObjectsV2Command({ Bucket: bucket(), Prefix: folder, ContinuationToken: next }));
+      found.push(...(r.Contents ?? []).flatMap((x) => (x.Key ? [x.Key] : [])));
+      next = r.IsTruncated ? r.NextContinuationToken : undefined;
+    } while (next);
+  } else {
+    try {
+      found.push(...(await readdir(path.join(diskRoot(), folder))).map((name) => `${folder}${name}`));
+    } catch (e) {
+      if ((e as { code?: string }).code !== "ENOENT") throw e;
+    }
+  }
+  return found.filter((k) => k.startsWith(folder) && /^[A-Za-z0-9._-]+$/.test(k.slice(folder.length)) && !k.includes(".."));
 }
 
 /** Size (and type) of a stored file, or null when it is not there. */

@@ -8,7 +8,7 @@ if (/neon|vercel/i.test(process.env.DATABASE_URL ?? "")) {
 }
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -17,10 +17,12 @@ import { createStory } from "./customer";
 import { logEvent } from "./flow";
 import { ownVoicePossible } from "./reader";
 import { fileInfo, localPath, saveFile } from "./storage";
+import { keepEditText } from "./keep/access";
 import { KEPT } from "./keep/rules";
 import { keepInfo, keepKey, keepPut } from "./keep/store";
-import { keepUsage, registerKeepVoice, startKeep } from "./keep/story";
+import { keepUsage, makeKeepPdf, registerKeepVoice, startKeep } from "./keep/story";
 import { keepToVideo } from "./keep/toVideo";
+import * as eraseLib from "./erase";
 import { eraseContent, eraseCopies as eraseCopiesNow, eraseCopiesWanted, eraseStory, eraseUnfinished, removeStored } from "./erase";
 import { deletePhotoCopies } from "./photoGone";
 import { WORK } from "./relay";
@@ -40,6 +42,11 @@ delete process.env.R2_ACCESS_KEY_ID;
 delete process.env.R2_SECRET_ACCESS_KEY;
 delete process.env.BLOB_READ_WRITE_TOKEN;
 delete process.env.VERCEL;
+// no AI, speech-to-text, Stripe or alert call from here, whatever a step under test would do
+for (const k of ["STRIPE_SECRET_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "ELEVENLABS_API_KEY", "TYPECAST_API_KEY", "STT_PROVIDER", "NTFY_TOPIC"]) delete process.env[k];
+globalThis.fetch = (async (url: unknown) => {
+  throw new Error(`erase.test: unexpected call: ${url}`);
+}) as typeof fetch;
 test.after(() => rm(dir, { recursive: true, force: true }));
 
 const CANNOT = { message: "이 이야기를 지울 수 없어요." };
@@ -209,7 +216,11 @@ test("a failing file delete leaves status \"erased\", no story_erased, and erase
   assert.equal(await db.event.count({ where: { projectId: id, type: "story_erased" } }), 0);
   const failed = await db.event.findMany({ where: { projectId: id, type: "erase_files_failed" } });
   assert.equal(failed.length, 1);
-  assert.deepEqual(failed[0].detail, { left: 1 });
+  // which file only as a short hash, and why only as a code: never the key
+  const detail = failed[0].detail as { left: number; files: { f: string; why: string }[] };
+  assert.equal(detail.left, 1);
+  assert.deepEqual(detail.files.map((x) => [x.f.length, x.why]), [[12, "Error"]]);
+  assert.ok(!JSON.stringify(detail).includes(bad.split("/")[1]));
   assert.equal(await there(bad), true);
   assert.equal(await there(keys[1]), false, "what could be deleted is deleted");
   assert.ok((await eraseUnfinished()).includes(id));
@@ -862,4 +873,163 @@ test("eraseCopiesWanted leaves a story erased less than 5 minutes ago", async ()
   assert.ok(!(await eraseCopiesWanted()).includes(id));
   await db.project.update({ where: { id }, data: { erasedAt: new Date(Date.now() - 6 * 60_000) } });
   assert.ok((await eraseCopiesWanted()).includes(id));
+});
+
+// --- final review: what an erase left behind ---
+
+const keepDir = (id: string) => path.join(dir, `keep_${id}`);
+
+test("text fixed twice: every PDF version goes, also after a failed file delete", async () => {
+  for (const failFirst of [false, true]) {
+    const { account, id } = await keptPart();
+    const other = await keptPart();
+    for (const text of ["처음 글이에요.", "두 번 고친 글이에요."]) {
+      await keepEditText(id, text);
+      await makeKeepPdf(id);
+    }
+    const pdfs = [2, 3].map((v) => `keep_${id}/story-v${v}.pdf`);
+    for (const k of pdfs) assert.equal(await there(k), true, k);
+    if (failFirst) {
+      await db.project.update({ where: { id }, data: { status: "erased", erasedAt: new Date(), hiddenAt: new Date() } });
+      assert.equal(await eraseContent(id, (k) => (k === pdfs[0] ? Promise.reject(new Error("down")) : removeStored(k))), false);
+      assert.equal(await there(pdfs[0]), true);
+      assert.equal(await eraseContent(id), true);
+    } else await eraseStory(account.id, id, "keep");
+    for (const k of pdfs) assert.equal(await there(k), false, k);
+    assert.deepEqual(existsSync(keepDir(id)) ? readdirSync(keepDir(id)) : [], []);
+    for (const k of other.keys) assert.equal(await there(k), true, "another story's files stay");
+  }
+});
+
+test("a recording uploaded and never registered goes; when the folder cannot be listed the PDF versions still go", async () => {
+  const one = await keptPart();
+  const lost = keepKey(one.id, "audio/mp4");
+  await keepPut(lost, new Uint8Array(9), "audio/mp4");
+  writeFileSync(path.join(dir, "keep_file"), "x"); // beside the folders, in none of them
+  await eraseStory(one.account.id, one.id, "keep");
+  assert.equal(await there(lost), false);
+  assert.ok(existsSync(path.join(dir, "keep_file")));
+
+  // the list fails (here: no right to read the folder; R2: the key may not allow it)
+  const two = await keptPart();
+  await keepEditText(two.id, "고친 글이에요.");
+  await makeKeepPdf(two.id);
+  chmodSync(keepDir(two.id), 0o300);
+  try {
+    assert.deepEqual(await eraseStory(two.account.id, two.id, "keep"), { erased: [two.id] });
+  } finally {
+    chmodSync(keepDir(two.id), 0o700);
+  }
+  assert.equal(await db.event.count({ where: { projectId: two.id, type: "story_erased" } }), 1);
+  // only a name that no row and no rule tells stays (the fixture's first PDF has a random one, real PDFs do not)
+  assert.deepEqual(readdirSync(keepDir(two.id)), [two.keys[2].split("/")[1]]);
+});
+
+test("words written after a finished erase: found again, cleared, and then not returned any more", async () => {
+  const { account, id } = await keptPart();
+  await eraseStory(account.id, id, "keep");
+  assert.ok(!(await eraseUnfinished()).includes(id));
+  const late: [string, () => Promise<unknown>][] = [
+    ["status", () => db.project.update({ where: { id }, data: { status: "own_review" } })],
+    ["draft", () => db.draft.create({ data: { projectId: id, version: 1, status: "customer_review", createdBy: "ai", checks: [], paragraphs: { create: [{ order: 0, text: "늦은 글", sources: [], showingIds: [] }] } } })],
+    ["character", () => db.project.update({ where: { id }, data: { character: "an old man" } })],
+    ["event", () => logEvent(id, "topic", { topic: "바닷가 집" })],
+    ["scope", () => db.scopeItem.create({ data: { projectId: id, key: "what", value: "바닷가 집", source: "heard" } })],
+  ];
+  for (const [what, write] of late) {
+    await write();
+    assert.ok((await eraseUnfinished()).includes(id), `${what}: found`);
+    assert.equal(await eraseContent(id), true);
+    assert.ok(!(await eraseUnfinished()).includes(id), `${what}: not again`);
+    assert.equal((await db.project.findUniqueOrThrow({ where: { id } })).status, "erased", what);
+  }
+  assert.equal(await db.draft.count({ where: { projectId: id } }), 0);
+  assert.equal(await db.event.count({ where: { projectId: id, type: "story_erased" } }), 1);
+});
+
+test("work that was running when the story was erased writes nothing back", async () => {
+  const { account, id } = await keptPart();
+  await eraseStory(account.id, id, "keep");
+  const story = await import("./story");
+  const { writeCharacter } = await import("./look");
+  for (const go of [() => story.startHearing(id), () => story.makeOwn(id), () => story.polish(id), () => story.nameTopic(id, "어릴 때 우리 집은 바닷가에 있었어요."), () => writeCharacter(id)]) await go();
+  const p = await db.project.findUniqueOrThrow({ where: { id } });
+  assert.deepEqual([p.status, p.topic, p.character], ["erased", null, null]);
+  for (const n of [await db.draft.count({ where: { projectId: id } }), await db.scopeItem.count({ where: { projectId: id } }), await db.event.count({ where: { projectId: id, type: { in: ["topic", "character_written"] } } })]) assert.equal(n, 0);
+  // what a step still leaves (the reason an AI call failed, on its Job row) is cleared by the next run
+  await eraseContent(id);
+  assert.ok(!(await eraseUnfinished()).includes(id));
+});
+
+test("a PDF made while the story is being erased is deleted again", async () => {
+  const { id } = await keptPart();
+  // the mark comes first here; makeKeepPdf reads the text all the same, so the PDF is stored and then its key refused
+  await db.project.update({ where: { id }, data: { status: "erased", erasedAt: new Date() } });
+  await makeKeepPdf(id).catch(() => {});
+  assert.equal(await there(`keep_${id}/story-v1.pdf`), false);
+});
+
+test("a photo that arrives during the erase: its file goes too", async () => {
+  const { account, id } = await keptPart();
+  await eraseStory(account.id, id, "keep");
+  const { dropIfErased } = await import("./upload");
+  const key = await saveFile(id, "image/jpeg", Buffer.from("photo"));
+  assert.equal(await dropIfErased(id, key), true);
+  assert.equal(await there(key), false);
+  const other = await keptPart();
+  const stays = await saveFile(other.id, "image/jpeg", Buffer.from("photo"));
+  assert.equal(await dropIfErased(other.id, stays), false);
+  assert.equal(await there(stays), true);
+});
+
+test("a file that always fails: one event for each file and reason, the others go, and it is tried again", async () => {
+  const { id, keys } = await keptPart();
+  await db.project.update({ where: { id }, data: { status: "erased", erasedAt: new Date(), hiddenAt: new Date() } });
+  let why = "AccessDenied";
+  let tries = 0;
+  const failing = (key: string) => (key === keys[0] ? (tries++, Promise.reject(Object.assign(new Error(`no ${key}`), { code: why }))) : removeStored(key));
+  const logged = () => db.event.count({ where: { projectId: id, type: "erase_files_failed" } });
+  for (let i = 0; i < 4; i++) assert.equal(await eraseContent(id, failing), false);
+  assert.deepEqual([tries, await logged()], [4, 1]);
+  assert.equal(await there(keys[1]), false);
+  why = "SlowDown";
+  for (let i = 0; i < 2; i++) assert.equal(await eraseContent(id, failing), false);
+  assert.equal(await logged(), 2);
+});
+
+test("the worker's erase step: finishes the content, then the copies; leaves a story erased just now; a failure waits and stops nobody", async () => {
+  await workDrive();
+  const lines: string[] = [];
+  const old = new Date(Date.now() - 10 * 60_000);
+  // one the site could not finish, one whose copies are left, one erased just now
+  const a = await newAccount();
+  const half = await createStory(a.id, { topic: "바다" });
+  await db.telling.create({ data: { projectId: half.id, participantId: (await db.participant.findFirstOrThrow({ where: { projectId: half.id } })).id, kind: "voice", text: "말씀" } });
+  await db.project.update({ where: { id: half.id }, data: { status: "erased", erasedAt: old, hiddenAt: old } });
+  await logEvent(half.id, "erase_copies_wanted", {});
+  const done = await erasedVideo();
+  await db.project.update({ where: { id: done.id }, data: { erasedAt: old } });
+  const fresh = await erasedVideo();
+  const only = [half.id, done.id, fresh.id];
+  const file = put("10_Projects", "5_SayAndKeep", "_ai_runs", done.code, "clip_inputs", `${done.code}-S01-${Date.now()}.png`);
+
+  // the backup is running: nothing of the copies is finished, the content is
+  await eraseLib.eraseTick((x) => lines.push(x), { only, backupRunning: async () => true });
+  assert.equal(await db.telling.count({ where: { projectId: half.id } }), 0);
+  assert.equal(await db.event.count({ where: { projectId: half.id, type: "story_erased" } }), 1);
+  assert.deepEqual([(await doneEvents(half.id)).length, (await doneEvents(done.id)).length], [0, 0]);
+  assert.equal(lines.filter((x) => x.includes("30분 뒤 다시")).length, 2, "one story's failure does not stop the next");
+  // tried again only after 30 minutes
+  await eraseLib.eraseTick((x) => lines.push(x), { only, backupRunning: idle });
+  assert.equal((await doneEvents(done.id)).length, 0);
+  const now = Date.now;
+  Date.now = () => now() + eraseLib.ERASE_RETRY_MS + 1000;
+  try {
+    await eraseLib.eraseTick((x) => lines.push(x), { only: [half.id, done.id], backupRunning: idle });
+  } finally {
+    Date.now = now;
+  }
+  assert.deepEqual([(await doneEvents(half.id)).length, (await doneEvents(done.id)).length], [1, 1]);
+  assert.equal(existsSync(file), false);
+  assert.equal((await doneEvents(fresh.id)).length, 0, "erased just now: the site is still at it");
 });

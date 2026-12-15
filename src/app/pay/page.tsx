@@ -31,8 +31,9 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
   const id = typeof sp.id === "string" ? sp.id : "";
   const pay = id ? await db.payment.findFirst({ where: { id, accountId: a.id, kind: "story", projectId: { not: null } } }) : null;
   if (!pay?.projectId) redirect("/my");
-  if (pay.status === "paid") redirect(await linkFor(a.id, pay.projectId));
   const project = await db.project.findUniqueOrThrow({ where: { id: pay.projectId } });
+  if (project.erasedAt) redirect("/my"); // erased: nothing to pay, and its link is gone
+  if (pay.status === "paid") redirect(await linkFor(a.id, pay.projectId));
   if (project.canceledAt) redirect("/my");
   const kind = asKind(project.videoKind);
   const price = await priceOf(kind, project.targetSec);

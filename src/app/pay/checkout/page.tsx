@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { Shell } from "@/components/v9/Shell";
 import { Submit } from "@/components/v9/Client";
 import { db } from "@/lib/db";
-import { ADDON_LABEL, currentAccountOnce, dollars, markPaid } from "@/lib/customer";
+import { ADDON_LABEL, currentAccountOnce, dollars, markPaid, paymentErased } from "@/lib/customer";
 import { fakePay, pilotPay } from "../../start/actions";
 import { checkoutUrl, stripeOn } from "@/lib/stripe";
 
@@ -19,7 +19,7 @@ async function CheckoutInner({ searchParams }: PageProps<"/pay/checkout">) {
   const id = typeof sp.id === "string" ? sp.id : "";
   const method = sp.m === "wallet" ? "wallet" : "card";
   const pay = await db.payment.findFirst({ where: { id, accountId: a.id, status: "pending" } });
-  if (!pay) redirect("/my");
+  if (!pay || (await paymentErased(pay))) redirect("/my");
   if (a.pilotFree) {
     // Tim 2026-12-12: invited pilot customers never see the test checkout
     return (

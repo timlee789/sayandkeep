@@ -80,3 +80,29 @@ export async function startNextPart(accountId: string, projectId: string): Promi
     return { link: await linkFor(accountId, same.id) };
   }
 }
+
+/**
+ * [제목 바꾸기]: one title for every part of it (any part's id). Erased parts are left out: nothing is written back on them.
+ * Returns the kept parts whose PDF must be made again. An empty title changes nothing: null.
+ */
+export async function renameTitle(part: { id: string; keepSeriesId: string | null; accountId: string | null }, title: string): Promise<string[] | null> {
+  const t = title.replace(/\s+/g, " ").trim().slice(0, 60);
+  if (!t) return null;
+  const root = seriesRoot(part);
+  const parts = await db.project.findMany({
+    where: { accountId: part.accountId, service: KEEP, erasedAt: null, OR: [{ id: root }, { keepSeriesId: root }] },
+    select: { id: true, status: true },
+  });
+  const ids = parts.map((x) => x.id);
+  const drafts = await db.draft.findMany({ where: { projectId: { in: ids }, status: "approved" }, orderBy: { version: "desc" }, select: { id: true, projectId: true, title: true } });
+  const latest = new Map<string, { id: string; title: string }>();
+  for (const d of drafts) if (!latest.has(d.projectId)) latest.set(d.projectId, d);
+  const stale = [...latest.entries()].filter(([, d]) => d.title !== t);
+  const topicChange = await db.project.count({ where: { id: { in: ids }, OR: [{ topic: null }, { topic: { not: t } }] } });
+  if (!stale.length && !topicChange) return null;
+  await db.$transaction([
+    db.project.updateMany({ where: { id: { in: ids }, erasedAt: null }, data: { topic: t } }),
+    ...stale.map(([, d]) => db.draft.updateMany({ where: { id: d.id }, data: { title: t } })),
+  ]);
+  return stale.map(([id]) => id).filter((id) => parts.find((x) => x.id === id)?.status === KEPT);
+}

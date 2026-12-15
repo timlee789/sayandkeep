@@ -3,7 +3,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { writeCharacter } from "@/lib/look";
 import { db } from "@/lib/db";
 import { logEvent } from "@/lib/flow";
-import { receiveUpload } from "@/lib/upload";
+import { dropIfErased, receiveUpload } from "@/lib/upload";
 import { validPlanItem } from "@/lib/plan";
 
 export async function POST(request: Request, ctx: RouteContext<"/api/p/[token]/show">) {
@@ -22,6 +22,9 @@ export async function POST(request: Request, ctx: RouteContext<"/api/p/[token]/s
       sizeBytes: up.file.size,
       note,
     },
+  }).catch(async (e) => {
+    await dropIfErased(up.project.id, up.path); // erased this moment: its rows are gone, so must the file be
+    throw e;
   });
   await logEvent(up.project.id, "showing", { showingId: showing.id });
   // Design v4 A5: the one photo of the main character (DEC-035·036) → the AI writes the character card.
@@ -29,8 +32,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/p/[token]/s
     if (!up.file.type.startsWith("image/")) return NextResponse.json({ error: "사진(그림 파일)을 골라 주세요." }, { status: 400 });
     // C2 (Tim 2026-12-13): a face photo that was replaced is not put into the video later (usablePhotos skips familyOk false)
     if (up.project.lookPhotoId) await db.showing.update({ where: { id: up.project.lookPhotoId }, data: { familyOk: false } }).catch(() => null);
-    await db.project.update({
-      where: { id: up.project.id },
+    await db.project.updateMany({
+      where: { id: up.project.id, erasedAt: null },
       data: { lookPhotoId: showing.id, lookWords: null, character: null, characterMeta: Prisma.DbNull, status: "look_confirm" },
     });
     await logEvent(up.project.id, "look_photo", { showingId: showing.id });

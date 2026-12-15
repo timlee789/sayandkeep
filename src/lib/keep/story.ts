@@ -4,7 +4,7 @@ import { logEvent } from "../flow";
 import { storySeconds } from "../story";
 import { KEEP, KEPT, KEEP_STORY_MAX_SEC, keepMonthlyLimit, monthStartNY, real } from "./rules";
 import { seriesTitle } from "./series";
-import { KEEP_PREFIX, keepInfo, keepPut } from "./store";
+import { KEEP_PREFIX, keepInfo, keepPut, keepRemove } from "./store";
 import type { VideoChoice } from "./toVideo";
 
 /** Cookie that remembers "start a keep story" through the login (20 minutes): "1", or the video it is for (story | talk). */
@@ -82,7 +82,8 @@ export function keepPdfInput(
 
 /**
  * The PDF of the approved words: latest approved Draft -> keep_<projectId>/story-v<version>.pdf, and Project.keepPdfKey points at it.
- * Older PDFs stay in storage (keep files are never deleted). Returns the key.
+ * Older PDFs stay in storage until the story is erased (erase.ts deletes every version). Returns the key.
+ * Erased while the PDF was being made: the PDF is deleted again, and it throws.
  */
 export async function makeKeepPdf(projectId: string): Promise<string> {
   const project = await db.project.findUniqueOrThrow({
@@ -102,7 +103,11 @@ export async function makeKeepPdf(projectId: string): Promise<string> {
   const bytes = await makeStoryPdf(keepPdfInput(project, draft, owner, seconds));
   const key = `${KEEP_PREFIX}${projectId}/story-v${draft.version}.pdf`;
   await keepPut(key, bytes, "application/pdf");
-  await db.project.update({ where: { id: projectId }, data: { keepPdfKey: key } });
+  const n = await db.project.updateMany({ where: { id: projectId, erasedAt: null }, data: { keepPdfKey: key } });
+  if (!n.count) {
+    await keepRemove(key);
+    throw new Error("keep pdf: the story was erased");
+  }
   return key;
 }
 
@@ -131,7 +136,7 @@ export async function keepApprove(projectId: string): Promise<void> {
   await db.$transaction([
     db.draft.updateMany({ where: { projectId, id: { not: draft.id }, status: "customer_review" }, data: { status: "superseded" } }),
     db.draft.update({ where: { id: draft.id }, data: { status: "approved", approvedAt: now, ...(title ? { title } : {}) } }),
-    db.project.update({ where: { id: projectId }, data: { status: KEPT, keptAt: now } }),
+    db.project.update({ where: { id: projectId, erasedAt: null }, data: { status: KEPT, keptAt: now } }),
   ]);
   await logEvent(projectId, "kept", { version: draft.version });
 }

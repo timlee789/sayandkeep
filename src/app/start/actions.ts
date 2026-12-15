@@ -13,7 +13,7 @@ import { KEEP_COOKIE, startKeep } from "@/lib/keep/story";
 import { keepWins } from "@/lib/keep/rules";
 import { asVideoChoice } from "@/lib/keep/choose";
 import { videoPath } from "@/lib/keep/pick";
-import { applyAddon, clearCustomerCookie, currentAccount, linkFor, markPaid, normalizePhone, openPayment, paymentByChildToken, homeFor, startDraft, stopDraft, hideStory, sendLoginCode, smsTestMode, verifyLoginCode } from "@/lib/customer";
+import { applyAddon, clearCustomerCookie, currentAccount, linkFor, markPaid, normalizePhone, openPayment, paymentByChildToken, paymentErased, homeFor, startDraft, stopDraft, hideStory, sendLoginCode, smsTestMode, verifyLoginCode } from "@/lib/customer";
 
 const PHONE = "sk_phone"; // the number being logged in (not secret)
 const TESTCODE = "sk_testcode"; // test mode only: shown on the code page until an SMS service is connected
@@ -119,7 +119,7 @@ async function needAccount() {
 export async function goCheckout(method: "card" | "wallet", kind: "one" | "bundle" = "one", paymentId?: string) {
   const a = await needAccount();
   const pay = paymentId ? await db.payment.findFirst({ where: { id: paymentId, accountId: a.id, status: "pending" } }) : await openPayment(a.id, kind);
-  if (!pay) redirect("/my");
+  if (!pay || (await paymentErased(pay))) redirect("/my");
   redirect(`/pay/checkout?id=${pay.id}&m=${method}`);
 }
 
@@ -130,7 +130,7 @@ export async function fakePay(paymentId: string, method: string) {
   const { stripeOn } = await import("@/lib/stripe");
   if (stripeOn()) redirect(`/pay/checkout?id=${encodeURIComponent(paymentId)}&m=card`);
   const pay = await db.payment.findFirst({ where: { id: paymentId, accountId: a.id, status: "pending" } });
-  if (!pay) redirect("/my");
+  if (!pay || (await paymentErased(pay))) redirect("/my");
   if (pay.kind !== "story") {
     // DEC-021 add-on: back to the story, which goes on from where it was
     const projectId = await applyAddon(pay.id, method === "wallet" ? "wallet" : "card");
@@ -146,7 +146,7 @@ export async function pilotPay(paymentId: string) {
   const a = await needAccount();
   if (!a.pilotFree) redirect(`/pay/checkout?id=${paymentId}&m=card`);
   const pay = await db.payment.findFirst({ where: { id: paymentId, accountId: a.id, status: "pending" } });
-  if (!pay) redirect("/my");
+  if (!pay || (await paymentErased(pay))) redirect("/my");
   await db.payment.update({ where: { id: pay.id }, data: { amountCents: 0 } });
   if (pay.kind !== "story") {
     const projectId = await applyAddon(pay.id, "pilot");

@@ -21,6 +21,7 @@ delete process.env.R2_ACCESS_KEY_ID;
 delete process.env.R2_SECRET_ACCESS_KEY;
 delete process.env.BLOB_READ_WRITE_TOKEN;
 delete process.env.VERCEL;
+delete process.env.STRIPE_SECRET_KEY; // an erase closes open Stripe pages: never the real ones here
 test.after(() => rm(dir, { recursive: true, force: true }));
 
 async function story() {

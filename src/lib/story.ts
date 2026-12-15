@@ -102,8 +102,9 @@ async function callClaude<T extends z.ZodType>(
   }
 }
 
-async function setStatus(projectId: string, status: string, stage = 5) {
-  await db.project.update({ where: { id: projectId }, data: { status, stage } });
+/** False, and nothing written: the customer erased the story meanwhile (the work under way then stops). */
+async function setStatus(projectId: string, status: string, stage = 5): Promise<boolean> {
+  return (await db.project.updateMany({ where: { id: projectId, erasedAt: null }, data: { status, stage } })).count > 0;
 }
 
 // --- ① 이야기: the topic ---------------------------------------------------
@@ -171,6 +172,7 @@ export async function nameTopic(projectId: string, story: string) {
     // the title must never stop the story
   }
   topic = (topic || splitSentences(text)[0] || "나의 이야기").replace(/^["'“‘]|["'”’.]$/g, "").trim().slice(0, 40);
+  if (!(await db.project.updateMany({ where: { id: projectId, erasedAt: null }, data: { topic } })).count) return topic; // erased meanwhile
   await db.scopeItem.upsert({
     where: { projectId_key: { projectId, key: "what" } },
     update: { value: topic, source: "heard", confirmed: true },
@@ -181,7 +183,6 @@ export async function nameTopic(projectId: string, story: string) {
     update: { value: "YouTube 영상", confirmed: true },
     create: { projectId, key: "form", value: "YouTube 영상", source: "answered", confirmed: true },
   });
-  await db.project.update({ where: { id: projectId }, data: { topic } });
   await logEvent(projectId, "topic", { topic, named: "from_story" });
   return topic;
 }
@@ -204,14 +205,14 @@ const storyTellings = (projectId: string) =>
 
 /** "다 했어요, 글로 만들어 주세요": make sure everything is text, then find what was not heard well. Background. */
 export async function startHearing(projectId: string) {
-  await setStatus(projectId, "hearing");
+  if (!(await setStatus(projectId, "hearing"))) return;
   try {
     for (const t of await storyTellings(projectId)) {
       if (t.kind === "voice" && !t.text) await transcribeTelling(t.id);
     }
     const tellings = await storyTellings(projectId);
     if (tellings.some((t) => t.kind === "voice" && !t.text)) {
-      await setStatus(projectId, "hearing_failed");
+      if (!(await setStatus(projectId, "hearing_failed"))) return;
       await logEvent(projectId, "hearing_failed", { reason: "transcription" });
       return;
     }
@@ -283,7 +284,7 @@ export async function startHearing(projectId: string) {
       await makeOwn(projectId);
     }
   } catch (error) {
-    await setStatus(projectId, "hearing_failed");
+    if (!(await setStatus(projectId, "hearing_failed"))) return;
     await logEvent(projectId, "hearing_failed", { error: describeError(error) });
   }
 }
@@ -328,35 +329,39 @@ const TextSchema = z.object({
 });
 
 async function newDraft(projectId: string, kind: "own" | "polished", title: string, paras: Sentence[][], aiNote: string | null, checks: object[]) {
-  const last = await db.draft.findFirst({ where: { projectId }, orderBy: { version: "desc" } });
-  return db.draft.create({
-    data: {
-      projectId,
-      version: (last?.version ?? 0) + 1,
-      kind,
-      status: "generating",
-      createdBy: "ai",
-      title,
-      aiNote,
-      checks,
-      paragraphs: {
-        create: paras.map((sent, order) => ({
-          order,
-          heading: "",
-          text: sent.map((x) => x.s).join(" "),
-          sentences: sent,
-          sources: [],
-          showingIds: [],
-          changed: sent.some((x) => x.y),
-        })),
+  return db.$transaction(async (tx) => {
+    // the story's row is held: an erase waits for this version (and deletes it), or came first (then no words are written)
+    if (!(await tx.project.updateMany({ where: { id: projectId, erasedAt: null }, data: { updatedAt: new Date() } })).count) throw new Error("the story was erased");
+    const last = await tx.draft.findFirst({ where: { projectId }, orderBy: { version: "desc" } });
+    return tx.draft.create({
+      data: {
+        projectId,
+        version: (last?.version ?? 0) + 1,
+        kind,
+        status: "generating",
+        createdBy: "ai",
+        title,
+        aiNote,
+        checks,
+        paragraphs: {
+          create: paras.map((sent, order) => ({
+            order,
+            heading: "",
+            text: sent.map((x) => x.s).join(" "),
+            sentences: sent,
+            sources: [],
+            showingIds: [],
+            changed: sent.some((x) => x.y),
+          })),
+        },
       },
-    },
+    });
   });
 }
 
 /** Own words, only fillers and repeats taken out (DEC-016 3절 1). Background. */
 export async function makeOwn(projectId: string) {
-  await setStatus(projectId, "own_making");
+  if (!(await setStatus(projectId, "own_making"))) return;
   try {
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
     const source = await confirmedSource(projectId);
@@ -387,7 +392,7 @@ export async function makeOwn(projectId: string) {
     }
     const d = await newDraft(projectId, "own", project.topic ?? "", paras, null, checks);
     await db.draft.update({ where: { id: d.id }, data: { status: "customer_review" } });
-    await setStatus(projectId, "own_review");
+    if (!(await setStatus(projectId, "own_review"))) return;
     await logEvent(projectId, "own_text_ready", { draftId: d.id, checksOk: checks[0].ok });
     if (one) {
       // Tim 2026-12-11 이야기 넣기: no review — the script is decided at once and 4 영상 준비 opens.
@@ -400,7 +405,7 @@ export async function makeOwn(projectId: string) {
       }
     }
   } catch (error) {
-    await setStatus(projectId, "hearing_failed");
+    if (!(await setStatus(projectId, "hearing_failed"))) return;
     await logEvent(projectId, "own_text_failed", { error: describeError(error) });
   }
 }
@@ -419,7 +424,7 @@ const POLISH_SYSTEM = `당신은 SayAndKeep의 글 다듬는 사람입니다. �
 
 /** "AI가 다듬어 주세요" (DEC-016). Background. Tim's switch decides who sees it first (DEC-012 5절 3). */
 export async function polish(projectId: string) {
-  await setStatus(projectId, "polishing");
+  if (!(await setStatus(projectId, "polishing"))) return;
   try {
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
     const own = await db.draft.findFirst({
@@ -445,10 +450,10 @@ export async function polish(projectId: string) {
     // Tim 2026-12-04: v4 customers see the polished text at once (they can edit it themselves); the check stays on the admin page.
     const toTim = project.making !== "v4" && (project.gateDraft || !checks[0].ok);
     await db.draft.update({ where: { id: d.id }, data: { status: toTim ? "tim_review" : "customer_review" } });
-    await setStatus(projectId, toTim ? "draft_tim_review" : "draft_customer_review");
+    if (!(await setStatus(projectId, toTim ? "draft_tim_review" : "draft_customer_review"))) return;
     await logEvent(projectId, "polished_ready", { draftId: d.id, to: toTim ? "tim" : "customer" });
   } catch (error) {
-    await setStatus(projectId, "draft_failed");
+    if (!(await setStatus(projectId, "draft_failed"))) return;
     await logEvent(projectId, "polish_failed", { error: describeError(error) });
   }
 }
@@ -509,7 +514,7 @@ export async function approveText(projectId: string, kind: "own" | "polished") {
   await db.$transaction([
     db.draft.updateMany({ where: { projectId, id: { not: draft.id }, status: { in: ["customer_review", "tim_review", "parked"] } }, data: { status: "superseded" } }),
     db.draft.update({ where: { id: draft.id }, data: { status: "approved", approvedAt: new Date() } }),
-    db.project.update({ where: { id: projectId }, data: { textMode: kind, stage: 6, ...fit, status: long ? "scenario_length" : afterText(project) } }),
+    db.project.update({ where: { id: projectId, erasedAt: null }, data: { textMode: kind, stage: 6, ...fit, status: long ? "scenario_length" : afterText(project) } }),
   ]);
   await logEvent(projectId, "draft_approved", { version: draft.version, kind, estSec: sec, targetSec: project.targetSec });
 }

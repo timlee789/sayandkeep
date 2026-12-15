@@ -227,3 +227,18 @@ test("keep erase: second tap is a quiet no-op, another account is refused", asyn
   await eraseStory(a.id, p.id, "keep");
   assert.deepEqual(await eraseStory(a.id, p.id, "keep"), { erased: [] });
 });
+
+test("a new title reaches the parts that are there, never an erased one", async () => {
+  const { eraseStory } = await import("../erase");
+  const { renameTitle } = await import("./series");
+  const a = await newAccount();
+  const p1 = await part(a.id, { title: "옛 제목" });
+  const p2 = await part(a.id, { root: p1.id, part: 2, title: "옛 제목" });
+  await eraseStory(a.id, p1.id, "keep");
+  assert.deepEqual(await renameTitle(p2, " 새   제목 "), [p2.id]);
+  assert.equal((await db.project.findUniqueOrThrow({ where: { id: p2.id } })).topic, "새 제목");
+  assert.equal((await db.draft.findFirstOrThrow({ where: { projectId: p2.id } })).title, "새 제목");
+  assert.equal((await db.project.findUniqueOrThrow({ where: { id: p1.id } })).topic, null);
+  assert.equal(await renameTitle(p2, "  "), null);
+  assert.equal(await renameTitle(p2, "새 제목"), null);
+});

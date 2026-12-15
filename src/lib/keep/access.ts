@@ -130,6 +130,7 @@ export async function keepEditText(projectId: string, text: string): Promise<boo
   const last = await db.draft.findFirst({ where: { projectId }, orderBy: { version: "desc" }, select: { version: true } });
   const now = new Date();
   await db.$transaction([
+    db.project.update({ where: { id: projectId, erasedAt: null }, data: { status: KEPT } }), // erased meanwhile: no new words
     db.draft.updateMany({ where: { projectId, status: "approved" }, data: { status: "superseded" } }),
     db.draft.create({
       data: {

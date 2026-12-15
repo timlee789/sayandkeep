@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { logEvent } from "@/lib/flow";
-import { receiveUpload } from "@/lib/upload";
+import { dropIfErased, receiveUpload } from "@/lib/upload";
 import { scriptParts } from "@/lib/scriptRead";
 
 /**
@@ -21,6 +21,9 @@ export async function POST(request: Request, ctx: RouteContext<"/api/p/[token]/s
   await db.scriptRead.updateMany({ where: { projectId: project.id, no, status: "ok" }, data: { status: "replaced" } });
   await db.scriptRead.create({
     data: { projectId: project.id, participantId: participant.id, no, text: part.text, audioPath: path, audioMime: file.type },
+  }).catch(async (e) => {
+    await dropIfErased(project.id, path); // erased this moment: its rows are gone, so must the file be
+    throw e;
   });
   await logEvent(project.id, "script_read", { no });
   return NextResponse.json({ ok: true });
