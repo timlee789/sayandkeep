@@ -50,11 +50,11 @@ function Svg({ children, className }: { children: ReactNode; className?: string 
   );
 }
 
-/** Under 이야기 저장하기 (home and /new): the two videos a kept story can become. Information only: the sample opens, nothing starts here. */
+/** Under 이야기 저장하기 (home and /new): the two videos a kept story can become. The sample opens by its picture; [만들기] picks the video first (/api/choose → /video). */
 export function KeepVideos() {
   return (
     <section className="hv-vids" aria-labelledby="hv-vids-h">
-      <h3 id="hv-vids-h">저장한 이야기로 이런 영상도 만들 수 있어요</h3>
+      <h3 id="hv-vids-h">이런 영상도 만들 수 있어요</h3>
       <ul>
         {SERVICES.filter((s) => s.id === "story" || s.id === "talk").map((s) => {
           const look = LOOK[s.id];
@@ -80,6 +80,9 @@ export function KeepVideos() {
                   <span className="hv-vlen">견본 · {look.length}</span>
                 </SamplePop>
               )}
+              <a className="hv-vgo" href={`/api/choose?service=${s.id}`} aria-label={`${s.name} 만들기`}>
+                만들기
+              </a>
             </li>
           );
         })}

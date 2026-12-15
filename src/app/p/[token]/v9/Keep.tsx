@@ -13,9 +13,10 @@ import { backTelling, backUnclear, dropLastStory, tryAgain } from "../v9actions"
 import { keepDoneTelling, keepNextPart, keepSaveText } from "../keepActions";
 import { TextStage } from "./TextReview";
 import { EditText } from "./EditText";
-import { serviceTag } from "@/lib/services";
+import { serviceOf, serviceTag } from "@/lib/services";
+import { asVideoChoice } from "@/lib/keep/choose";
 import { keepVideoState } from "@/lib/keep/toVideo";
-import { KeepVideoButtons } from "@/app/keep/KeepVideoButtons";
+import { KeepVideoButtons, KeepVideoPick } from "@/app/keep/KeepVideoButtons";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 
@@ -89,14 +90,19 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
       // another story being told: no 이어서 말하기 (startNextPart would refuse; that story is finished first)
       const next = project.accountId && !(await keepInProgress(project.accountId)) ? await nextPartNo(project.accountId, root) : null;
       const videoState = project.accountId ? await keepVideoState(project.accountId, project.id) : null;
+      // the video the customer picked first (/video): its button comes first, unless that video was already made from this part
+      const wanted = asVideoChoice(project.wantVideo);
+      const wantedBtn =
+        wanted && videoState?.ok && !videoState.videos.some((v) => v.service === wanted) ? `${serviceOf(wanted)!.name} 만들기` : null;
       const hasMore = project.keepPart != null || (await db.project.count({ where: { keepSeriesId: project.id } })) > 0;
       return frame(
         <>
           <h1>간직했어요</h1>
           {title && <p className="k-lead">‘{title}’</p>}
           {hasMore && <p className="k-mute">{partNo}편</p>}
+          {wanted && wantedBtn && <KeepVideoPick keptId={project.id} service={wanted} label={wantedBtn} />}
           <div className="k-stack" style={{ marginTop: 16 }}>
-            <a className="k-btn k-primary" href="/keep">내 이야기 보관함</a>
+            <a className={`k-btn ${wantedBtn ? "k-white" : "k-primary"}`} href="/keep">내 이야기 보관함</a>
             {next && (
               <form action={keepNextPart.bind(null, token)}>
                 <Submit className="k-btn k-white">이어서 말하기 ({next}편)</Submit>

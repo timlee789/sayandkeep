@@ -108,6 +108,15 @@ test("pickList never shows an erased or hidden part", async () => {
   assert.deepEqual(await ids(a.id), [stays.id]);
 });
 
+test("pickList skips a part without approved text: keepToVideo would refuse it", async () => {
+  const a = await newAccount();
+  const noText = await part(a.id, { day: 2 });
+  await db.draftParagraph.deleteMany({ where: { draft: { projectId: noText.id } } });
+  await db.draft.deleteMany({ where: { projectId: noText.id } });
+  const ok = await part(a.id, { day: 1 });
+  assert.deepEqual(await ids(a.id), [ok.id]);
+});
+
 const wantOf = async (accountId: string) => {
   const open = await keepInProgress(accountId);
   assert.ok(open);

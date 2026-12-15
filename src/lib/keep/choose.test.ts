@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { asVideoChoice, startsWithKeep } from "./choose";
 
-test("old story and talk links go to the keep start", () => {
+test("story and talk links, old or new, open the /video list", () => {
   assert.equal(startsWithKeep("story", null), true);
   assert.equal(startsWithKeep("talk", null), true);
   assert.equal(startsWithKeep(null, "pictures"), true);
@@ -16,7 +16,7 @@ test("clips and unknown links are not redirected", () => {
   assert.equal(startsWithKeep("clips", "pictures"), false);
 });
 
-test("stop-and-start / old login choice: story and talk go to keep, clips do not", () => {
+test("stop-and-start / old login choice: story and talk open the /video list, clips do not", () => {
   // stopAndStart passes (service, null); afterLogin passes (svc || null, svc ? null : kind)
   assert.equal(startsWithKeep("story", null), true);
   assert.equal(startsWithKeep("talk", null), true);

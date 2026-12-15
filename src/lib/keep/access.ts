@@ -19,6 +19,8 @@ export type KeepItem = {
   rootId: string;
   tellings: { id: string; mime: string }[];
   paragraphs: string[];
+  /** an approved text exists (keepToVideo refuses a part without one) */
+  hasText: boolean;
 };
 
 /**
@@ -63,6 +65,7 @@ export async function keepList(accountId: string, opts: { forFamily: boolean }):
       rootId: seriesRoot(p),
       tellings: p.tellings.map((t) => ({ id: t.id, mime: t.audioMime ?? "audio/webm" })),
       paragraphs: d?.paragraphs.map((x) => x.text) ?? [],
+      hasText: !!d,
     };
   });
 }

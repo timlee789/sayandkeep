@@ -44,7 +44,7 @@ async function NewInner({ searchParams }: { searchParams: Promise<{ service?: st
               className="k-btn k-white"
               label="그만두고 새로 시작"
               title="쓰던 이야기를 그만둘까요?"
-              body={fromKeep ? "지금 쓰던 영상을 그만두면, 보관함에서 영상을 다시 고르실 수 있어요." : picked ? `그만둔 이야기는 내 영상에 남아요. 새로 ‘${picked.name}’을 시작해요.` : "그만둔 이야기는 내 영상에 남아요."}
+              body={fromKeep ? "지금 쓰던 영상을 그만두면, 이야기를 다시 고르실 수 있어요." : picked ? `그만둔 이야기는 내 영상에 남아요. 새로 ‘${picked.name}’을 시작해요.` : "그만둔 이야기는 내 영상에 남아요."}
               yes={fromKeep ? "네, 그만둘게요" : "네, 새로 시작할게요"}
               no="아니요"
               action={stopAndStart.bind(null, draft.id, picked?.id ?? null)}

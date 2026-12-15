@@ -39,7 +39,7 @@ async function PickInner({ searchParams }: { searchParams: Search }) {
       )}
       {list.length > 0 && (
         <>
-          <h2 style={{ marginTop: 24, fontWeight: 800 }}>저장한 이야기</h2>
+          <h2 className="k-vsub">저장한 이야기</h2>
           {list.map((x) => (
             <article key={x.id} className="k-kcard">
               <h3 className="k-kcard-title">

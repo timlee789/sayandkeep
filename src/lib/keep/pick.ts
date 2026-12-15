@@ -18,6 +18,6 @@ export async function pickList(accountId: string): Promise<PickItem[]> {
   const parts = new Map<string, number>();
   for (const x of all) parts.set(x.rootId, (parts.get(x.rootId) ?? 0) + 1);
   return all
-    .filter((x) => x.status === KEPT && fitsVideo(x.seconds, x.paragraphs))
+    .filter((x) => x.status === KEPT && x.hasText && fitsVideo(x.seconds, x.paragraphs))
     .map((x) => ({ id: x.id, title: x.title, part: parts.get(x.rootId)! > 1 ? x.part : null, keptAt: x.keptAt, seconds: x.seconds }));
 }
