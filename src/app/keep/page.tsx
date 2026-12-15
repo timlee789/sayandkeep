@@ -203,7 +203,7 @@ function PartChanges({ x, one }: { x: KeepItem; one: boolean }) {
         className="k-kcard-del"
         label={one ? "이 이야기 지우기" : `${x.part}편 지우기`}
         title={one ? "이 이야기를 지울까요?" : `${x.part}편을 지울까요?`}
-        body={`보관함과 가족 화면에서 사라져요.${one || x.part === 1 ? " 이번 달 이야기 수에는 그대로 세어요." : ""}`} /* Tim 2026-12-15: no "보관해요" */
+        body={`녹음과 글이 모두 지워져요. 지우면 되살릴 수 없어요.${one || x.part === 1 ? " 이번 달 이야기 수에는 그대로 세어요." : ""}`}
         yes="네, 지울게요"
         no="그대로 둘게요"
         action={hideKeep.bind(null, x.id)}

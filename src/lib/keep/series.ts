@@ -9,10 +9,19 @@ export const BUSY = "말씀하시던 이야기가 있어요. 그 이야기를 �
 /** Part 1's id: a part 2/3 points at it (keepSeriesId), part 1 is its own root. */
 export const seriesRoot = (p: { id: string; keepSeriesId: string | null }): string => p.keepSeriesId ?? p.id;
 
-/** Title of the series: part 1's latest approved Draft, else "나의 이야기". */
+/**
+ * Title of the series: part 1's latest approved Draft; when part 1 has none (erased: its drafts are deleted), the newest
+ * approved Draft title among the title's other parts; else "나의 이야기". renameKeep gives all parts the same title.
+ */
 export async function seriesTitle(rootId: string): Promise<string> {
   const d = await db.draft.findFirst({ where: { projectId: rootId, status: "approved" }, orderBy: { version: "desc" }, select: { title: true } });
-  return d?.title.trim() || "나의 이야기";
+  if (d?.title.trim()) return d.title.trim();
+  const others = await db.draft.findMany({
+    where: { status: "approved", project: { keepSeriesId: rootId, service: KEEP } },
+    orderBy: { createdAt: "desc" },
+    select: { title: true },
+  });
+  return others.find((x) => x.title.trim())?.title.trim() || "나의 이야기";
 }
 
 /** All parts of the title, part 1 first. */

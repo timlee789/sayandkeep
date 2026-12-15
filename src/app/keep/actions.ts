@@ -65,10 +65,12 @@ export async function setFamilyHidden(id: string, hidden: boolean) {
   refresh();
 }
 
-/** [지우기]: off the shelf (hiddenAt). The files stay, and the story still counts for the month. */
+/** [지우기]: really deletes the story (erase.ts). The empty row stays, so the story still counts for the month. */
 export async function hideKeep(id: string) {
-  await mine(id);
-  await db.project.update({ where: { id }, data: { hiddenAt: new Date() } });
+  const p = await mine(id);
+  if (!p.accountId) throw new Error("이 이야기를 찾지 못했어요.");
+  const { eraseStory } = await import("@/lib/erase");
+  await eraseStory(p.accountId, id, "keep");
   refresh();
 }
 

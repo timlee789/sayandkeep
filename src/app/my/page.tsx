@@ -276,7 +276,7 @@ function Row7({ p, pilot = false }: { p: P; pilot?: boolean }) {
   );
 }
 
-/** Tim 2026-12-12: [지우기] — only on a story not paid for, or canceled. Asks once; the story is kept on the server. */
+/** Tim 2026-12-12: [지우기] — only on a story not paid for, or canceled. Asks once; then the story is really deleted (erase.ts). */
 function Hide({ p }: { p: P }) {
   if (!canHide(p)) return null;
   return (
@@ -284,7 +284,7 @@ function Hide({ p }: { p: P }) {
       className="k-tlink k-hide"
       label="지우기"
       title="이 이야기를 지울까요?"
-      body="목록에서 사라져요." /* Tim 2026-12-15: no "담당자가 보관해요" */
+      body="녹음과 글이 모두 지워져요. 지우면 되살릴 수 없어요."
       yes="네, 지울게요"
       no="그대로 둘게요"
       action={hideMine.bind(null, p.id)}

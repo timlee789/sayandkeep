@@ -168,7 +168,7 @@ export async function continueStory(projectId: string) {
   redirect(await linkFor(a.id, p.id));
 }
 
-/** Tim 2026-12-12: 내 영상 [지우기] — an unpaid or canceled story off the list (kept on the server). */
+/** Tim 2026-12-12: 내 영상 [지우기] — an unpaid or canceled story, really deleted. */
 export async function hideMine(projectId: string) {
   const a = await needAccount();
   await hideStory(a.id, projectId);

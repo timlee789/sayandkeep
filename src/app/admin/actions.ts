@@ -119,7 +119,7 @@ export async function createProject(_prev: CreateResult, formData: FormData): Pr
 export async function unhideProject(projectId: string) {
   await requireAdmin();
   const { unhideStory } = await import("@/lib/customer");
-  await unhideStory(projectId);
+  if (!(await unhideStory(projectId))) throw new Error("지운 이야기는 되살릴 수 없어요.");
   refresh();
 }
 

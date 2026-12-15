@@ -441,24 +441,25 @@ export async function emptyDraft(projectId: string, client: DbClient = db) {
 export const canHide = (p: { paidAt: Date | null; canceledAt: Date | null }) => !p.paidAt || Boolean(p.canceledAt);
 
 /**
- * [지우기]: the story leaves 내 영상. Nothing is deleted — its words and recordings stay, and Tim can bring it back
- * (admin, unhideStory). An unpaid one is also put aside, so it is not "the story being written" any more.
+ * [지우기] on 내 영상 (Tim 2026-12-15): really deletes the story (recordings, words, pictures, files), see erase.ts.
+ * Only what canHide allows; anything else throws. Pressed twice: the second call does nothing.
+ * erase.ts imports canHide from here, so it is loaded lazily (no import cycle).
  */
 export async function hideStory(accountId: string, projectId: string) {
-  const now = new Date();
-  const n = await db.project.updateMany({
-    where: { id: projectId, accountId, hiddenAt: null, OR: [{ paidAt: null }, { canceledAt: { not: null } }] },
-    data: { hiddenAt: now },
-  });
-  if (!n.count) return;
-  await db.project.updateMany({ where: { id: projectId, paidAt: null, stoppedAt: null }, data: { stoppedAt: now } });
-  await logEvent(projectId, "story_hidden");
+  const { eraseStory } = await import("./erase");
+  await eraseStory(accountId, projectId, "my");
 }
 
-/** Tim (admin): show a story the customer took off 내 영상 again. An unpaid one comes back as 쉬는 이야기. */
-export async function unhideStory(projectId: string) {
-  const n = await db.project.updateMany({ where: { id: projectId, hiddenAt: { not: null } }, data: { hiddenAt: null } });
+/**
+ * Tim (admin): show a story the customer took off 내 영상 again. An erased story cannot come back: returns false and
+ * changes nothing. An unpaid one comes back as 쉬는 이야기.
+ */
+export async function unhideStory(projectId: string): Promise<boolean> {
+  const p = await db.project.findUnique({ where: { id: projectId }, select: { erasedAt: true } });
+  if (!p || p.erasedAt) return false;
+  const n = await db.project.updateMany({ where: { id: projectId, erasedAt: null, hiddenAt: { not: null } }, data: { hiddenAt: null } });
   if (n.count) await logEvent(projectId, "story_unhidden");
+  return true;
 }
 
 /** [그만두고 새로 시작]: the story being written is put aside (kept, not deleted), and a new one starts. */

@@ -67,11 +67,15 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
         <p className="text-stone-500">
           {project.stage}단계 · {statusLabel(project.status)} · 만든 날 {when(project.createdAt)}
         </p>
-        {project.hiddenAt && (
-          <form action={unhideProject.bind(null, project.id)} className="mt-2 flex flex-wrap items-center gap-3 rounded-xl bg-stone-100 p-3 text-sm">
-            <span>고객이 {when(project.hiddenAt)}에 「내 영상」에서 지웠어요 (말씀·녹음은 그대로 있어요).</span>
-            <button className="rounded-lg bg-white px-3 py-1 font-semibold ring-1 ring-stone-300">다시 보이게</button>
-          </form>
+        {project.erasedAt ? (
+          <p className="mt-2 rounded-xl bg-stone-100 p-3 text-sm">고객이 {when(project.erasedAt)}에 지웠어요. 녹음과 글은 모두 지워졌고 되살릴 수 없어요.</p>
+        ) : (
+          project.hiddenAt && (
+            <form action={unhideProject.bind(null, project.id)} className="mt-2 flex flex-wrap items-center gap-3 rounded-xl bg-stone-100 p-3 text-sm">
+              <span>고객이 {when(project.hiddenAt)}에 「내 영상」에서 지웠어요 (말씀·녹음은 그대로 있어요).</span>
+              <button className="rounded-lg bg-white px-3 py-1 font-semibold ring-1 ring-stone-300">다시 보이게</button>
+            </form>
+          )
         )}
         {subject && (
           <div className="mt-3 space-y-2">

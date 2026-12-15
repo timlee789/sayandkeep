@@ -177,3 +177,29 @@ test("startNextPart refuses while another story is being told", async () => {
   // and part 2 being told blocks another title's next part
   assert.deepEqual(await startNextPart(a.id, other.id), { error: BUSY });
 });
+
+test("seriesTitle keeps the title after part 1 is erased", async () => {
+  const { eraseStory } = await import("../erase");
+  const a = await newAccount();
+  const p1 = await part(a.id, { title: "부산 피난길" });
+  await part(a.id, { root: p1.id, part: 2, title: "부산 피난길" });
+  assert.equal(await seriesTitle(p1.id), "부산 피난길");
+  await eraseStory(a.id, p1.id, "keep");
+  assert.equal(await db.draft.count({ where: { projectId: p1.id } }), 0);
+  assert.equal(await seriesTitle(p1.id), "부산 피난길");
+  const lone = await part(a.id, {});
+  assert.equal(await seriesTitle(lone.id), "나의 이야기");
+});
+
+test("startNextPart from part 2 still works after part 1 is erased", async () => {
+  const { eraseStory } = await import("../erase");
+  const a = await newAccount();
+  const p1 = await part(a.id, { title: "부산 피난길" });
+  const p2 = await part(a.id, { root: p1.id, part: 2, title: "부산 피난길" });
+  await eraseStory(a.id, p1.id, "keep");
+  const r = await startNextPart(a.id, p2.id);
+  assert.ok("link" in r && r.link.startsWith("/p/"));
+  const p3 = await db.project.findFirstOrThrow({ where: { accountId: a.id, keepPart: 3 } });
+  assert.equal(p3.keepSeriesId, p1.id);
+  assert.equal(p3.topic, "부산 피난길");
+});
