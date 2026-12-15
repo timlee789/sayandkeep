@@ -271,7 +271,8 @@ export async function eraseCopies(projectId: string, backupRunning?: () => Promi
   if (!p.erasedAt) throw new Error("erase: the story is not marked erased");
   // loaded here: the site's [지우기] imports this file and needs none of it
   const story = { code: p.code, createdAt: p.createdAt, erasedAt: p.erasedAt };
-  const { deleteBackupCopies, deleteMacCopies, deletePcCopies, deleteWorkCopies } = await import("./storyCopies");
+  const { checkCopiesAllowed, deleteBackupCopies, deleteMacCopies, deletePcCopies, deleteWorkCopies } = await import("./storyCopies");
+  await checkCopiesAllowed(); // a development database: never the real drives, and nothing half done
   await deleteMacCopies(projectId);
   const { runs, requests, left } = await deleteWorkCopies(story);
   const backup = await deleteBackupCopies(story, backupRunning);

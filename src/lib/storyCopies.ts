@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
-import { access, lstat, readdir, rm, rmdir, stat } from "node:fs/promises";
+import { access, lstat, readdir, realpath, rm, rmdir, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { COMFY_INPUT_WIN, WORK, requestName, sendJob } from "./relay";
+import { isRemoteDb } from "./keep/store";
+import { COMFY_INPUT_WIN, WORK, WORK_DRIVE, requestName, sendJob } from "./relay";
 import { workDirPath } from "./clips/media";
 
 /**
@@ -17,6 +18,8 @@ import { workDirPath } from "./clips/media";
  * customers' on the same drive. Two rules keep other files safe: only the exact name shapes our own code writes, and
  * nothing from before this story was made or from long after it was erased. Everything else in the folders stays
  * (counted in `left`).
+ * And a worker on a development database never deletes on the real drives or the PC (refuseRealDrives): it needs
+ * WORK_ROOT and WORK_BACKUP_ROOT set to other folders.
  * Not here: the export packages (a folder name Tim types; erase.ts cleared exportedTo) and _library, _tests, _design.
  */
 
@@ -31,6 +34,36 @@ export type ErasedStory = { code: string; createdAt: Date; erasedAt: Date };
 
 /** The time this story's files can have: nothing outside it is touched. */
 const timesOf = (story: ErasedStory) => ({ since: story.createdAt.getTime() - SLACK_MS, until: story.erasedAt.getTime() + AFTER_MS });
+
+/** Where backup_work.sh keeps Work_Backup/ (the mirror) and Work_Backup_History/<YYYY-MM-DD>/ (30 days). */
+const BACKUP_DRIVE = "/Volumes/Vlog-1/Back UP";
+const BACKUP_ROOT = () => process.env.WORK_BACKUP_ROOT || BACKUP_DRIVE;
+
+/**
+ * A development database has the same codes as the customers': its erases may not touch the real drives. True unless
+ * the database is remote, or `root` (the environment's) is set to a folder outside both drives. The names are compared
+ * without case, as the drives do.
+ */
+export function realDriveRefused(databaseUrl: string | undefined, root: string | undefined): boolean {
+  if (isRemoteDb(databaseUrl)) return false;
+  if (!root) return true;
+  const dir = path.resolve(root).toLowerCase() + path.sep;
+  return [WORK_DRIVE, BACKUP_DRIVE].some((drive) => dir.startsWith(drive.toLowerCase() + path.sep));
+}
+
+/** Throws when this database's erases may not delete there. The PC's job goes by WORK_ROOT (its inbox is on Work). */
+async function refuseRealDrives(...names: ("WORK_ROOT" | "WORK_BACKUP_ROOT")[]) {
+  for (const name of names) {
+    const root = process.env[name];
+    const real = root && (await realpath(root).catch(() => root)); // a link to the real drive is the real drive
+    for (const r of [root, real]) {
+      if (realDriveRefused(process.env.DATABASE_URL, r)) throw new Error(`a development database may not delete on the real drives: set ${name} to another folder`);
+    }
+  }
+}
+
+/** Before the first delete of an erase (erase.ts eraseCopies), so that nothing is half done. */
+export const checkCopiesAllowed = () => refuseRealDrives("WORK_ROOT", "WORK_BACKUP_ROOT");
 
 const listDir = async (dir: string) => {
   try {
@@ -134,7 +167,7 @@ async function deleteFrom(base: string, story: ErasedStory, backup: boolean) {
           if (mine(at)) {
             await drop(...dir, e.name, f.name);
             if (!isCompanion(f.name)) runs++;
-          } else left++;
+          } else if (!isCompanion(f.name)) left++;
         }
         await dropEmpty(dir, e.name);
         continue;
@@ -143,7 +176,7 @@ async function deleteFrom(base: string, story: ErasedStory, backup: boolean) {
       if (mine(at)) {
         await drop(...dir, e.name);
         if (!isCompanion(e.name)) runs++;
-      } else left++;
+      } else if (!isCompanion(e.name)) left++;
     }
     await dropEmpty(root, code);
   }
@@ -155,6 +188,7 @@ async function deleteFrom(base: string, story: ErasedStory, backup: boolean) {
  * result would come after us): the worker tries again later. The pending requests are taken out first.
  */
 export async function deleteWorkCopies(story: ErasedStory) {
+  await refuseRealDrives("WORK_ROOT");
   if (!SAFE.test(story.code)) throw new Error("odd project code");
   await access(path.join(WORK(), "10_Projects", "5_SayAndKeep")).catch(() => {
     throw new Error("the Work drive is not here");
@@ -164,34 +198,37 @@ export async function deleteWorkCopies(story: ErasedStory) {
   return counts;
 }
 
-/** Where backup_work.sh keeps Work_Backup/ (the mirror) and Work_Backup_History/<YYYY-MM-DD>/ (30 days). */
-const BACKUP_ROOT = () => process.env.WORK_BACKUP_ROOT || "/Volumes/Vlog-1/Back UP";
+/** In a list of command lines: the backup script, or its rsync still going without it. */
+export const backupInPs = (ps: string) => ps.split("\n").some((l) => l.includes("backup_work.sh") || (l.includes("rsync") && l.includes("Work_Backup")));
 
 /** Is the Work drive's backup running on this Mac now? Throws when that cannot be found out. */
 export async function isBackupRunning(): Promise<boolean> {
   const { stdout } = await promisify(execFile)("/bin/ps", ["-axww", "-o", "command="], { maxBuffer: 64 * 1024 * 1024 });
-  return stdout.includes("backup_work.sh");
+  return backupInPs(stdout);
 }
 
 /**
  * The Work drive's backup, after deleteWorkCopies (or the next backup would bring the files back). Throws when the
- * backup drive is not here or the backup is running (it moves files from the mirror to the history while we look):
+ * backup drive is not here (or has no mirror of our folder, or no history) or the backup is running (it moves files from the mirror to the history while we look):
  * the worker tries again later. The mirror goes first, as that is the way the files move.
  */
 export async function deleteBackupCopies(story: ErasedStory, running: () => Promise<boolean> = isBackupRunning) {
+  await refuseRealDrives("WORK_BACKUP_ROOT");
   if (!SAFE.test(story.code)) throw new Error("odd project code");
   const root = BACKUP_ROOT();
   const history = path.join(root, "Work_Backup_History");
   const checkReady = async () => {
-    if (!(await realDir(root, "Work_Backup"))) throw new Error("the Work backup drive is not here");
+    const whole = (await realDir(root, "Work_Backup", "10_Projects", "5_SayAndKeep")) && (await realDir(history));
+    if (!whole) throw new Error("the Work backup drive is not here, or not whole");
     if (await running()) throw new Error("the Work backup is running");
   };
   await checkReady();
-  const total = { runs: 0, requests: 0, roots: 0 };
+  const total = { runs: 0, requests: 0, left: 0, roots: 0 };
   const clean = async (base: string) => {
-    const { runs, requests } = await deleteFrom(base, story, true);
+    const { runs, requests, left } = await deleteFrom(base, story, true);
     total.runs += runs;
     total.requests += requests;
+    total.left += left;
     total.roots++;
   };
   await clean(path.join(root, "Work_Backup"));
@@ -205,6 +242,7 @@ export async function deleteBackupCopies(story: ErasedStory, running: () => Prom
 
 /** The PC: a job that runs when it is on (as photoGone.ts). Only files directly in the two folders. */
 export async function deletePcCopies(story: ErasedStory) {
+  await refuseRealDrives("WORK_ROOT");
   const { code } = story;
   if (!SAFE.test(code)) throw new Error("odd project code");
   const times = timesOf(story);

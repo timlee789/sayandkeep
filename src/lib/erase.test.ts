@@ -24,7 +24,7 @@ import { keepToVideo } from "./keep/toVideo";
 import { eraseContent, eraseCopies as eraseCopiesNow, eraseCopiesWanted, eraseStory, eraseUnfinished, removeStored } from "./erase";
 import { deletePhotoCopies } from "./photoGone";
 import { WORK } from "./relay";
-import { deleteBackupCopies, isBackupRunning } from "./storyCopies";
+import { backupInPs, deleteBackupCopies, deletePcCopies, deleteWorkCopies, isBackupRunning, realDriveRefused } from "./storyCopies";
 
 // Every file goes to a throw-away folder: no R2, no Blob.
 const dir = mkdtempSync(path.join(os.tmpdir(), "erase-test-"));
@@ -363,7 +363,8 @@ const BACKUP = process.env.WORK_BACKUP_ROOT!;
 /** An empty Work drive (and an empty backup) with the folders the relay and the PC's job runner use. */
 async function workDrive() {
   await rm(BACKUP, { recursive: true, force: true });
-  mkdirSync(path.join(BACKUP, "Work_Backup"), { recursive: true });
+  mkdirSync(path.join(BACKUP, "Work_Backup", "10_Projects", "5_SayAndKeep"), { recursive: true });
+  mkdirSync(path.join(BACKUP, "Work_Backup_History"), { recursive: true });
   await rm(WORK(), { recursive: true, force: true });
   mkdirSync(RUNS(), { recursive: true });
   for (const a of ["Relay", "Jobs"]) for (const b of ["inbox", "running", "done", "out"]) mkdirSync(path.join(WORK(), "30_Workflows", a, b), { recursive: true });
@@ -653,8 +654,8 @@ test("eraseCopies deletes this story's files from the backup's mirror and every 
   for (const f of stay) assert.equal(existsSync(f), true, f);
   const [done, ...more] = await doneEvents(id);
   assert.equal(more.length, 0);
-  // per root: 5 in _ai_runs, 7 in Relay and Jobs; companions are not counted
-  assert.deepEqual((done.detail as { backup: unknown }).backup, { runs: 15, requests: 21, roots: 3 });
+  // per root: 5 in _ai_runs, 7 in Relay and Jobs, 5 left in _ai_runs/<CODE>; companions are not counted
+  assert.deepEqual((done.detail as { backup: unknown }).backup, { runs: 15, requests: 21, left: 15, roots: 3 });
   // again (a retry after a later part failed): nothing left to find, no error
   await eraseCopies(id);
   for (const f of stay) assert.equal(existsSync(f), true, f);
@@ -686,7 +687,7 @@ test("backup: links are not followed, odd folder names are left, a dated folder 
   await eraseCopies(id);
   for (const f of stay) assert.equal(existsSync(f), true, f);
   const [done] = await doneEvents(id);
-  assert.deepEqual((done.detail as { backup: unknown }).backup, { runs: 0, requests: 0, roots: 3 });
+  assert.deepEqual((done.detail as { backup: unknown }).backup, { runs: 0, requests: 0, left: 0, roots: 3 });
 });
 
 test("backup drive missing or not holding the backup: not done, the PC is not asked, and a later try finishes", async () => {
@@ -700,7 +701,14 @@ test("backup drive missing or not holding the backup: not done, the PC is not as
   await assert.rejects(eraseCopies(id), /backup drive/);
   assert.equal((await doneEvents(id)).length, 0);
   assert.deepEqual(jobsSent(), []);
-  mkdirSync(path.join(BACKUP, MIRROR));
+  mkdirSync(path.join(BACKUP, MIRROR)); // an empty mirror
+  mkdirSync(path.join(BACKUP, "Work_Backup_History"));
+  await assert.rejects(eraseCopies(id), /backup drive/);
+  mkdirSync(path.join(BACKUP, MIRROR, HOME), { recursive: true });
+  await rm(path.join(BACKUP, "Work_Backup_History"), { recursive: true }); // no history
+  await assert.rejects(eraseCopies(id), /backup drive/);
+  assert.equal((await doneEvents(id)).length, 0);
+  mkdirSync(path.join(BACKUP, "Work_Backup_History"));
   await eraseCopies(id);
   assert.equal((await doneEvents(id)).length, 1);
 });
@@ -717,6 +725,84 @@ test("backup running: nothing in it is touched and the erase is not done; starte
   assert.deepEqual(jobsSent(), []);
   await eraseCopies(id);
   assert.equal((await doneEvents(id)).length, 1);
+});
+
+test("backup: the history folder itself is not followed when it is a link", async () => {
+  await workDrive();
+  const { id, code } = await erasedVideo();
+  const f = back("elsewhere", "2026-12-10", HOME, "_ai_runs", code, "clip_inputs", `${code}-S01-${Date.now()}.png`);
+  await rm(path.join(BACKUP, "Work_Backup_History"), { recursive: true });
+  symlinkSync(path.join(BACKUP, "elsewhere"), path.join(BACKUP, "Work_Backup_History"));
+  await assert.rejects(eraseCopies(id), /backup drive/);
+  assert.equal(existsSync(f), true);
+  assert.equal((await doneEvents(id)).length, 0);
+});
+
+test("backupInPs: the script, or an rsync of its own left behind", () => {
+  const dst = "/Volumes/Vlog-1/Back UP/Work_Backup/";
+  assert.equal(backupInPs("/sbin/launchd\n/bin/bash /Volumes/work/30_Workflows/Scripts/backup_work.sh\n"), true);
+  assert.equal(backupInPs(`/sbin/launchd\nrsync -rt --delete --stats /Volumes/work/ ${dst}\n`), true);
+  assert.equal(backupInPs(`/usr/libexec/rsync/rsync.openrsync --server . ${dst}\n`), true);
+  assert.equal(backupInPs(`rsync -a /a/ /b/\nls ${dst}\n`), false); // not on one line
+  assert.equal(backupInPs("/sbin/launchd\n"), false);
+});
+
+test("realDriveRefused: only a remote database may delete on the real drives", () => {
+  const local = "postgresql://localhost:5432/sayandkeep";
+  const remote = "postgresql://u@ep-x.us-east-1.aws.neon.tech/db";
+  for (const root of [undefined, "", "/Volumes/work", "/Volumes/work/", "/volumes/Work", "/Volumes/x/../work", "/Volumes/work/_tests", "/Volumes/Vlog-1/Back UP", "/Volumes/Vlog-1/Back UP/"]) {
+    assert.equal(realDriveRefused(local, root), true, String(root));
+    assert.equal(realDriveRefused(undefined, root), true, String(root));
+    assert.equal(realDriveRefused(remote, root), false, String(root));
+  }
+  assert.equal(realDriveRefused(local, "/tmp/work"), false);
+  assert.equal(realDriveRefused(local, "/Volumes/workshop"), false);
+});
+
+// The code is an odd one in these two: should the guard ever fail, the next check refuses before any drive is touched.
+test("a local database: the Work, backup and PC deletes each refuse the real drives", async () => {
+  const now = new Date();
+  const story = { code: "../x", createdAt: now, erasedAt: now };
+  const { WORK_ROOT, WORK_BACKUP_ROOT } = process.env;
+  const link = path.join(dir, "_link");
+  symlinkSync("/Volumes/work", link); // a link to the real drive is the real drive
+  try {
+    for (const root of [undefined, "/Volumes/work", ...(existsSync("/Volumes/work") ? [link] : [])]) {
+      if (root) process.env.WORK_ROOT = root;
+      else delete process.env.WORK_ROOT;
+      await assert.rejects(deleteWorkCopies(story), /development database/);
+      await assert.rejects(deletePcCopies(story), /development database/);
+    }
+    for (const root of [undefined, "/Volumes/Vlog-1/Back UP"]) {
+      if (root) process.env.WORK_BACKUP_ROOT = root;
+      else delete process.env.WORK_BACKUP_ROOT;
+      await assert.rejects(deleteBackupCopies(story, idle), /development database/);
+    }
+  } finally {
+    Object.assign(process.env, { WORK_ROOT, WORK_BACKUP_ROOT });
+    await rm(link);
+  }
+});
+
+test("a local database: eraseCopies refuses before its first delete when either root is the real one", async () => {
+  await workDrive();
+  const { id } = await erasedVideo();
+  await db.project.update({ where: { id }, data: { code: `../x/${Date.now()}` } });
+  const onMac = path.join(process.env.CLIPS_WORK_DIR!, id, "x");
+  mkdirSync(path.dirname(onMac), { recursive: true });
+  writeFileSync(onMac, "x");
+  for (const name of ["WORK_ROOT", "WORK_BACKUP_ROOT"]) {
+    const before = process.env[name];
+    delete process.env[name];
+    try {
+      await assert.rejects(eraseCopies(id), /development database/);
+    } finally {
+      process.env[name] = before;
+    }
+    assert.equal(existsSync(onMac), true, name);
+  }
+  assert.deepEqual(jobsSent(), []);
+  assert.equal((await doneEvents(id)).length, 0);
 });
 
 test("backup drive pulled out halfway: an empty look is not a finished erase", async () => {

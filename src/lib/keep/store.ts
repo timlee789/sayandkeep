@@ -103,11 +103,14 @@ export async function keepLoad(key: string): Promise<Buffer> {
   return readFile(path.join(diskRoot(), key));
 }
 
+/** The customers' (production) database, not a development one on this machine. */
+export const isRemoteDb = (databaseUrl: string | undefined) => /neon|vercel/i.test(databaseUrl ?? "");
+
 /**
  * A remote (production) database with no keep bucket settings: the recordings are in R2, where this machine cannot
  * reach them, and deleting on the local disk would look like success.
  */
-export const keepKeysMissing = (databaseUrl: string | undefined, keys: boolean) => !keys && /neon|vercel/i.test(databaseUrl ?? "");
+export const keepKeysMissing = (databaseUrl: string | undefined, keys: boolean) => !keys && isRemoteDb(databaseUrl);
 
 /** Delete a stored file (the customer erased the story). A file that is already gone is not an error. */
 export async function keepRemove(key: string): Promise<void> {

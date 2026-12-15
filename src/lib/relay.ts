@@ -11,7 +11,8 @@ import path from "node:path";
  *   30_Workflows/Jobs/inbox/<name>.ps1    → Jobs/out/<name>.log  (last line EXITCODE=0)
  */
 
-export const WORK = () => path.resolve(process.env.WORK_ROOT || "/Volumes/work");
+export const WORK_DRIVE = "/Volumes/work";
+export const WORK = () => path.resolve(process.env.WORK_ROOT || WORK_DRIVE);
 const RELAY = () => path.join(WORK(), "30_Workflows", "Relay");
 const JOBS = () => path.join(WORK(), "30_Workflows", "Jobs");
 export const COMFY_INPUT_WIN = "C:\\ComfyUI_windows_portable\\ComfyUI\\input";
