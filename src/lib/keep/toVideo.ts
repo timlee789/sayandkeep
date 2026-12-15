@@ -51,6 +51,8 @@ export async function keepVideoState(
   if (kept.status !== KEPT) return { ok: false, reason: "not_kept" };
   const [recorded, text] = await Promise.all([storySeconds(keptId), keptText(keptId)]);
   if (!fitsVideo(recorded, text?.paragraphs.map((p) => p.text) ?? [])) return { ok: false, reason: "long" };
+  // keepToVideo refuses a part without an approved text: do not offer a button that fails
+  if (!text) return { ok: false, reason: "missing" };
   const videos = (await copiesOf(keptId)).map((v) => ({ id: v.id, service: v.service ?? "", paid: v.paidAt !== null, delivered: v.status === "delivered" }));
   return { ok: true, videos };
 }

@@ -61,12 +61,14 @@ export function KeepVideos() {
           const yt = sampleYoutube(s.id);
           return (
             <li key={s.id} className={`hv-vid hv-svc ${s.id}`} data-svc={s.id}>
-              <span className="hv-vic">
-                <Svg>{look.icon}</Svg>
-              </span>
-              <span className="hv-vt">
-                <b>{s.name}</b>
-                <span>{s.makeup}</span>
+              <span className="hv-vrow">
+                <span className="hv-vic">
+                  <Svg>{look.icon}</Svg>
+                </span>
+                <span className="hv-vt">
+                  <b>{s.name}</b>
+                  <span>{s.makeup}</span>
+                </span>
               </span>
               {(s.sample || yt) && (
                 <SamplePop name={s.name} youtube={yt} video={s.sample?.video ?? null} poster={s.sample?.img} className="hv-vthumb" label={`${s.name} 견본 보기`}>

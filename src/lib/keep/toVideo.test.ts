@@ -183,6 +183,14 @@ test("toVideo refuses a part over 10 minutes", async () => {
   assert.deepEqual(await keepVideoState(account.id, kept), { ok: false, reason: "long" });
 });
 
+test("a part without an approved text is not offered: keepVideoState says missing, as keepToVideo refuses it", async () => {
+  const { account, kept } = await keptPart();
+  await db.draftParagraph.deleteMany({ where: { draft: { projectId: kept } } });
+  await db.draft.deleteMany({ where: { projectId: kept } });
+  assert.deepEqual(await keepVideoState(account.id, kept), { ok: false, reason: "missing" });
+  assert.deepEqual(await keepToVideo(account.id, kept, "talk", null), { error: "이 이야기를 찾을 수 없어요." });
+});
+
 // A fast speaker: 590 s of recordings (within the 10-minute part) but a text that reads 700 s at 5 syllables a second.
 const FAST = "가".repeat(3489); // + the 11 syllables of the second paragraph = 3,500 syllables = 700 s
 
