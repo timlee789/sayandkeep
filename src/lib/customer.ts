@@ -311,19 +311,24 @@ export async function applyAddon(paymentId: string, method: string) {
   return p.id;
 }
 
+/** The database, or a transaction of it (keep/toVideo.ts makes a video copy inside one). */
+export type DbClient = Omit<typeof db, "$connect" | "$disconnect" | "$on" | "$transaction" | "$extends">;
+
 /** A new story (project) for this account, like the admin "새 이야기". */
 export async function createStory(accountId: string, extra: {
     videoKind?: VideoKind; targetSec?: number; aiImageMax?: number; aiVideoMax?: number;
     /** keep stories: set in the same write as the create, so a unique violation leaves nothing behind */
-    service?: string; steps7?: boolean; status?: string; paidAt?: Date; look?: null; layoutC?: boolean; topic?: string; keepSeriesId?: string; keepPart?: number;
-  } = {}) {
-  const account = await db.account.findUniqueOrThrow({ where: { id: accountId } });
-  const template = await db.guideTemplate.findFirst({
+    service?: string; steps7?: boolean; status?: string; paidAt?: Date; look?: string | null; layoutC?: boolean; topic?: string; keepSeriesId?: string; keepPart?: number;
+    /** video copies of a kept part (keep/toVideo.ts) */
+    keepFromId?: string; textMode?: string; stage?: number; tellerGender?: string | null;
+  } = {}, client: DbClient = db) {
+  const account = await client.account.findUniqueOrThrow({ where: { id: accountId } });
+  const template = await client.guideTemplate.findFirst({
     where: { status: "active" },
     orderBy: [{ caseType: "asc" }, { version: "desc" }],
   });
-  const count = await db.project.count();
-  return db.project.create({
+  const count = await client.project.count();
+  return client.project.create({
     data: {
       code: `C${String(count + 1).padStart(2, "0")}`,
       flow: "v9",
@@ -391,8 +396,8 @@ export async function paymentByChildToken(token: string) {
 export const NEEDS_YOU = ["reading", "pictures_review", "video_customer_review", "edit_review", "clips_final_review", "voice_pick", "voice_script", "voice_reading"];
 
 /** The one story still being written (not paid, not canceled, not put aside). */
-export async function openDraft(accountId: string) {
-  return db.project.findFirst({
+export async function openDraft(accountId: string, client: DbClient = db) {
+  return client.project.findFirst({
     where: { accountId, paidAt: null, canceledAt: null, stoppedAt: null, hiddenAt: null, status: { notIn: ["canceled", "delivered", "done"] } },
     orderBy: { updatedAt: "desc" },
   });
@@ -420,14 +425,14 @@ export async function startDraft(accountId: string, kind?: VideoKind, service?: 
 }
 
 /** Nothing said, written, uploaded or decided yet in a story being written. */
-export async function emptyDraft(projectId: string) {
-  const p = await db.project.findUnique({ where: { id: projectId }, select: { status: true, paidAt: true, steps7: true } });
+export async function emptyDraft(projectId: string, client: DbClient = db) {
+  const p = await client.project.findUnique({ where: { id: projectId }, select: { status: true, paidAt: true, steps7: true } });
   if (!p?.steps7 || p.paidAt || (p.status !== "telling" && p.status !== "clips_upload")) return false;
   const [tellings, showings, clips, drafts] = await Promise.all([
-    db.telling.count({ where: { projectId } }),
-    db.showing.count({ where: { projectId } }),
-    db.clip.count({ where: { projectId } }),
-    db.draft.count({ where: { projectId } }),
+    client.telling.count({ where: { projectId } }),
+    client.showing.count({ where: { projectId } }),
+    client.clip.count({ where: { projectId } }),
+    client.draft.count({ where: { projectId } }),
   ]);
   return tellings + showings + clips + drafts === 0;
 }
