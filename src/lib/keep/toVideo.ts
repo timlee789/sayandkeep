@@ -3,8 +3,8 @@ import { createStory, emptyDraft, linkFor, openDraft } from "../customer";
 import { logEvent } from "../flow";
 import { aiLimits, MAX_SCRIPT_SEC, MAX_SEC, MIN_SCRIPT_SEC } from "../price";
 import { loadFile, removeFile, saveFile } from "../storage";
-import { LENGTH_SLACK_SEC, readSeconds, storySeconds } from "../story";
-import { KEEP, KEEP_STORY_MAX_SEC, KEPT, real } from "./rules";
+import { readSeconds, storySeconds } from "../story";
+import { KEEP, KEEP_STORY_MAX_SEC, KEEP_TEXT_MAX_SEC, KEPT, real } from "./rules";
 
 /**
  * 이야기 저장하기 → 영상 (설계 DESIGN-이야기저장하기-영상연결-v1 4·6·8-1): a kept part is copied into a new video story
@@ -21,8 +21,8 @@ const NEED_GENDER = "말씀하신 분을 골라 주세요.";
 
 /** A part longer than this (recordings in total) cannot become a video (old kept stories made before the 10-minute part). */
 const tooLong = (sec: number) => sec > KEEP_STORY_MAX_SEC + 15;
-/** Its text read aloud: the same limit approveText keeps for a 7-step story. */
-const textTooLong = (sec: number) => sec > MAX_SCRIPT_SEC + LENGTH_SLACK_SEC;
+/** Its text read aloud: KEEP_TEXT_MAX_SEC, the limit approveText keeps for a copy (a fast speaker's text may read past 10 minutes). */
+const textTooLong = (sec: number) => sec > KEEP_TEXT_MAX_SEC;
 
 /** The kept part's latest approved text. */
 const keptText = (keptId: string) =>
@@ -85,7 +85,7 @@ export async function keepToVideo(
   ]);
   if (!draft) return { error: NOT_FOUND };
 
-  // the same fit approveText gives a 7-step story
+  // the same fit approveText gives a copy (length capped at 10 minutes)
   const sec = textSeconds(draft);
   if (textTooLong(sec)) return { error: TOO_LONG };
   // 처음 녹음 그대로 is the default when it can be used (ownVoiceAllowed on the copy), as doneTelling does for a voice-told story

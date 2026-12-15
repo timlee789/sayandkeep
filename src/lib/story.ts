@@ -4,6 +4,7 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { db } from "./db";
 import { createStory, openStoryPayment } from "./customer";
+import { KEEP_TEXT_MAX_SEC } from "./keep/rules";
 import { MAX_SCRIPT_SEC, MAX_SEC, MIN_SCRIPT_SEC, aiLimits, lengthFor } from "./price";
 import { claudeModel, describeError, hasClaudeCredentials } from "./ai";
 import { logEvent } from "./flow";
@@ -502,7 +503,8 @@ export async function approveText(projectId: string, kind: "own" | "polished") {
   const sec = readSeconds(paras.map((p) => p.text).join(" "));
   const long = !project.steps7 && sec > project.targetSec + LENGTH_SLACK_SEC;
   // DEC-043: a 7-step story pays by the script length (3 to 10 minutes) — no length question; past 10 minutes it is shortened first
-  if (project.steps7 && sec > MAX_SCRIPT_SEC + LENGTH_SLACK_SEC) throw new Error("영상은 10분까지 만들어요. 글을 조금 줄여 주세요.");
+  // a copy of a kept part (keepFromId) may read up to KEEP_TEXT_MAX_SEC: its recordings were within 10 minutes and the price stops there
+  if (project.steps7 && sec > (project.keepFromId ? KEEP_TEXT_MAX_SEC : MAX_SCRIPT_SEC + LENGTH_SLACK_SEC)) throw new Error("영상은 10분까지 만들어요. 글을 조금 줄여 주세요.");
   const fit = project.steps7 ? { targetSec: Math.min(MAX_SCRIPT_SEC, Math.max(MIN_SCRIPT_SEC, sec)), ...aiLimits(Math.min(MAX_SEC, sec)) } : {};
   await db.$transaction([
     db.draft.updateMany({ where: { projectId, id: { not: draft.id }, status: { in: ["customer_review", "tim_review", "parked"] } }, data: { status: "superseded" } }),

@@ -11,6 +11,7 @@ import { UnclearCard } from "./Parts";
 import { EditText } from "./EditText";
 import { asKind, scriptPrice, type VideoKind } from "@/lib/price";
 import { dollars } from "@/lib/customer";
+import { KEEP_TEXT_MAX_SEC } from "@/lib/keep/rules";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 type Frame = (children: React.ReactNode, foot?: React.ReactNode) => React.ReactNode;
@@ -73,7 +74,7 @@ export async function TextStage({ token, found, frame }: { token: string; found:
             initial={own.paragraphs.map((p) => p.text).join("\n\n")}
             foot={
               <p className="k-time">
-                <LengthLine sec={sec} target={project.targetSec} kind={asKind(project.videoKind)} />
+                <LengthLine sec={sec} target={project.targetSec} kind={asKind(project.videoKind)} keep={Boolean(project.keepFromId)} />
               </p>
             }
             choices={[
@@ -97,7 +98,7 @@ export async function TextStage({ token, found, frame }: { token: string; found:
           initial={own.paragraphs.map((p) => p.text).join("\n\n")}
           foot={
             <p className="k-time">
-              <LengthLine sec={sec} target={project.targetSec} kind={project.steps7 ? asKind(project.videoKind) : null} />
+              <LengthLine sec={sec} target={project.targetSec} kind={project.steps7 ? asKind(project.videoKind) : null} keep={Boolean(project.keepFromId)} />
             </p>
           }
           choices={[
@@ -139,7 +140,7 @@ export async function TextStage({ token, found, frame }: { token: string; found:
         <EditText
           title={draft.title || project.topic || ""}
           initial={draft.paragraphs.map((p) => p.text).join("\n\n")}
-          foot={<p className="k-time"><LengthLine sec={sec} target={project.targetSec} kind={project.steps7 ? asKind(project.videoKind) : null} /></p>}
+          foot={<p className="k-time"><LengthLine sec={sec} target={project.targetSec} kind={project.steps7 ? asKind(project.videoKind) : null} keep={Boolean(project.keepFromId)} /></p>}
           choices={[
             {
               label: "좋아요, 이 글로 할게요",
@@ -174,14 +175,14 @@ function TextView({ title, paragraphs }: { title: string; paragraphs: string[] }
 }
 
 /** DEC-039: the text as a video is about N minutes; longer than the length paid for → we ask once it is decided. */
-function LengthLine({ sec, target, kind }: { sec: number; target: number; kind: VideoKind | null }) {
+function LengthLine({ sec, target, kind, keep }: { sec: number; target: number; kind: VideoKind | null; keep?: boolean }) {
   // DEC-043: a 7-step story pays by the script length — show the price, and the 10-minute limit
   if (kind) {
     const price = scriptPrice(kind, sec);
     return (
       <>
         영상으로 대략 {showMinutes(sec)} · <b style={{ display: "inline" }}>{dollars(price.cents)}</b>
-        {price.over && <b style={{ display: "block", marginTop: 4 }}>영상은 10분까지예요. 글을 조금 줄여 주세요.</b>}
+        {(keep ? sec > KEEP_TEXT_MAX_SEC : price.over) && <b style={{ display: "block", marginTop: 4 }}>영상은 10분까지예요. 글을 조금 줄여 주세요.</b>}
       </>
     );
   }

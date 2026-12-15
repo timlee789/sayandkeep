@@ -8,6 +8,12 @@ export const KEEP_NAME = "이야기 저장하기";
 export const KEPT = "kept";
 /** All recordings of one part (편) together: 10 minutes. */
 export const KEEP_STORY_MAX_SEC = 600;
+/**
+ * The most a kept part's text may read as a video (5 syllables a second). The recordings are held to 10 minutes, but a
+ * fast speaker's text can read longer; the price stops at 10 minutes anyway (MAX_SCRIPT_SEC), so such a part is still
+ * made and priced as 10 minutes. Only a text past this refuses.
+ */
+export const KEEP_TEXT_MAX_SEC = 900;
 /** One recording: 10 minutes (keeps it under the 25 MB transcription limit). */
 export const KEEP_TAKE_MAX_SEC = 600;
 /** Parts (편) of one title. */

@@ -15,7 +15,10 @@ import { db } from "../db";
 import { loadFile } from "../storage";
 import { ownVoicePossible } from "../reader";
 import { keepEditText } from "./access";
-import { KEPT } from "./rules";
+import { KEEP_TEXT_MAX_SEC, KEPT } from "./rules";
+import { approveText } from "../story";
+import { createStory } from "../customer";
+import { scriptPrice } from "../price";
 import { keepKey, keepPut } from "./store";
 import { startKeep, keepUsage } from "./story";
 import { keepToVideo, keepVideoState, ownVoiceAllowed } from "./toVideo";
@@ -180,11 +183,52 @@ test("toVideo refuses a part over 10 minutes", async () => {
   assert.deepEqual(await keepVideoState(account.id, kept), { ok: false, reason: "long" });
 });
 
-test("toVideo refuses text that reads over 10 minutes", async () => {
-  const { account, kept } = await keptPart({ text: "가".repeat(3200) });
+// A fast speaker: 590 s of recordings (within the 10-minute part) but a text that reads 700 s at 5 syllables a second.
+const FAST = "가".repeat(3489); // + the 11 syllables of the second paragraph = 3,500 syllables = 700 s
+
+/** A copy's next text, waiting to be decided (what approveText takes). */
+async function pendingText(projectId: string, text: string) {
+  await db.draft.create({
+    data: { projectId, version: 2, status: "customer_review", kind: "own", title: "어린 시절", createdBy: "ai", checks: [], paragraphs: { create: [{ order: 0, text, sources: [], showingIds: [] }] } },
+  });
+}
+
+test("a fast speaker's part (text 700 s, recordings 590 s) becomes a video priced as 10 minutes", async () => {
+  const { account, kept } = await keptPart({ secs: [300, 290], text: FAST });
+  assert.equal(KEEP_TEXT_MAX_SEC, 900);
+  assert.deepEqual(await keepVideoState(account.id, kept), { ok: true, videos: [] });
+  linkOf(await keepToVideo(account.id, kept, "talk", null));
+  const v = await copyOf(kept);
+  assert.equal(v.targetSec, 600);
+  assert.equal(v.paidAt, null);
+  // the copy's own text (700 s) goes through approveText too
+  await pendingText(v.id, FAST + "아버지는 배를 타셨어요.");
+  await approveText(v.id, "own");
+  const after = await db.project.findUniqueOrThrow({ where: { id: v.id } });
+  assert.equal(after.targetSec, 600);
+  assert.equal(scriptPrice("talking", 700).sec, 600);
+});
+
+test("toVideo refuses text that reads over 15 minutes", async () => {
+  const { account, kept } = await keptPart({ text: "가".repeat(4600) }); // 4,611 syllables = 922 s
   assert.deepEqual(await keepToVideo(account.id, kept, "talk", null), { error: "10분이 넘는 이야기는 영상으로 만들 수 없어요." });
   assert.equal(await db.project.count({ where: { keepFromId: kept } }), 0);
   assert.deepEqual(await keepVideoState(account.id, kept), { ok: false, reason: "long" });
+});
+
+test("approveText on a video copy refuses a text over 900 s", async () => {
+  const { account, kept } = await keptPart();
+  linkOf(await keepToVideo(account.id, kept, "talk", null));
+  const v = await copyOf(kept);
+  await pendingText(v.id, "가".repeat(4600));
+  await assert.rejects(approveText(v.id, "own"), /글을 조금 줄여 주세요\./);
+});
+
+test("approveText on a 7-step story that is not a copy still refuses over 620 s", async () => {
+  const a = await newAccount();
+  const p = await createStory(a.id, { service: "talk", steps7: true, videoKind: "talking" });
+  await pendingText(p.id, FAST); // 700 s
+  await assert.rejects(approveText(p.id, "own"), /글을 조금 줄여 주세요\./);
 });
 
 test("toVideo story needs gender", async () => {
