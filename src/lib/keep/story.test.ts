@@ -119,15 +119,15 @@ test("registerKeepVoice: a video story is refused (409)", async () => {
   assert.equal(await db.telling.count({ where: { projectId: p.id } }), 0);
 });
 
-test("registerKeepVoice: 1790 s so far and 30 s more is too long (413); a dropped part does not count", async () => {
+test("registerKeepVoice: 590 s so far and 30 s more is too long (413); a dropped part does not count", async () => {
   const { project, participant } = await keepStory();
   const mk = (durationSec: number, excluded = false) =>
     db.telling.create({ data: { projectId: project.id, participantId: participant.id, kind: "voice", part: "story", durationSec, excluded } });
-  await mk(900);
-  await mk(890);
+  await mk(300);
+  await mk(290);
   await mk(900, true);
   const key = await stored(project.id);
-  assert.deepEqual(await registerKeepVoice(project.id, participant.id, key, "audio/mp4", 30), { error: "이 이야기는 녹음을 30분까지 받아요.", status: 413 });
+  assert.deepEqual(await registerKeepVoice(project.id, participant.id, key, "audio/mp4", 30), { error: "이 편은 녹음을 10분까지 받아요.", status: 413 });
   assert.equal(await db.telling.count({ where: { projectId: project.id } }), 3);
   const ok = await registerKeepVoice(project.id, participant.id, key, "audio/mp4", 20);
   assert.ok("tellingId" in ok);

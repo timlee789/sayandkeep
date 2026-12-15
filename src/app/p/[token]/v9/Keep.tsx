@@ -120,10 +120,10 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
       {left > 0 ? (
         <div className="k-say">
           <Recorder token={token} part="story" maxSec={perTake} autoSend via="keep" label={last ? "이어서 녹음" : "녹음 시작"} />
-          <p className="k-mute k-small" style={{ textAlign: "center" }}>한 이야기에 30분까지</p>
+          <p className="k-mute k-small" style={{ textAlign: "center" }}>한 편에 10분까지</p>
         </div>
       ) : (
-        <p className="k-warn">이 이야기는 녹음을 30분까지 받아요. 다 채우셨어요. 아래 [다 했어요]를 눌러 주세요.</p>
+        <p className="k-warn">이 편은 녹음을 10분까지 받아요. 다 채우셨어요. 아래 [다 했어요]를 눌러 주세요.</p>
       )}
       {last && (
         <section className="k-sofar" aria-label="녹음한 조각">

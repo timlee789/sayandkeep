@@ -3,6 +3,7 @@ import { createStory, linkFor } from "../customer";
 import { logEvent } from "../flow";
 import { storySeconds } from "../story";
 import { KEEP, KEPT, KEEP_STORY_MAX_SEC, keepMonthlyLimit, monthStartNY, real } from "./rules";
+import { seriesTitle } from "./series";
 import { KEEP_PREFIX, keepInfo, keepPut } from "./store";
 
 /** Cookie that remembers "start a keep story" through the login (a day). */
@@ -10,7 +11,7 @@ export const KEEP_COOKIE = "sk_keep_start";
 
 /** Keep stories this account started this month (America/New_York), hidden and finished ones included. */
 export async function keepUsage(accountId: string, now: Date = new Date()): Promise<{ used: number; limit: number }> {
-  const used = await db.project.count({ where: { accountId, service: KEEP, createdAt: { gte: monthStartNY(now) } } });
+  const used = await db.project.count({ where: { accountId, service: KEEP, keepSeriesId: null, createdAt: { gte: monthStartNY(now) } } });
   return { used, limit: keepMonthlyLimit() };
 }
 
@@ -53,7 +54,7 @@ export async function registerKeepVoice(
   const project = await db.project.findUnique({ where: { id: projectId }, select: { service: true, status: true } });
   if (project?.service !== KEEP || project.status !== "telling") return { error: "지금은 녹음을 받을 수 없어요. 화면을 새로 열어 주세요.", status: 409 };
   const secs = Number.isFinite(durationSec) && durationSec > 0 ? Math.round(durationSec) : 0;
-  if ((await storySeconds(projectId)) + secs > KEEP_STORY_MAX_SEC + 15) return { error: "이 이야기는 녹음을 30분까지 받아요.", status: 413 };
+  if ((await storySeconds(projectId)) + secs > KEEP_STORY_MAX_SEC + 15) return { error: "이 편은 녹음을 10분까지 받아요.", status: 413 };
   const info = await keepInfo(key);
   if (!info || info.size === 0) return { error: "녹음이 올라오지 않았어요. 한 번 더 눌러 주세요.", status: 400 };
   const telling = await db.telling.create({
@@ -114,14 +115,16 @@ export async function keepBeginHearing(projectId: string): Promise<boolean> {
  * Already kept: nothing happens. No text to keep: throws. (approveText is for videos — its 10 minute check and next steps do not apply here.)
  */
 export async function keepApprove(projectId: string): Promise<void> {
-  const project = await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { status: true } });
+  const project = await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { status: true, keepSeriesId: true } });
   if (project.status === KEPT) return;
   const draft = await db.draft.findFirst({ where: { projectId, status: "customer_review" }, orderBy: { version: "desc" }, select: { id: true, version: true } });
   if (!draft) throw new Error("간직할 글이 없어요.");
   const now = new Date();
+  // part 2 and 3 carry the title of the series
+  const title = project.keepSeriesId ? await seriesTitle(project.keepSeriesId) : null;
   await db.$transaction([
     db.draft.updateMany({ where: { projectId, id: { not: draft.id }, status: "customer_review" }, data: { status: "superseded" } }),
-    db.draft.update({ where: { id: draft.id }, data: { status: "approved", approvedAt: now } }),
+    db.draft.update({ where: { id: draft.id }, data: { status: "approved", approvedAt: now, ...(title ? { title } : {}) } }),
     db.project.update({ where: { id: projectId }, data: { status: KEPT, keptAt: now } }),
   ]);
   await logEvent(projectId, "kept", { version: draft.version });

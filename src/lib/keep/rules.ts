@@ -6,10 +6,12 @@ export const KEEP = "keep";
 export const KEEP_NAME = "이야기 저장하기";
 /** Project.status once the customer pressed 간직하기. */
 export const KEPT = "kept";
-/** All recordings of one story together: 30 minutes. */
-export const KEEP_STORY_MAX_SEC = 1800;
-/** One recording: 15 minutes (keeps it under the 25 MB transcription limit). */
-export const KEEP_TAKE_MAX_SEC = 900;
+/** All recordings of one part (편) together: 10 minutes. */
+export const KEEP_STORY_MAX_SEC = 600;
+/** One recording: 10 minutes (keeps it under the 25 MB transcription limit). */
+export const KEEP_TAKE_MAX_SEC = 600;
+/** Parts (편) of one title. */
+export const KEEP_MAX_PARTS = 3;
 
 /** Stories a customer may start per calendar month (America/New_York), deleted ones included. */
 export function keepMonthlyLimit(): number {

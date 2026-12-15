@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { KEEP, KEPT, KEEP_STORY_MAX_SEC, KEEP_TAKE_MAX_SEC, keepMonthlyLimit, keepOpenForAll, monthStartNY, notKeep, real, bookTitle, keepWins } from "./rules";
+import { KEEP, KEPT, KEEP_STORY_MAX_SEC, KEEP_TAKE_MAX_SEC, KEEP_MAX_PARTS, keepMonthlyLimit, keepOpenForAll, monthStartNY, notKeep, real, bookTitle, keepWins } from "./rules";
 
 test("monthStartNY", () => {
   assert.equal(monthStartNY(new Date("2026-12-14T12:00:00Z")).toISOString(), "2026-12-01T05:00:00.000Z");
@@ -15,8 +15,9 @@ test("monthStartNY across daylight saving", () => {
 });
 
 test("limits", () => {
-  assert.equal(KEEP_TAKE_MAX_SEC, 900);
-  assert.equal(KEEP_STORY_MAX_SEC, 1800);
+  assert.equal(KEEP_TAKE_MAX_SEC, 600);
+  assert.equal(KEEP_STORY_MAX_SEC, 600);
+  assert.equal(KEEP_MAX_PARTS, 3);
   assert.equal(KEEP, "keep");
   assert.equal(KEPT, "kept");
   assert.equal(keepMonthlyLimit(), 10);

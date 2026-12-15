@@ -1,0 +1,59 @@
+import { db } from "../db";
+import { createStory, linkFor } from "../customer";
+import { logEvent } from "../flow";
+import { KEEP, KEPT, KEEP_MAX_PARTS } from "./rules";
+
+/** Part 1's id: a part 2/3 points at it (keepSeriesId), part 1 is its own root. */
+export const seriesRoot = (p: { id: string; keepSeriesId: string | null }): string => p.keepSeriesId ?? p.id;
+
+/** Title of the series: part 1's latest approved Draft, else "나의 이야기". */
+export async function seriesTitle(rootId: string): Promise<string> {
+  const d = await db.draft.findFirst({ where: { projectId: rootId, status: "approved" }, orderBy: { version: "desc" }, select: { title: true } });
+  return d?.title.trim() || "나의 이야기";
+}
+
+/** All parts of the title, part 1 first. */
+async function partsOf(accountId: string, rootId: string) {
+  const rows = await db.project.findMany({
+    where: { accountId, service: KEEP, OR: [{ id: rootId }, { keepSeriesId: rootId }] },
+    select: { id: true, status: true, keepPart: true },
+  });
+  return rows.sort((a, b) => (a.keepPart ?? 1) - (b.keepPart ?? 1));
+}
+
+/** 2 or 3 when another part may start, null when 3 parts exist or the last part is not kept yet. */
+export async function nextPartNo(accountId: string, rootId: string): Promise<number | null> {
+  const parts = await partsOf(accountId, rootId);
+  const last = parts.at(-1);
+  if (!last || last.status !== KEPT || parts.length >= KEEP_MAX_PARTS) return null;
+  return (last.keepPart ?? 1) + 1;
+}
+
+/**
+ * [다음 편 말씀하기]: a new keep story that is part 2 or 3 of the same title. `projectId` is any part of it.
+ * Parts do not use the month (keepUsage counts part 1 only). Like startKeep, a story still being told is returned instead.
+ */
+export async function startNextPart(accountId: string, projectId: string): Promise<{ link: string } | { error: string }> {
+  const from = await db.project.findFirst({ where: { id: projectId, accountId, service: KEEP, hiddenAt: null }, select: { id: true, keepSeriesId: true } });
+  if (!from) return { error: "이 이야기를 찾을 수 없어요." };
+  const root = seriesRoot(from);
+  const open = await db.project.findFirst({
+    where: { accountId, service: KEEP, status: { not: KEPT }, hiddenAt: null, canceledAt: null },
+    orderBy: { updatedAt: "desc" },
+    select: { id: true },
+  });
+  // a story already being told (a part just started, or another one): its link. The given story itself being told is not "next": it falls through to the error.
+  if (open && open.id !== from.id) return { link: await linkFor(accountId, open.id) };
+  const parts = await partsOf(accountId, root);
+  if (parts.length >= KEEP_MAX_PARTS) return { error: "한 제목에 3편까지 말씀하실 수 있어요." };
+  const no = await nextPartNo(accountId, root);
+  if (!no) return { error: "앞 편을 간직한 뒤에 이어서 말씀하실 수 있어요." };
+  const topic = await seriesTitle(root);
+  const p = await createStory(accountId);
+  await db.project.update({
+    where: { id: p.id },
+    data: { service: KEEP, steps7: true, status: "telling", paidAt: new Date(), look: null, layoutC: false, keepSeriesId: root, keepPart: no, topic },
+  });
+  await logEvent(p.id, "keep_part_started", { root, part: no });
+  return { link: await linkFor(accountId, p.id) };
+}
