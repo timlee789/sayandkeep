@@ -1,11 +1,13 @@
 "use server";
 
+import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { after } from "next/server";
 import { db } from "@/lib/db";
 import { resolveToken } from "@/lib/access";
 import { saveCustomerEdit, startHearing } from "@/lib/story";
 import { KEEP } from "@/lib/keep/rules";
+import { startNextPart } from "@/lib/keep/series";
 import { keepApprove, keepBeginHearing, makeKeepPdf } from "@/lib/keep/story";
 
 /** [다 했어요] on the keep recording screen: write the words down (and ask about what was not heard, as the video services do). */
@@ -39,4 +41,15 @@ export async function keepSaveText(token: string, formData: FormData) {
   await keepApprove(project.id);
   after(() => makeKeepPdf(project.id));
   refresh();
+}
+
+/** [이어서 말하기]: start the next part (2 or 3) of this title and open its recording screen. */
+export async function keepNextPart(token: string) {
+  const found = await resolveToken(token);
+  if (!found) throw new Error("이 화면은 지난 링크예요. 보관 목록에서 이야기를 다시 열어 주세요.");
+  const { project, participant } = found;
+  if (participant.role !== "subject" || project.service !== KEEP || !project.accountId) throw new Error("이 링크로는 할 수 없는 일입니다.");
+  const r = await startNextPart(project.accountId, project.id);
+  if ("error" in r) throw new Error(r.error);
+  redirect(r.link);
 }

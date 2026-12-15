@@ -6,9 +6,10 @@ import { ConfirmButton, Submit } from "@/components/v9/Client";
 import { AutoRefresh, Recorder } from "@/components/v9/Recorder";
 import { readingText, storySeconds } from "@/lib/story";
 import { familyLinkFor, familyUrl } from "@/lib/keep/family";
+import { nextPartNo, seriesRoot } from "@/lib/keep/series";
 import { KEEP_STORY_MAX_SEC, KEEP_TAKE_MAX_SEC, KEPT } from "@/lib/keep/rules";
 import { backTelling, backUnclear, dropLastStory, tryAgain } from "../v9actions";
-import { keepDoneTelling, keepSaveText } from "../keepActions";
+import { keepDoneTelling, keepNextPart, keepSaveText } from "../keepActions";
 import { TextStage } from "./TextReview";
 import { EditText } from "./EditText";
 import { serviceTag } from "@/lib/services";
@@ -80,12 +81,22 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
       const title = (await db.draft.findFirst({ where: { projectId: project.id, status: "approved" }, orderBy: { version: "desc" }, select: { title: true } }))?.title.trim();
       // known while drawing: the share sheet must open inside the tap
       const link = project.accountId ? familyUrl(await familyLinkFor(project.accountId)) : null;
+      const partNo = project.keepPart ?? 1;
+      const root = seriesRoot(project);
+      const next = project.accountId ? await nextPartNo(project.accountId, root) : null;
+      const hasMore = project.keepPart != null || (await db.project.count({ where: { keepSeriesId: project.id } })) > 0;
       return frame(
         <>
           <h1>간직했어요</h1>
           {title && <p className="k-lead">‘{title}’</p>}
+          {hasMore && <p className="k-mute">{partNo}편</p>}
           <div className="k-stack" style={{ marginTop: 16 }}>
             <a className="k-btn k-primary" href="/keep">내 이야기 보관함</a>
+            {next && (
+              <form action={keepNextPart.bind(null, token)}>
+                <Submit className="k-btn k-white">이어서 말하기 ({next}편)</Submit>
+              </form>
+            )}
             {link ? <KeepShare url={link} className="k-btn k-white" /> : <a className="k-btn k-white" href="/keep">가족에게 보내기</a>}
             <a className="k-btn k-white" href="/api/keep/start">다른 이야기 하기</a>
           </div>
@@ -120,10 +131,10 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
       {left > 0 ? (
         <div className="k-say">
           <Recorder token={token} part="story" maxSec={perTake} autoSend via="keep" label={last ? "이어서 녹음" : "녹음 시작"} />
-          <p className="k-mute k-small" style={{ textAlign: "center" }}>한 편에 10분까지</p>
+          <p className="k-mute k-small" style={{ textAlign: "center" }}>{project.keepPart ? `${project.keepPart}편 · 10분까지` : "한 편에 10분까지"}</p>
         </div>
       ) : (
-        <p className="k-warn">이 편은 녹음을 10분까지 받아요. 다 채우셨어요. 아래 [다 했어요]를 눌러 주세요.</p>
+        <p className="k-warn">10분이 다 됐어요. 아래 [다 했어요]를 누르고 간직하신 뒤, 같은 제목으로 이어서 말씀하실 수 있어요.</p>
       )}
       {last && (
         <section className="k-sofar" aria-label="녹음한 조각">
