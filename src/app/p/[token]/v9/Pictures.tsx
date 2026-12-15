@@ -16,6 +16,7 @@ import { DIFFERENT_DAYS, KEEP_FILES_DAYS, koWhen as when, PICTURE_HOURS, stillBe
 import { changeStock, clearYoutubeLink, nextStock, okPictures, okPicturesPart, redoPicture, reportDifferent, saveYoutubeLink } from "../v9actions";
 import { BackgroundPhoto, WordsSheet } from "./Parts";
 import { SceneFix } from "./SceneFix";
+import { serviceTag } from "@/lib/services";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 type SP = Record<string, string | string[] | undefined>;
@@ -33,7 +34,7 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
   const { project } = found;
   if (!(await isAdmin())) await picturesViewed(project.id, project.picturesAt);
   const frame = (children: React.ReactNode, foot?: React.ReactNode, back?: string) => (
-    <Shell who={who} step={3} foot={foot} back={back ?? exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
+    <Shell who={who} service={serviceTag(found.project)} step={3} foot={foot} back={back ?? exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
       {children}
     </Shell>
   );
@@ -365,7 +366,7 @@ export async function DeliveredStage({ token, found, who, exit }: { token: strin
   // (save the video, or — once on YouTube — watch it there; Tim 2026-12-13: no [가족에게 보내기]), each YouTube step a title and one line.
   const poster = thumbs.length > 0 ? `/api/file/thumb/${project.id}-0?t=${t}` : undefined;
   return (
-    <Shell who={who} step={3} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
+    <Shell who={who} service={serviceTag(found.project)} step={3} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
       <div className="k-done-top">
         <div className="k-big" aria-hidden>
           🎉

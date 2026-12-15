@@ -22,6 +22,7 @@ import { oneStep } from "@/lib/oneStep";
 import { openStoryPayment } from "@/lib/customer";
 import { redirect } from "next/navigation";
 import { Icon, type IconName } from "@/components/v9/Icons";
+import { serviceTag } from "@/lib/services";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 type Frame = (children: React.ReactNode, foot?: React.ReactNode) => React.ReactNode;
@@ -55,7 +56,7 @@ export async function LookConfirm({ token, found, who, exit, sp, frame }: { toke
     // Tim 2026-12-06: [내 목소리] opens the decided script in a popup to read it now (7-step stories)
     const parts = project.steps7 ? (await scriptParts(project.id)).map((p) => ({ no: p.no, text: p.text, sec: p.sec, readId: p.read?.id ?? null })) : [];
     return (
-      <Shell who={who} step={2} back={again ? `/p/${encodeURIComponent(token)}` : project.steps7 ? exit : backToPhoto.bind(null, token)} map={{ ...map, at7: 2 }}>
+      <Shell who={who} service={serviceTag(found.project)} step={2} back={again ? `/p/${encodeURIComponent(token)}` : project.steps7 ? exit : backToPhoto.bind(null, token)} map={{ ...map, at7: 2 }}>
         {/* Tim 2026-12-06: no title or line above — the buttons say it */}
         <ReaderPick token={token} reader={again ? reader : null} options={options} size={size} talking={talking} popup={project.steps7} voicePick={project.voicePick} parts={parts} />
         {!talking && !possible && spoke > 0 && project.textMode === "polished" && (
@@ -77,7 +78,7 @@ export async function LookConfirm({ token, found, who, exit, sp, frame }: { toke
   if (project.steps7) {
     return (
       // Tim 2026-12-06: ‹ 이전 goes back to 3 대본 녹음 (it went to 영상 리스트)
-      <Shell who={who} step={2} back={choose && !oneStep(project) ? `/p/${encodeURIComponent(token)}?reader=1` : exit} map={map}>
+      <Shell who={who} service={serviceTag(found.project)} step={2} back={choose && !oneStep(project) ? `/p/${encodeURIComponent(token)}?reader=1` : exit} map={map}>
         <Prepare7
           token={token}
           kind={talking ? "talking" : "pictures"}

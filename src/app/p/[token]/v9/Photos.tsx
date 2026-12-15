@@ -13,6 +13,7 @@ import { subtitleScreensC } from "@/lib/talking";
 import { customerVoice } from "@/lib/reader";
 import { chooseMood, moveBroll, okPictures, removeBroll } from "../v9actions";
 import { PhotoAdd } from "./Parts";
+import { serviceTag } from "@/lib/services";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 type SP = Record<string, string | string[] | undefined>;
@@ -33,7 +34,7 @@ export async function PhotosStage({ token, found, who, sp, exit }: { token: stri
   if (!(await isAdmin())) await picturesViewed(project.id, project.picturesAt);
   const list = `/p/${token}`;
   const frame = (children: React.ReactNode, foot?: React.ReactNode, back?: string) => (
-    <Shell who={who} step={3} foot={foot} back={back ?? exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
+    <Shell who={who} service={serviceTag(found.project)} step={3} foot={foot} back={back ?? exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
       {children}
     </Shell>
   );

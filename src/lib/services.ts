@@ -1,4 +1,5 @@
 import type { VideoKind } from "./price";
+import { KEEP, KEEP_NAME } from "./keep/rules";
 
 /**
  * Tim 2026-12-11: three services on the main page; the narrator is an option inside, not a service of its own.
@@ -102,6 +103,19 @@ export function sampleYoutube(id: ServiceId): string | null {
 }
 
 export const serviceOf = (x: unknown) => SERVICES.find((s) => s.id === x) ?? null;
+
+/** The service label at the top of a story's screens: its name, icon and colour (the card's). */
+export type ServiceTag = { id: ServiceId | typeof KEEP; name: string; icon: string };
+
+/**
+ * Tim 2026-12-14: every screen of a story says which service it is, so the customer knows what they are doing.
+ * Stories from before Project.service (null) get no label — their old "나의 이야기" stays.
+ */
+export function serviceTag(p: { service: string | null }): ServiceTag | null {
+  if (p.service === KEEP) return { id: KEEP, name: KEEP_NAME, icon: "mic" };
+  const s = serviceOf(p.service);
+  return s ? { id: s.id, name: s.name, icon: s.gets[0].icon } : null;
+}
 /** The narrator only where it is offered (not in 2 말하는 영상). */
 export const voiceFor = (s: Service, x: unknown): Voice => (s.narrator && x === "narrator" ? "narrator" : "own");
 /** The price of a finished length (rounded minutes, at least 3). */

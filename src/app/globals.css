@@ -40,6 +40,12 @@ body {
 .k .k-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .k .k-back { flex: none; border: 2px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; font-size: calc(var(--fs) * .75); font-weight: 800; color: #1c1917; }
 .k .k-who { font-weight: 800; font-size: calc(var(--fs) * .9); }
+/* Tim 2026-12-14: which service this story is, at the top of every story screen — the home card's icon and colour */
+.k .k-svc { --c: #2F5D50; --c-l: #E4EEE9; display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 5px 12px 5px 10px; border-radius: 999px; background: var(--c-l); color: var(--c); font-weight: 800; font-size: calc(var(--fs) * .9); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k .k-svc .k-i { flex: none; width: 1.15em; height: 1.15em; }
+.k .k-svc.talk { --c: #2D4C73; --c-l: #E5ECF5; }
+.k .k-svc.clips { --c: #7A4B2E; --c-l: #F3EAE3; }
+.k .k-svc.keep { --c: #6B4A7A; --c-l: #EFE8F3; }
 .k .k-help { border: 2px solid var(--teal); color: var(--teal); background: #fff; border-radius: 999px; padding: 6px 16px; font-size: calc(var(--fs) * .8); font-weight: 800; }
 .k .k-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 10px; }
 .k .k-steps div { text-align: center; font-size: calc(var(--fs) * .75); font-weight: 700; color: #a8a29e; padding-top: 6px; border-top: 5px solid #e7e1d6; border-radius: 2px; }

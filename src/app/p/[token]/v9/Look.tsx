@@ -6,6 +6,7 @@ import { LOOK_KEYS, LOOKS } from "@/lib/look";
 import { backToPhoto, backToStyle, lookWords, pickLook } from "../v9actions";
 import { PhotoUpload, WordsSheet } from "./Parts";
 import { LookConfirm } from "./LookConfirm";
+import { serviceTag } from "@/lib/services";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 
@@ -20,7 +21,7 @@ export async function LookStage({ token, found, who, exit, sp }: { token: string
   const back: Back =
     project.status === "look_photo" ? (talking ? exit : backToStyle.bind(null, token)) : project.status === "look_confirm" ? backToPhoto.bind(null, token) : exit;
   const frame = (children: React.ReactNode, foot?: React.ReactNode) => (
-    <Shell who={who} step={2} foot={foot} back={back} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
+    <Shell who={who} service={serviceTag(found.project)} step={2} foot={foot} back={back} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
       {children}
     </Shell>
   );

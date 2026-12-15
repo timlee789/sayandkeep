@@ -11,6 +11,7 @@ import { backTelling, backUnclear, dropLastStory, tryAgain } from "../v9actions"
 import { keepDoneTelling, keepSaveText } from "../keepActions";
 import { TextStage } from "./TextReview";
 import { EditText } from "./EditText";
+import { serviceTag } from "@/lib/services";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 
@@ -32,7 +33,7 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
   const status = project.status;
   if (status !== "telling") {
     const frame = (children: React.ReactNode, back: Back = "/keep") => (
-      <Shell who={who} back={back}>
+      <Shell who={who} service={serviceTag(found.project)} back={back}>
         {children}
       </Shell>
     );
@@ -112,7 +113,7 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
   const perTake = Math.min(KEEP_TAKE_MAX_SEC, left);
 
   return (
-    <Shell who={who} back="/keep">
+    <Shell who={who} service={serviceTag(found.project)} back="/keep">
       <h1>말씀해 주세요</h1>
       <p>어떤 이야기든 좋아요. 편하게 말씀하세요.</p>
       {heardNothing && <p className="k-warn">소리가 들리지 않았어요. 다시 말씀해 주세요.</p>}

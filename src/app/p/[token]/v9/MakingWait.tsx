@@ -9,6 +9,7 @@ import { PICTURE_HOURS_WORD } from "@/lib/hours";
 import { notPictureText } from "@/lib/videoFix";
 import { Icon } from "@/components/v9/Icons";
 import { screenC } from "@/lib/talking";
+import { serviceTag } from "@/lib/services";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 
@@ -42,7 +43,7 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
   const timGate = project.gatePictures && !talking && !c;
   const lookKey = isLook(project.look) ? project.look : "watercolor";
   return (
-    <Shell who={who} step={3} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
+    <Shell who={who} service={serviceTag(found.project)} step={3} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
       {/* A2 (Tim 2026-12-13): the screen moves on by itself when the pictures or the video are ready */}
       <AutoRefresh every={15000} />
       <Waiting

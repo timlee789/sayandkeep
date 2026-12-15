@@ -53,6 +53,7 @@ import {
   voiceStart,
   voiceSaveTexts,
 } from "../clipsActions";
+import { serviceTag } from "@/lib/services";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 
@@ -95,7 +96,7 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
   // A4 (Tim 2026-12-13): an invited pilot customer pays nothing — no money on these screens
   const pilot = await isPilotFree(project.accountId);
   const frame = (children: ReactNode) => (
-    <Shell who={who} back={back} map={{ token, status, hasTopic: Boolean(project.topic), account: Boolean(project.accountId), at7 }}>
+    <Shell who={who} service={serviceTag(found.project)} back={back} map={{ token, status, hasTopic: Boolean(project.topic), account: Boolean(project.accountId), at7 }}>
       {children}
     </Shell>
   );

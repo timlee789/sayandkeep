@@ -42,6 +42,7 @@ import { SceneFix } from "./SceneFix";
 import { fixRunning } from "@/lib/sceneFix";
 import { autoApproveAt, koDate, videoSentAt } from "@/lib/autoApprove";
 import { KeepText, RememberScene } from "@/components/v9/Keep";
+import { serviceTag } from "@/lib/services";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 type SP = Record<string, string | string[] | undefined>;
@@ -73,7 +74,7 @@ const VOICES: [string, string, string][] = [
 export async function ScenesStage({ token, found, who, sp, exit }: { token: string; found: Found; who: string; sp: SP; exit: string }) {
   const { project } = found;
   const frame = (children: React.ReactNode, foot?: React.ReactNode, back: Back = exit) => (
-    <Shell who={who} step={2} foot={foot} back={back} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
+    <Shell who={who} service={serviceTag(found.project)} step={2} foot={foot} back={back} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
       {children}
     </Shell>
   );
@@ -370,7 +371,7 @@ export async function ScenesStage({ token, found, who, sp, exit }: { token: stri
 export async function VideoStage({ token, found, who, exit }: { token: string; found: Found; who: string; exit: string }) {
   const { project } = found;
   const frame = (children: React.ReactNode, foot?: React.ReactNode) => (
-    <Shell who={who} step={3} foot={foot} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
+    <Shell who={who} service={serviceTag(found.project)} step={3} foot={foot} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
       {children}
     </Shell>
   );

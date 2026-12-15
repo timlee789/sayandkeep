@@ -19,6 +19,7 @@ import { TellingStage } from "./Telling";
 import { TEXT_STATUSES, TextStage } from "./TextReview";
 import { LOOK_STATUSES, MAKING_STATUSES } from "@/lib/look";
 import { oneStep } from "@/lib/oneStep";
+import { serviceTag } from "@/lib/services";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 
@@ -59,7 +60,7 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
   };
   const back: Back = status === "telling" ? exit : (BACK[status] ?? exit);
   const frame = (children: React.ReactNode, foot?: React.ReactNode) => (
-    <Shell who={who} step={step} foot={foot} back={back} map={{ token, status, hasTopic: Boolean(project.topic), account: Boolean(project.accountId), making: project.making }}>
+    <Shell who={who} service={serviceTag(found.project)} step={step} foot={foot} back={back} map={{ token, status, hasTopic: Boolean(project.topic), account: Boolean(project.accountId), making: project.making }}>
       {children}
     </Shell>
   );
@@ -70,7 +71,7 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
     const { isPilotFree } = await import("@/lib/customer");
     const pilot = await isPilotFree(project.accountId);
     return (
-      <Shell who={who} back={exit}>
+      <Shell who={who} service={serviceTag(found.project)} back={exit}>
         <h1>{pilot ? "그만두었어요" : "취소했어요"}</h1>
         {!pilot && <p>내신 돈은 모두 돌려 드렸어요. 카드에 따라 며칠 걸릴 수 있어요.</p>}
         <p className="k-mute">다른 이야기를 하고 싶으시면 언제든 새로 시작하세요.</p>
@@ -91,7 +92,7 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
       : null;
     const { resumeStory } = await import("@/app/start/actions");
     return (
-      <Shell who={who} back="/my">
+      <Shell who={who} service={serviceTag(found.project)} back="/my">
         {/* D13 (Tim 2026-12-13): an edit is not a story or a text */}
         <h1>{project.videoKind === "clips" ? "쉬고 있는 편집 영상이에요" : "쉬고 있는 이야기예요"}</h1>
         <p>{project.videoKind === "clips" ? "올리신 영상과 사진은 그대로 있어요." : "쓰시던 글은 그대로 있어요."}</p>

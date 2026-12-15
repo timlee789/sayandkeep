@@ -2,6 +2,8 @@ import type { Prisma } from "@/generated/prisma/client";
 
 /** Service name stored in Project.service for 말씀만 하세요. */
 export const KEEP = "keep";
+/** Its name on customer screens (Tim 2026-12-14: "이야기 저장하기"; 설계 이름은 "말씀만 하세요"). */
+export const KEEP_NAME = "이야기 저장하기";
 /** Project.status once the customer pressed 간직하기. */
 export const KEPT = "kept";
 /** All recordings of one story together: 30 minutes. */

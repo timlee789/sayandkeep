@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Icon } from "./Icons";
+import { KEEP_NAME } from "@/lib/keep/rules";
 
 const KEY = "sk_keep";
 
@@ -31,7 +32,7 @@ export function KeepCard({ openForAll, variant }: { openForAll: boolean; variant
           🎤
         </span>
         <span className="k-opt-t">
-          <b>이야기 저장하기</b>
+          <b>{KEEP_NAME}</b>
           <span>목소리와 글을 간직해 드려요</span>
         </span>
         <span className="k-opt-end">
@@ -50,7 +51,7 @@ export function KeepCard({ openForAll, variant }: { openForAll: boolean; variant
           </span>
         </span>
         <div>
-          <h2>이야기 저장하기</h2>
+          <h2>{KEEP_NAME}</h2>
           <p>목소리와 글을 간직해 드려요</p>
         </div>
       </div>

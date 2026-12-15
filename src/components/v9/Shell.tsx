@@ -9,6 +9,7 @@ import { isWaiting, partOf } from "./steps";
 import { Icon, iconFor } from "./Icons";
 import { AccBottom, AccTop, isSteps7, storyOf } from "./Acc";
 import { LAYOUT_C, screenC } from "@/lib/talking";
+import type { ServiceTag } from "@/lib/services";
 
 export { STEPS } from "./steps";
 import { STEPS } from "./steps";
@@ -27,9 +28,12 @@ export async function Shell({
   banner,
   foot,
   map,
+  service,
   children,
 }: {
   who: string;
+  /** A story's service: shown at the top instead of `who` (Tim 2026-12-14). */
+  service?: ServiceTag | null;
   back?: Back;
   step?: number;
   map?: MapInfo;
@@ -69,7 +73,13 @@ export async function Shell({
                 <button className="k-back">‹ 이전</button>
               </form>
             ) : null}
-            <span className="k-who">{who}</span>
+            {service ? (
+              <span className={`k-svc ${service.id}`}>
+                <Icon name={service.icon} /> {service.name}
+              </span>
+            ) : (
+              <span className="k-who">{who}</span>
+            )}
           </span>
         </div>
         {acc ? null : map ? (

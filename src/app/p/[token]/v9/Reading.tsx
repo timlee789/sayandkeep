@@ -5,6 +5,7 @@ import SceneRecorder from "@/components/SceneRecorder";
 import { blocksFor } from "@/lib/readBlocks";
 import { db } from "@/lib/db";
 import { doneReading } from "../v9actions";
+import { serviceTag } from "@/lib/services";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 
@@ -29,6 +30,7 @@ export async function ReadingStage({ token, found, who, exit }: { token: string;
   return (
     <Shell
       who={who}
+      service={serviceTag(found.project)}
       step={3}
       back={exit}
       map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}
