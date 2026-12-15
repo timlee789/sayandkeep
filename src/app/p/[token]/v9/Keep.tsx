@@ -1,0 +1,157 @@
+import { db } from "@/lib/db";
+import type { resolveToken } from "@/lib/access";
+import { Shell, Waiting, type Back } from "@/components/v9/Shell";
+import { KeepShare } from "@/components/v9/KeepShare";
+import { ConfirmButton, Submit } from "@/components/v9/Client";
+import { AutoRefresh, Recorder } from "@/components/v9/Recorder";
+import { readingText, storySeconds } from "@/lib/story";
+import { familyLinkFor, familyUrl } from "@/lib/keep/family";
+import { KEEP_STORY_MAX_SEC, KEEP_TAKE_MAX_SEC, KEPT } from "@/lib/keep/rules";
+import { backTelling, backUnclear, dropLastStory, tryAgain } from "../v9actions";
+import { keepDoneTelling, keepSaveText } from "../keepActions";
+import { TextStage } from "./TextReview";
+import { EditText } from "./EditText";
+
+type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
+
+const spoken = (sec: number | null) => {
+  if (!sec) return "";
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m ? `${m}분 ` : ""}${s || !m ? `${s}초` : ""}`.trim();
+};
+
+/**
+ * 말씀만 하세요 (keep): the screens of the fourth service. No step map, no prices, no payment words (it is free).
+ * The recording screen, the waiting and unclear-words screens, the text check, and "간직했어요".
+ */
+export async function V9Keep({ token, found }: { token: string; found: Found; sp: Record<string, string | string[] | undefined> }) {
+  const { project, participant } = found;
+  const who = `${participant.name && participant.name !== "고객" ? `${participant.name}님의` : "나의"} 이야기`;
+
+  const status = project.status;
+  if (status !== "telling") {
+    const frame = (children: React.ReactNode, back: Back = "/keep") => (
+      <Shell who={who} back={back}>
+        {children}
+      </Shell>
+    );
+
+    // [다 했어요] was pressed: the words are being written down (the screen moves on by itself)
+    if (status === "hearing" || status === "own_making") {
+      return frame(
+        <>
+          <AutoRefresh every={4000} />
+          <Waiting title="말씀을 글로 옮기고 있어요" body="1분쯤 걸려요." />
+        </>,
+      );
+    }
+    if (status === "hearing_failed") {
+      return frame(
+        <>
+          <Waiting icon="🙏" title="글로 옮기다 문제가 생겼어요" body="말씀은 그대로 저장돼 있어요. [다시 해 보기]를 눌러 주세요. 그래도 안 되면 담당자가 고쳐서 알려 드려요." />
+          <form action={tryAgain.bind(null, token)} style={{ marginTop: 18 }}>
+            <Submit className="k-btn k-primary">다시 해 보기</Submit>
+          </form>
+        </>,
+      );
+    }
+    // what was not heard: the same check card the video services use
+    if (status === "unclear") {
+      return <TextStage token={token} found={found} frame={(children) => frame(children, backUnclear.bind(null, token))} />;
+    }
+    if (status === "own_review") {
+      const own = await readingText(project.id);
+      if (!own) return frame(<><AutoRefresh every={4000} /><Waiting title="말씀을 글로 옮기고 있어요" body="1분쯤 걸려요." /></>);
+      return frame(
+        <>
+          <h1>말씀하신 이야기예요</h1>
+          <EditText
+            title={own.title}
+            initial={own.paragraphs.map((p) => p.text).join("\n\n")}
+            choices={[{ label: "이대로 간직하기", action: keepSaveText.bind(null, token), primary: true }]}
+          />
+        </>,
+        backTelling.bind(null, token),
+      );
+    }
+    if (status === KEPT) {
+      const title = (await db.draft.findFirst({ where: { projectId: project.id, status: "approved" }, orderBy: { version: "desc" }, select: { title: true } }))?.title.trim();
+      // known while drawing: the share sheet must open inside the tap
+      const link = project.accountId ? familyUrl(await familyLinkFor(project.accountId)) : null;
+      return frame(
+        <>
+          <h1>간직했어요</h1>
+          {title && <p className="k-lead">‘{title}’</p>}
+          <div className="k-stack" style={{ marginTop: 16 }}>
+            <a className="k-btn k-primary" href="/keep">내 이야기 보관함</a>
+            {link ? <KeepShare url={link} className="k-btn k-white" /> : <a className="k-btn k-white" href="/keep">가족에게 보내기</a>}
+            <a className="k-btn k-white" href="/api/keep/start">다른 이야기 하기</a>
+          </div>
+        </>,
+      );
+    }
+    return frame(
+      <>
+        <h1>잠시만 기다려 주세요</h1>
+        <p className="k-mute">곧 이어서 보여 드릴게요.</p>
+        <AutoRefresh />
+      </>,
+    );
+  }
+
+  const [all, used, lastEvent] = await Promise.all([
+    db.telling.findMany({ where: { projectId: project.id, part: "story", excluded: false }, orderBy: { createdAt: "asc" } }),
+    storySeconds(project.id),
+    db.event.findFirst({ where: { projectId: project.id, type: { in: ["hearing_empty", "telling", "voice", "story_telling"] } }, orderBy: { createdAt: "desc" }, select: { type: true } }),
+  ]);
+  const last = all.at(-1);
+  // the last [다 했어요] found no words in the recording
+  const heardNothing = lastEvent?.type === "hearing_empty";
+  const left = KEEP_STORY_MAX_SEC - used;
+  const perTake = Math.min(KEEP_TAKE_MAX_SEC, left);
+
+  return (
+    <Shell who={who} back="/keep">
+      <h1>말씀해 주세요</h1>
+      <p>어떤 이야기든 좋아요. 편하게 말씀하세요.</p>
+      {heardNothing && <p className="k-warn">소리가 들리지 않았어요. 다시 말씀해 주세요.</p>}
+      {left > 0 ? (
+        <div className="k-say">
+          <Recorder token={token} part="story" maxSec={perTake} autoSend via="keep" label={last ? "이어서 녹음" : "녹음 시작"} />
+          <p className="k-mute k-small" style={{ textAlign: "center" }}>한 이야기에 30분까지</p>
+        </div>
+      ) : (
+        <p className="k-warn">이 이야기는 녹음을 30분까지 받아요. 다 채우셨어요. 아래 [다 했어요]를 눌러 주세요.</p>
+      )}
+      {last && (
+        <section className="k-sofar" aria-label="녹음한 조각">
+          <ol className="k-sofar-list">
+            {all.map((t, i) => (
+              <li key={t.id}>
+                <span className="k-sofar-n">{i + 1}</span>
+                <div className="k-sofar-b">
+                  <span className="k-mute k-small">{spoken(t.durationSec)}</span>
+                  <audio controls preload="none" src={`/api/file/voice/${t.id}?t=${encodeURIComponent(token)}`} aria-label={`${i + 1}번째 녹음 듣기`} />
+                  {t.id === last.id && (
+                    <ConfirmButton
+                      className="k-tlink"
+                      label="지우기"
+                      title="마지막 녹음을 지울까요?"
+                      body="지운 녹음은 글로 옮기지 않아요. 그 앞의 녹음은 그대로 있어요."
+                      yes="네, 지울게요"
+                      action={dropLastStory.bind(null, token, last.id)}
+                    />
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+          <form action={keepDoneTelling.bind(null, token)}>
+            <Submit className="k-btn k-next">다 했어요</Submit>
+          </form>
+        </section>
+      )}
+    </Shell>
+  );
+}

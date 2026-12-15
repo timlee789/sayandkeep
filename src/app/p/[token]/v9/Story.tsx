@@ -14,6 +14,7 @@ import { DeliveredStage, PicturesStage } from "./Pictures";
 import { PhotosStage } from "./Photos";
 import { screenC } from "@/lib/talking";
 import { V9Clips } from "./Clips";
+import { V9Keep } from "./Keep";
 import { TellingStage } from "./Telling";
 import { TEXT_STATUSES, TextStage } from "./TextReview";
 import { LOOK_STATUSES, MAKING_STATUSES } from "@/lib/look";
@@ -113,6 +114,8 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
     );
   }
 
+  // 말씀만 하세요: its own screens, free, so before the pay-first check below
+  if (project.service === "keep") return <V9Keep token={token} found={found} sp={sp} />;
   // DEC-050 ③ 영상 편집: its own screens; paid after 몇 가지 물음, so before the pay-first check below
   if (project.videoKind === "clips") return <V9Clips token={token} found={found} />;
 

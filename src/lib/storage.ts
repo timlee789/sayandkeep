@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { del, get, head, issueSignedToken, presignUrl, put } from "@vercel/blob";
+import { isKeepKey, keepInfo, keepLoad, keepSignedGet } from "./keep/store";
 import { isR2Key, r2Download, r2Info, r2Load, r2Remove, r2SignedGet } from "./r2";
 
 /**
@@ -11,6 +12,7 @@ import { isR2Key, r2Download, r2Info, r2Load, r2Remove, r2SignedGet } from "./r2
  * - BLOB_READ_WRITE_TOKEN set (Vercel and the Mac worker in production): Vercel Blob, private store.
  * - Not set (development on the Mac): local disk under UPLOAD_DIR.
  * Either way a file is known by the same key, "<projectId>/<time>-<random>.<ext>".
+ * Keys starting "keep_" (말씀만 하세요) go to ./keep/store.ts (the R2 keep bucket) and are never deleted.
  */
 const root = () => path.resolve(process.env.UPLOAD_DIR || ".data/uploads");
 /** Development (no Blob): where files live on this disk. Used by the resumable clip upload (DEC-050). */
@@ -63,6 +65,7 @@ export async function saveFile(projectId: string, mime: string, data: Buffer): P
 
 export async function loadFile(key: string): Promise<Buffer> {
   checkKey(key);
+  if (isKeepKey(key)) return keepLoad(key); // 말씀만 하세요
   if (isR2Key(key)) return r2Load(key); // DEC-050 ③ originals
   if (usesBlob()) {
     const res = await get(key, { access: "private" });
@@ -75,6 +78,7 @@ export async function loadFile(key: string): Promise<Buffer> {
 /** Size and type of a stored file, or null when it is not there (used after a direct upload). */
 export async function fileInfo(key: string): Promise<{ size: number; contentType: string } | null> {
   checkKey(key);
+  if (isKeepKey(key)) return keepInfo(key).then((i) => i && { size: i.size, contentType: i.contentType ?? "" });
   if (isR2Key(key)) return r2Info(key);
   try {
     if (usesBlob()) {
@@ -97,6 +101,7 @@ export async function removeCachedCopy(key: string): Promise<void> {
 /** Delete a stored file for good (Blob or disk), and this machine's cached copy if there is one. */
 export async function removeFile(key: string): Promise<void> {
   checkKey(key);
+  if (isKeepKey(key)) return; // 말씀만 하세요: kept recordings are never deleted
   if (isR2Key(key)) await r2Remove(key);
   else if (usesBlob()) await del(key);
   else await rm(path.join(root(), key), { force: true });
@@ -109,11 +114,16 @@ export async function removeFile(key: string): Promise<void> {
  */
 export async function localPath(key: string): Promise<string> {
   checkKey(key);
-  if (!usesBlob() && !isR2Key(key)) return path.join(root(), key);
+  if (!usesBlob() && !isR2Key(key) && !isKeepKey(key)) return path.join(root(), key);
   const abs = path.join(process.env.FILE_CACHE_DIR || path.join(os.tmpdir(), "sayandkeep-files"), key);
   try {
     await access(abs);
   } catch {
+    if (isKeepKey(key)) {
+      await mkdir(path.dirname(abs), { recursive: true });
+      await writeFile(abs, await keepLoad(key));
+      return abs;
+    }
     if (isR2Key(key)) {
       await r2Download(key, abs); // streamed to disk: a clip can be 4 GB
       return abs;
@@ -130,6 +140,7 @@ export async function localPath(key: string): Promise<string> {
  */
 export async function signedUrl(key: string, minutes = 60): Promise<string> {
   checkKey(key);
+  if (isKeepKey(key)) return keepSignedGet(key, minutes);
   if (isR2Key(key)) return r2SignedGet(key, minutes);
   const validUntil = Date.now() + minutes * 60 * 1000;
   const t = await issueSignedToken({ pathname: key, operations: ["get"], validUntil });

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { postWithFile } from "@/lib/sendUpload";
+import { postKeepVoice } from "@/lib/keep/sendVoice";
 import { Icon } from "./Icons";
 import { Wave } from "./Wave";
 
@@ -23,6 +24,7 @@ export function Recorder({
   small,
   onText,
   autoSend,
+  via,
 }: {
   token: string;
   part: "topic" | "story" | "fix";
@@ -31,6 +33,8 @@ export function Recorder({
   small?: boolean;
   onText?: (text: string | null) => void;
   autoSend?: boolean;
+  /** "keep" (말씀만 하세요): m4a when the phone can (every phone plays it), sent straight to keep storage. */
+  via?: "keep";
 }) {
   const router = useRouter();
   const rec = useRef<MediaRecorder | null>(null);
@@ -63,7 +67,7 @@ export function Recorder({
     setError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const r = new MediaRecorder(stream);
+      const r = new MediaRecorder(stream, via === "keep" && MediaRecorder.isTypeSupported("audio/mp4") ? { mimeType: "audio/mp4" } : undefined);
       chunks.current = [];
       r.ondataavailable = (e) => e.data.size && chunks.current.push(e.data);
       r.onstop = () => {
@@ -105,7 +109,10 @@ export function Recorder({
     setMode("sending");
     const ext = clip.blob.type.includes("mp4") ? "m4a" : "webm";
     const audio = new File([clip.blob], `voice.${ext}`, { type: clip.blob.type.split(";")[0] });
-    const res = await postWithFile(token, "voice", "audio", audio, { duration: String(clip.seconds), part }).catch(() => null);
+    const res =
+      via === "keep"
+        ? await postKeepVoice(token, audio, { duration: String(clip.seconds), part })
+        : await postWithFile(token, "voice", "audio", audio, { duration: String(clip.seconds), part }).catch(() => null);
     if (!res?.ok) {
       setMode("done");
       const msg = res?.status === 413 ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;

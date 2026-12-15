@@ -10,6 +10,12 @@ const nextConfig: NextConfig = {
   // Tim uploads AI pictures/clips and narration from the admin screen (stage 8).
   experimental: { serverActions: { bodySizeLimit: "200mb" } },
   partialPrefetching: true,
+  // 말씀만 하세요 PDF: the Korean font is read from disk at runtime, so the functions that make PDFs must carry it.
+  outputFileTracingIncludes: {
+    "/api/keep/**": ["./assets/fonts/**"],
+    "/p/[token]": ["./assets/fonts/**"],
+    "/keep": ["./assets/fonts/**"],
+  },
   turbopack: {
     rules: {
       "*.css": {

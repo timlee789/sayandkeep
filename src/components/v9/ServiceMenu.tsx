@@ -5,6 +5,8 @@ import { FIX_CENTS, FREE_FIXES } from "@/lib/extras";
 import { MIN_SCRIPT_SEC, scriptPrice } from "@/lib/price";
 import { SamplePop } from "./SamplePop";
 import { Icon } from "./Icons";
+import { KeepCard } from "./KeepCard";
+import { keepOpenForAll } from "@/lib/keep/rules";
 
 /**
  * Tim 2026-12-11: the main page shows the three services at once and starts the one picked.
@@ -169,6 +171,7 @@ export function ServiceMenu({ id = "services" }: { id?: string }) {
           </li>
         );
       })}
+      <KeepCard openForAll={keepOpenForAll()} variant="home" />
     </ol>
   );
 }

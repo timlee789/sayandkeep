@@ -1,0 +1,71 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import css from "./KeepCard.module.css";
+
+const KEY = "sk_keep";
+
+/**
+ * The fourth service, 말씀만 하세요 (설계서 4.1). Hidden until released: KEEP_OPEN=all shows it to everyone;
+ * otherwise only a phone that opened ?keep=on once (localStorage sk_keep=on; ?keep=off clears it).
+ * Not open for all → nothing on the server and on the first client render, so the server HTML is the same as before.
+ */
+export function KeepCard({ openForAll, variant }: { openForAll: boolean; variant: "home" | "new" }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (openForAll) return;
+    const q = new URLSearchParams(window.location.search).get("keep");
+    if (q === "on") localStorage.setItem(KEY, "on");
+    if (q === "off") localStorage.removeItem(KEY);
+    // read after the first paint (the page is drawn on the server without this phone's setting)
+    const t = setTimeout(() => setOn(localStorage.getItem(KEY) === "on"), 0);
+    return () => clearTimeout(t);
+  }, [openForAll]);
+
+  if (!openForAll && !on) return null;
+
+  if (variant === "new") {
+    return (
+      <a className="k-opt" href="/api/keep/start" style={{ marginTop: 12 }}>
+        <span className="k-opt-ic" aria-hidden>
+          🎤
+        </span>
+        <span className="k-opt-t">
+          <b>말씀만 하세요</b>
+          <span>목소리와 글을 간직해 드려요</span>
+        </span>
+      </a>
+    );
+  }
+
+  return (
+    <li className={`hv-svc keep ${css.keep}`}>
+      <div className="hv-head">
+        <span className="hv-ic">
+          <span className={css.emoji} aria-hidden>
+            🎤
+          </span>
+        </span>
+        <div>
+          <h2>말씀만 하세요</h2>
+          <p>목소리와 글을 간직해 드려요</p>
+        </div>
+      </div>
+      <div className="hv-body">
+        <p className="hv-need-h">가져오실 것</p>
+        <ul className="hv-needs">
+          <li>🎤 내 이야기</li>
+        </ul>
+        <p className="hv-need-h">받으실 것</p>
+        <ul className="hv-needs">
+          <li>🔊 내 목소리</li>
+          <li>📄 글(PDF)</li>
+        </ul>
+        <p className="hv-need-h">무료 · 한 달에 이야기 10개까지</p>
+        <a className="hv-start" href="/api/keep/start">
+          시작하기
+        </a>
+      </div>
+    </li>
+  );
+}

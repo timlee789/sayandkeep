@@ -1,0 +1,60 @@
+import type { Prisma } from "@/generated/prisma/client";
+
+/** Service name stored in Project.service for 말씀만 하세요. */
+export const KEEP = "keep";
+/** Project.status once the customer pressed 간직하기. */
+export const KEPT = "kept";
+/** All recordings of one story together: 30 minutes. */
+export const KEEP_STORY_MAX_SEC = 1800;
+/** One recording: 15 minutes (keeps it under the 25 MB transcription limit). */
+export const KEEP_TAKE_MAX_SEC = 900;
+
+/** Stories a customer may start per calendar month (America/New_York), deleted ones included. */
+export function keepMonthlyLimit(): number {
+  const n = Number(process.env.KEEP_MONTHLY_STORIES);
+  return Number.isInteger(n) && n > 0 ? n : 10;
+}
+
+/** KEEP_OPEN=all shows the fourth card to everyone; otherwise only phones that opened ?keep=on. */
+export const keepOpenForAll = () => process.env.KEEP_OPEN === "all";
+
+const NY = "America/New_York";
+
+/** Offset (ms) of New York from UTC at the given instant: negative, e.g. -5h in winter. */
+function nyOffsetMs(at: Date): number {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: NY, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      .formatToParts(at)
+      .map((x) => [x.type, x.value]),
+  );
+  const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+  return asUtc - Math.floor(at.getTime() / 1000) * 1000;
+}
+
+/** The UTC instant of 00:00 on the 1st of the calendar month (New York time) that contains `now`. */
+export function monthStartNY(now: Date): Date {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: NY, year: "numeric", month: "2-digit" }).formatToParts(now).map((x) => [x.type, x.value]));
+  const wallUtc = Date.UTC(+p.year, +p.month - 1, 1);
+  // The offset at the start of the month can differ from the offset "now" (DST), so settle it in two passes.
+  let t = wallUtc - nyOffsetMs(new Date(wallUtc));
+  t = wallUtc - nyOffsetMs(new Date(t));
+  return new Date(t);
+}
+
+/** Where-fragment that leaves keep stories out. A bare `not: "keep"` would also drop rows whose service is NULL. */
+export const notKeep: Prisma.ProjectWhereInput = { OR: [{ service: null }, { service: { not: KEEP } }] };
+
+/** A real name, or null: empty and the placeholder "고객" (what a phone login gets) count as none. */
+export const real = (n?: string | null): string | null => (n && n.trim() && n.trim() !== "고객" ? n.trim() : null);
+
+/** The book's title (and file name): "<이름>님의 이야기", or without a name "간직한 이야기" (owner) / "가족의 이야기" (family link). Never "나님". */
+export const bookTitle = (owner: string | null | undefined, forFamily: boolean): string => {
+  const name = real(owner);
+  return name ? `${name}님의 이야기` : forFamily ? "가족의 이야기" : "간직한 이야기";
+};
+
+/**
+ * Does a login that follows [시작하기] on the fourth card go to a keep story? Last choice wins:
+ * only when no video service was picked (CHOICE cookie) and it is not an "이어서 하기" login (back).
+ */
+export const keepWins = (x: { keep: boolean; choice: boolean; back: boolean }): boolean => x.keep && !x.choice && !x.back;
