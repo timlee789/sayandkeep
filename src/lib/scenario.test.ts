@@ -10,7 +10,7 @@ if (/neon|vercel/i.test(process.env.DATABASE_URL ?? "")) {
 import { createHash } from "node:crypto";
 import { db } from "./db";
 import { norm } from "./draft";
-import { claimScenario, estimateSec, fullTextSec, generateScenario, heardReport, missingSentences, putBackMissing, runScenarioChecks, SCENARIO_STALE_MS, staleScenarios, systemFor, writerContent, type SceneRow } from "./scenario";
+import { approveAuto, claimScenario, estimateSec, fullTextSec, generateScenario, heardReport, missingSentences, putBackMissing, runScenarioChecks, SCENARIO_STALE_MS, staleScenarios, systemFor, writerContent, type SceneRow } from "./scenario";
 
 type Opt = { steps7?: boolean; leaveOut?: string[]; voices?: string[]; max?: number; kind?: string; reader?: string; title?: string };
 /** The material of a story, as material() makes it: one string per paragraph. */
@@ -318,16 +318,98 @@ test("a leave_out word in a text without full stops exempts only its own stretch
   assert.deepEqual(failing(out, sm), []);
 });
 
-test("a quote in slightly other words gives way to the approved sentence (not heard twice)", () => {
-  const sm = story([`${A} ${B} ${C}`], { voices: ["음 아버지는 새벽마다 배 타고 나가셨어 그랬지"] });
-  const rows = [scene(A), scene("", { sound: "original", originalTellingId: "v1", originalQuote: "아버지는 새벽마다 배 타고 나가셨어", visual: "새벽 배" }), scene(C)];
-  const out = putBackMissing(rows, sm);
+// --- fix round 2: a real voice plays only when its words are in the approved text ---
+
+const QUOTE = "목소리와 글";
+const real = (quote: string, o: Partial<SceneRow> = {}) => scene("", { sound: "original", originalTellingId: "v1", originalQuote: quote, visual: "목소리 그림", ...o });
+
+for (const [text, quote] of [
+  ["어머니가 많이 우셨어요.", "어머니가 많이 울었어"],
+  ["저는 스무 살에 서울로 갔어요.", "내가 스무 살에 서울 갔어"],
+  ["저는 1975년에 미국에 왔어요.", "저는 천구백칠십오년에 미국에 왔어요"],
+  ["우리는 작은 가게를 열었습니다.", "우리가 작은 가게를 했어요"],
+  [B, "아버지는 새벽마다 배 타고 나가셨어"],
+  [B, `음 ${B}`],
+]) {
+  test(`a quote that is not in the text gives way to the approved sentence: ${quote}`, () => {
+    const sm = story([`${A} ${text} ${C}`], { voices: [`음 ${quote} 그랬지`] });
+    const rows = [scene(A), real(quote), scene(C)];
+    const out = putBackMissing(rows, sm);
+    assert.deepEqual(out.map((r) => [r.sound, r.narration]), [["narration", A], ["narration", text], ["narration", C]]);
+    assert.equal(out[1].visual, "목소리 그림"); // in its place, with its picture
+    assert.equal(out[1].originalQuote, null);
+    assert.deepEqual(failing(out, sm), []);
+    const c = check(rows, sm, QUOTE);
+    assert.ok(c && !c.ok && c.detail.includes(quote.slice(0, 60)));
+    // the approved sentence is narrated too, nothing is missing: the quote goes away all the same
+    for (const both of [[scene(`${A} ${text}`), real(quote), scene(C)], [scene(A), real(quote), scene(`${text} ${C}`)]]) {
+      assert.deepEqual(missing(sm, both), []);
+      assert.equal(check(both, sm, QUOTE)?.ok, false);
+      const left = putBackMissing(both, sm);
+      assert.equal(heard(left), [A, text, C].join(" "));
+      assert.ok(left.every((r) => r.sound === "narration"));
+      assert.deepEqual(failing(left, sm), []);
+    }
+  });
+}
+
+test("a quote that is in the approved text plays, whatever its spacing and punctuation", () => {
+  const sm = story([`${A} ${B} ${C} ${D}`], { voices: ["음 아버지는 새벽 마다, 배를 타고 나가셨어요 어머니는 마당에서 그물을 고치셨지요"] });
+  for (const rows of [
+    [scene(A), real("아버지는 새벽 마다, 배를 타고 나가셨어요"), scene(`${C} ${D}`)],
+    [scene(A), real("아버지는 새벽 마다, 배를 타고 나가셨어요 어머니는 마당에서 그물을 고치셨지요"), scene(D)], // two sentences
+  ]) {
+    assert.deepEqual(failing(rows, sm), []);
+    assert.deepEqual(putBackMissing(rows, sm), rows);
+  }
+  // another sentence missing: put back, and the voice still plays
+  const out = putBackMissing([scene(A), real("아버지는 새벽 마다, 배를 타고 나가셨어요"), scene(D)], sm);
+  assert.deepEqual(out.map((r) => r.sound), ["narration", "original", "narration"]);
+  assert.equal(out[2].narration, `${C} ${D}`);
+});
+
+test("part of a sentence as a quote: never that part and the whole sentence without a word", () => {
+  const sm = story([`${A} ${B} ${C}`], { voices: [B] });
+  // the rest of it is narrated next: one sentence over two scenes
+  const halves = [scene(A), real("아버지는 새벽마다"), scene("배를 타고 나가셨어요."), scene(C)];
+  assert.deepEqual(putBackMissing(halves, sm), halves);
+  assert.deepEqual(failing(halves, sm), []);
+  // the rest is narrated nowhere: the whole sentence instead
+  const out = putBackMissing([scene(A), real("아버지는 새벽마다"), scene(C)], sm);
   assert.deepEqual(out.map((r) => [r.sound, r.narration]), [["narration", A], ["narration", B], ["narration", C]]);
-  assert.equal(out[1].visual, "새벽 배");
-  assert.equal(out[1].originalQuote, null);
+  // narrated whole as well: named
+  assert.deepEqual(failing([scene(`${A} ${B}`), real("아버지는 새벽마다"), scene(C)], sm), ["문장 차례"]);
+  const on = story([`${A} ${B} ${C}`], { voices: [`${B} 어머니는 마당에서`] });
+  assert.deepEqual(failing([scene(A), real("아버지는 새벽마다 배를 타고 나가셨어요 어머니는 마당에서"), scene(C)], on), ["문장 차례"]);
+});
+
+test("any mix of exact and other quotes: the whole text is heard once, in order, and only exact quotes play", () => {
+  let seed = 11;
+  const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const voices = [`${A} ${B} ${C} ${D} ${E} 아버지가 배 타고 나갔어. 우리가 학교에 갔지 뭐. 음 ${C}`];
+  for (let t = 0; t < 400; t++) {
+    const all = [A, B, C, D, E].filter(() => rnd(5) > 0);
+    if (!all.length) continue;
+    const sm = story(rnd(2) ? [all.join(" ")] : all, { voices, reader: ["typecast", "self_read", "self_original"][rnd(3)] });
+    const rows: SceneRow[] = [card("제목")];
+    for (const x of all) {
+      const k = rnd(6);
+      if (k === 0) rows.push(real(["아버지가 배 타고 나갔어", "우리가 학교에 갔지 뭐", `음 ${C}`][rnd(3)])); // instead of the sentence
+      if (k === 1) rows.push(real("우리가 학교에 갔지 뭐"), scene(x)); // as well as the sentence
+      if (k === 2) rows.push(real(x));
+      if (k > 3) rows.push(scene(x));
+    }
+    const out = putBackMissing(rows, sm);
+    assert.equal(norm(heard(out)), norm(all.join("")), JSON.stringify(rows.map((r) => r.originalQuote ?? r.narration)));
+    assert.deepEqual(failing(out, sm), []);
+  }
+});
+
+test("a quote that is not in the text takes its exact sentences along as narration", () => {
+  const sm = story([`${A} ${B} ${C} ${D}`], { voices: [`${B} 어머니는 그물 고치셨지`] });
+  const out = putBackMissing([scene(A), real(`${B} 어머니는 그물 고치셨지`), scene(D)], sm);
+  assert.equal(heard(out), [A, B, C, D].join(" "));
   assert.deepEqual(failing(out, sm), []);
-  // the quote as well as the sentence itself: told to the AI
-  assert.deepEqual(failing([scene(`${A} ${B}`), rows[1], scene(C)], sm), ["문장 차례"]);
 });
 
 test("sentences out of order or said twice are a reason for another try", () => {
@@ -344,7 +426,7 @@ test("sentences out of order or said twice are a reason for another try", () => 
 
 // not left in "scenario_generating": a development worker would start them again with the real AI
 const made: string[] = [];
-test.after(() => db.project.updateMany({ where: { id: { in: made } }, data: { status: "canceled", canceledAt: new Date() } }));
+test.after(() => db.project.updateMany({ where: { id: { in: made } }, data: { status: "canceled", canceledAt: new Date(), erasedAt: null } }));
 async function paidStory(text: string, steps7 = true) {
   const p = await db.project.create({
     data: {
@@ -423,7 +505,8 @@ test("claimScenario: after 20 minutes, one claim only, twice at most, then Tim",
     await age(p.id, SCENARIO_STALE_MS + 60_000);
     assert.ok((await staleScenarios()).some((x) => x.id === p.id));
     const got = await Promise.all([claimScenario(p.id), claimScenario(p.id), claimScenario(p.id)]);
-    assert.deepEqual(got.filter(Boolean), ["start"], `restart ${no}`);
+    assert.equal(got.filter(Boolean).length, 1, `restart ${no}`);
+    assert.ok(!got.includes("stopped"));
   }
   await age(p.id, SCENARIO_STALE_MS + 60_000);
   assert.equal(await claimScenario(p.id), "stopped");
@@ -441,7 +524,7 @@ test("a late first run writes nothing once the story was started again", async (
     const p = await paidStory(A);
     const late = await runWith(p, [answer], 1, async () => {
       await age(p.id, SCENARIO_STALE_MS + 60_000);
-      if ((await claimScenario(p.id)) !== "start") return;
+      if (!(await claimScenario(p.id))) return;
       const second = await runWith(p, [said(A)]);
       assert.deepEqual(second.routed, [true]);
       await db.project.update({ where: { id: p.id }, data: { status: "scene_preparing" } });
@@ -451,5 +534,87 @@ test("a late first run writes nothing once the story was started again", async (
     assert.deepEqual(all.map((s) => [s.status, s.scenes.length]), [["superseded", 0], ["generating", 1]]);
     assert.equal((await db.project.findUniqueOrThrow({ where: { id: p.id } })).status, "scene_preparing");
     assert.equal(await db.event.count({ where: { projectId: p.id, type: "scenario_failed" } }), 0);
+  }
+});
+
+test("generateScenario: a quote that is not in the text is a reason for another try, and never saved", async () => {
+  const p = await paidStory(`${A} 어머니가 많이 우셨어요. ${C}`);
+  const teller = await db.participant.create({ data: { projectId: p.id, name: "고객", role: "subject" } });
+  await db.telling.create({ data: { projectId: p.id, participantId: teller.id, kind: "voice", part: "story", text: "음 어머니가 많이 울었어" } });
+  const answer = said(A, "어머니가 많이 우셨어요.", "", C)!; // nothing is missing
+  Object.assign(answer.scenes[2], { sound: "original", originalRef: "V1", originalQuote: "어머니가 많이 울었어" });
+  const r = await runWith(p, [answer, answer, answer]);
+  assert.equal(r.asked.length, 3);
+  assert.ok(r.asked[1].some((x) => x.startsWith(QUOTE) && x.includes("어머니가 많이 울었어")));
+  assert.deepEqual(r.sc!.scenes.map((s) => [s.sound, s.narration]), [["narration", A], ["narration", "어머니가 많이 우셨어요."], ["narration", C]]);
+  assert.deepEqual(r.routed, [true]);
+});
+
+const GONE = [["canceled", { canceledAt: new Date() }], ["erased", { erasedAt: new Date() }]] as const;
+for (const [name, data] of GONE) {
+  test(`a story ${name} before the run starts is left as it is`, async () => {
+    const p = await paidStory(A);
+    const before = await db.project.update({ where: { id: p.id }, data: { ...data, status: name } });
+    const r = await runWith(p, [said(A)]);
+    assert.equal(r.asked.length, 0);
+    assert.equal(r.sc, null);
+    assert.deepEqual(await db.project.findUniqueOrThrow({ where: { id: p.id } }), before);
+  });
+
+  test(`a story ${name} during the run is not written to`, async () => {
+    for (const answer of [said(A), null]) {
+      const p = await paidStory(A);
+      const r = await runWith(p, [answer], 100, () => db.project.update({ where: { id: p.id }, data }));
+      assert.deepEqual(r.routed, []);
+      assert.equal(r.sc!.scenes.length, 0);
+      assert.equal((await db.project.findUniqueOrThrow({ where: { id: p.id } })).status, "scenario_generating"); // as it was
+      assert.equal(await db.event.count({ where: { projectId: p.id } }), 0);
+    }
+  });
+
+  test(`a story ${name} while the pictures' content is checked is not approved`, async () => {
+    const p = await paidStory(A);
+    const r = await runWith(p, [said(A)]);
+    await db.project.update({ where: { id: p.id }, data: { ...data, status: name } });
+    assert.equal(await approveAuto(p.id, r.sc!.id, true), false);
+    assert.equal((await db.project.findUniqueOrThrow({ where: { id: p.id } })).status, name);
+    assert.equal((await db.scenario.findUniqueOrThrow({ where: { id: r.sc!.id } })).status, "generating");
+  });
+}
+
+test("a run that was cut off hands Tim's note to the next one", async () => {
+  const p = await paidStory(A);
+  let note: unknown;
+  await generateScenario(p.id, {
+    timNote: "바다 장면을 먼저",
+    write: async () => {
+      await age(p.id, SCENARIO_STALE_MS + 60_000);
+      note ??= ((await claimScenario(p.id)) as { timNote?: string }).timNote;
+      return null;
+    },
+    route: async () => {},
+  });
+  assert.equal(note, "바다 장면을 먼저");
+});
+
+test("preparing the pictures fails after the automatic approval: the story stops where Tim is told", async () => {
+  const run = async (p: { id: string }, status: string, more: () => Promise<unknown> = async () => {}) => {
+    await generateScenario(p.id, {
+      write: async () => said(A),
+      route: async (id, scenarioId) => {
+        await db.scenario.update({ where: { id: scenarioId }, data: { status: "approved" } });
+        await db.project.update({ where: { id }, data: { stage: 7, status } });
+        await more();
+        throw new Error("prepareV4 stopped");
+      },
+    });
+    const after = await db.project.findUniqueOrThrow({ where: { id: p.id } });
+    return [after.status, await db.event.count({ where: { projectId: p.id, type: "scenario_failed" } })]; // what timAlert 6b looks for
+  };
+  assert.deepEqual(await run(await paidStory(A), "scene_preparing"), ["scenario_failed", 1]);
+  assert.deepEqual(await run(await paidStory(A), "collecting_assets"), ["scenario_failed", 1]); // the picture jobs could not be queued
+  for (const [, data] of GONE) {
+    const p = await paidStory(A);
+    assert.deepEqual(await run(p, "scene_preparing", () => db.project.update({ where: { id: p.id }, data })), ["scene_preparing", 0]);
   }
 });

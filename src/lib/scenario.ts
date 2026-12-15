@@ -297,30 +297,36 @@ const leftOut = (words: string[]) => {
   return (key: string) => keys.some((k) => key.includes(k));
 };
 
-const pairs = (key: string) => new Set(Array.from({ length: Math.max(0, key.length - 1) }, (_, i) => key.slice(i, i + 2)));
-/** The same words said a little differently: most letter pairs of one are in the other. */
-function alike(a: string, b: string) {
-  const x = pairs(a), y = pairs(b);
-  if (Math.min(x.size, y.size) < 4) return false;
-  const both = [...x].filter((p) => y.has(p)).length;
-  return both / Math.min(x.size, y.size) >= 0.7;
+/**
+ * Real-voice words that are not in the approved text: compared as narration is ("이야기 글에서만": letters only, sentence
+ * by sentence). Such a quote does not play in a 7-step story; its approved sentence is narrated (putBackMissing).
+ */
+function notInText(s: SceneRow, paragraphs: { text: string }[]) {
+  if (s.sound !== "original") return [];
+  const story = norm(paragraphs.map((x) => x.text).join("\n"));
+  return splitText(s.originalQuote ?? "").filter((x) => !story.includes(norm(x)));
 }
 
 /** How much of the approved text is heard, and what is wrong with it (letters as in norm). */
 export function heardReport(paragraphs: { text: string }[], scenes: SceneRow[], leaveOutWords: string[]) {
-  const { story, at, moved, doubled } = align(paragraphs, scenes);
+  const { story, starts, edges, tokens, at, moved, doubled } = align(paragraphs, scenes);
   const skip = leftOut(leaveOutWords);
   const silent = story.filter((_, i) => at[i] === null);
   const missing = silent.filter((x) => !skip(x.key));
   const letters = (xs: { key: string }[]) => xs.reduce((n, x) => n + x.key.length, 0);
   const missingLetters = letters(missing);
   const wanted = letters(story) - letters(silent.filter((x) => skip(x.key)));
-  const own = new Set(story.map((x) => x.key));
-  // a real voice saying in other words what a narration says too
-  const twice = scenes
-    .filter((s) => s.sound === "original")
-    .flatMap((s) => splitText(heardWords(s)))
-    .filter((q) => !own.has(norm(q)) && story.some((x, i) => at[i] !== null && !norm(q).includes(x.key) && alike(norm(q), x.key)));
+  // a real voice saying a part of a sentence that is heard as a whole too
+  const twice = scenes.flatMap((s, r) => {
+    if (s.sound !== "original") return [];
+    const said = norm(heardWords(s));
+    const cuts = [...edges].filter((e) => e >= starts[r] && e <= starts[r] + said.length).sort((x, y) => x - y);
+    return cuts.slice(1).flatMap((b, k) => {
+      if (tokens.some((t) => t.a < b && cuts[k] < t.b)) return [];
+      const part = said.slice(cuts[k] - starts[r], b - starts[r]);
+      return story.find((x, i) => at[i] !== null && x.key.includes(part))?.text ?? [];
+    });
+  });
   return {
     missing: missing.map((x) => x.text),
     skipped: silent.filter((x) => skip(x.key)).map((x) => x.text),
@@ -442,26 +448,34 @@ const fewest = (units: Unit[]) => {
  * It goes to the scene holding the sentence before it, else the one after it (the one after it first when only
  * that one is of the same paragraph: recordings are read by paragraph, lib/scriptRead.ts). Narration goes away only
  * when it is not in the approved text (the AI's own wording of the missing one) or is part of a sentence put back,
- * so nothing is heard twice; a scene emptied like this takes the missing sentence itself. A real-voice scene that
- * says a missing sentence a little differently becomes that sentence. Then a changed or over-long scene is split:
- * the new scene shows the same thing in its own picture, as long as the story's picture count allows.
- * Nothing missing and no over-long scene: the scenes as they are.
+ * so nothing is heard twice; a scene emptied like this takes the missing sentence itself. A real voice whose words
+ * are not in the approved text (notInText), or are only part of a sentence put back, does not play: the approved
+ * sentence is narrated in its scene, or the scene goes away when that is narrated already. Then a changed or
+ * over-long scene is split: the new scene shows the same thing in its own picture, as long as the story's picture
+ * count allows.
+ * Nothing missing, no such quote and no over-long scene: the scenes as they are.
  */
 export function putBackMissing(scenes: SceneRow[], sm: PutBackMaterial): SceneRow[] {
-  const given = scenes.map((s) => oneVoice(s, sm));
+  const other = new Set<SceneRow>(); // a real voice that does not play: an empty scene, for the approved sentence of its place
+  const given = scenes.map((x) => {
+    const s = oneVoice(x, sm);
+    if (!notInText(s, sm.p).length) return s;
+    const silent: SceneRow = { ...s, sound: s.method === "title_card" ? "music" : "narration", narration: "", originalTellingId: null, originalQuote: null };
+    if (s.method !== "title_card") other.add(silent);
+    return silent;
+  });
   const { story, starts, edges, tokens, at } = align(sm.p, given);
   const skip = leftOut(sm.m.leaveOut.flatMap((x) => x.words));
   const gone = new Set(story.flatMap((x, i) => (at[i] === null && !skip(x.key) ? [i] : [])));
   const tooLong = new Set(longScenes(given));
-  if (!given.length || (!gone.size && !tooLong.size)) return given;
+  if (!given.length || (!gone.size && !tooLong.size && !other.size)) return given;
 
   const sentenceOf = new Map(at.flatMap((j, i) => (j === null ? [] : [[j, i] as const])));
   const unitOf = (text: string, i: number): Unit => ({ text, sentence: i, whole: story[i].whole, para: story[i].para });
-  const replaced = new Set<number>(); // missing sentences that take the place of a real voice
   const rows: Row[] = given.map((s, r) => {
     const text = heardWords(s);
     const from = starts[r], to = from + norm(text).length;
-    if (from === to) return { s, units: [], changed: false, emptied: false };
+    if (from === to) return { s, units: [], changed: false, emptied: other.has(s) };
     const places = [...edges].filter((e) => e > from && e < to).sort((x, y) => x - y);
     const parts = cutText(text, places.map((e) => e - from));
     let dropped = false;
@@ -481,13 +495,9 @@ export function putBackMissing(scenes: SceneRow[], sm: PutBackMaterial): SceneRo
       return keep.flatMap((x) => smallPieces(x.text).map((piece) => ({ ...unitOf(piece, x.i), sentence: at[x.i] === null ? x.i : -1 })));
     });
     if (s.sound === "original") {
-      // the real voice in slightly other words: the approved sentence instead, not both
-      const said = norm(text);
-      const same = [...gone].filter((i) => !replaced.has(i) && alike(said, story[i].key));
-      if (!same.length) return { s, units, changed: false, emptied: false };
-      same.forEach((i) => replaced.add(i));
-      const all = [...units, ...same.map((i) => unitOf(story[i].text, i))].sort((x, y) => x.sentence - y.sentence);
-      return { s: { ...s, sound: "narration", originalTellingId: null, originalQuote: null }, units: all, changed: true, emptied: false };
+      // only part of a sentence that is put back whole: narration too
+      if (!dropped) return { s, units, changed: false, emptied: false };
+      s = { ...s, sound: "narration", originalTellingId: null, originalQuote: null };
     }
     // a title read aloud that is not in the story: the card stays, silent
     if (dropped && !units.length && s.method === "title_card") return { s: { ...s, sound: "music", narration: "" }, units, changed: false, emptied: false };
@@ -500,7 +510,6 @@ export function putBackMissing(scenes: SceneRow[], sm: PutBackMaterial): SceneRo
   };
   const spoken = (r: Row) => r.s.sound === "narration";
   for (const i of gone) {
-    if (replaced.has(i)) continue;
     const unit = unitOf(story[i].text, i);
     let b = i - 1, n = i + 1;
     while (b >= 0 && !find(b, true)) b--; // a sentence left out on purpose is in no scene
@@ -570,16 +579,19 @@ export function putBackMissing(scenes: SceneRow[], sm: PutBackMaterial): SceneRo
 const quoted = (xs: string[]) => xs.slice(0, 20).map((x) => `“${x.slice(0, 60)}”`).join(", ");
 const MISSING = "빠진 문장";
 const LONG = "장면 길이";
+const QUOTE = "목소리와 글";
 
 /** 7-step stories only. The details are also the reasons the AI is given for its next try. */
-function wholeTextChecks(heard: ReturnType<typeof heardReport>, scenes: SceneRow[]): CheckResult[] {
+function wholeTextChecks(heard: ReturnType<typeof heardReport>, scenes: SceneRow[], paragraphs: { text: string }[]): CheckResult[] {
   const { missing, skipped, moved, doubled } = heard;
   const long = longScenes(scenes);
+  const other = scenes.flatMap((s) => notInText(s, paragraphs));
   const left = skipped.length ? ` (빼 달라고 한 내용이 있어 넣지 않은 문장 ${skipped.length}개: ${quoted(skipped)})` : "";
   const order = [moved.length ? `글의 차례와 다른 곳에 있음: ${quoted(moved)}` : "", doubled.length ? `글보다 여러 번 들림: ${quoted(doubled)}` : ""].filter(Boolean);
   return [
     { name: MISSING, ok: missing.length === 0, detail: (missing.length ? `확정 글에서 빠진 문장 ${missing.length}개: ${quoted(missing)}` : skipped.length ? "나머지 문장이 모두 들어감" : "확정 글의 모든 문장이 들어감") + left },
     { name: LONG, ok: long.length === 0, detail: long.length ? `한 장면이 ${SCENE_LONG_SEC}초를 넘음 (장면 ${long.map((s) => scenes.indexOf(s) + 1).join(", ")}): 장면을 나눔` : `모든 장면이 ${SCENE_LONG_SEC}초 안` },
+    { name: QUOTE, ok: other.length === 0, detail: other.length ? `확정 글에 없는 말을 실제 목소리로 씀: ${quoted(other)}. 글의 문장과 똑같은 말만 실제 목소리로, 아니면 글의 문장을 narration으로` : "실제 목소리가 모두 확정 글의 말" },
     { name: "문장 차례", ok: order.length === 0, detail: order.join(" / ") || "글의 차례대로 한 번씩" },
   ];
 }
@@ -617,7 +629,7 @@ export function runScenarioChecks(
     { name: "뺀 이야기", ok: usedBanned.length === 0, detail: usedBanned.length ? `빼 달라고 한 내용: “${usedBanned[0]}”` : "들어가지 않음" },
     { name: "근거 문단", ok: noSource.length === 0, detail: noSource.length ? `근거 없는 장면 ${noSource.length}개` : "모든 장면에 근거" },
     { name: "길이", ok: total > 0 && total <= base + room, detail: `${total}초 (기준 ${base}초${total < base / 2 ? ", 이야기가 짧아 짧은 영상" : ""})` },
-    ...(heard ? wholeTextChecks(heard, scenes) : []),
+    ...(heard ? wholeTextChecks(heard, scenes, sm.p) : []),
   ];
 }
 
@@ -750,25 +762,29 @@ export async function autoApproveScenario(projectId: string, scenarioId: string,
   const { pictureOk } = await import("./safety");
   const safe = await pictureOk(projectId, sc.scenes.map((x, i) => `[${i + 1}] 보일 것: ${x.visual}\n들릴 말: ${x.narration}`).join("\n\n"), "scenario");
   if (!safe.ok) {
-    await db.$transaction([
-      db.scenario.update({ where: { id: scenarioId }, data: { status: "failed", checks: [...((sc.checks as object[] | null) ?? []), { name: "그림 내용", ok: false, detail: safe.reason }] } }),
-      db.project.update({ where: { id: projectId }, data: { stage: 6, status: "scenario_failed" } }),
-      db.event.create({ data: { projectId, type: "content_refused", detail: { scenarioId, reason: safe.reason } } }),
-    ]);
+    await stillMine(projectId, scenarioId, async (tx) => {
+      await tx.scenario.update({ where: { id: scenarioId }, data: { status: "failed", checks: [...((sc.checks as object[] | null) ?? []), { name: "그림 내용", ok: false, detail: safe.reason }] } });
+      await tx.project.update({ where: { id: projectId }, data: { stage: 6, status: "scenario_failed" } });
+      await tx.event.create({ data: { projectId, type: "content_refused", detail: { scenarioId, reason: safe.reason } } });
+    });
     return;
   }
-  await db.$transaction([
-    db.scenario.updateMany({
-      where: { projectId, id: { not: scenarioId }, status: { in: ["tim_review", "customer_review"] } },
-      data: { status: "superseded" },
-    }),
-    db.scenario.update({ where: { id: scenarioId }, data: { status: "approved", approvedAt: new Date() } }),
-    db.project.update({ where: { id: projectId }, data: { stage: 7, status: "scene_preparing" } }),
-    db.event.create({ data: { projectId, type: "scenario_approved_auto", detail: { scenarioId, checksOk } } }),
-  ]);
+  if (!(await approveAuto(projectId, scenarioId, checksOk))) return;
   const { prepareV4 } = await import("./makeV4");
   await prepareV4(projectId);
 }
+
+/** The approval itself: false (nothing written) when the story was canceled or erased, or its scenes started again, meanwhile. */
+export const approveAuto = (projectId: string, scenarioId: string, checksOk: boolean) =>
+  stillMine(projectId, scenarioId, async (tx) => {
+    await tx.scenario.updateMany({
+      where: { projectId, id: { not: scenarioId }, status: { in: ["tim_review", "customer_review"] } },
+      data: { status: "superseded" },
+    });
+    await tx.scenario.update({ where: { id: scenarioId }, data: { status: "approved", approvedAt: new Date() } });
+    await tx.project.update({ where: { id: projectId }, data: { stage: 7, status: "scene_preparing" } });
+    await tx.event.create({ data: { projectId, type: "scenario_approved_auto", detail: { scenarioId, checksOk } } });
+  });
 
 const sceneData = (s: SceneRow, order: number, changed = false) => ({
   order,
@@ -804,7 +820,7 @@ export async function generateScenario(projectId: string, opts: { timNote?: stri
   const last = await db.scenario.findFirst({ where: { projectId }, orderBy: { version: "desc" } });
   const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
   const approvedDraft = await db.draft.findFirst({ where: { projectId, status: "approved" }, orderBy: { version: "desc" } });
-  const scenario = await db.scenario.create({
+  const create = (tx: Tx) => tx.scenario.create({
     data: {
       projectId,
       version: (last?.version ?? 0) + 1,
@@ -816,7 +832,17 @@ export async function generateScenario(projectId: string, opts: { timNote?: stri
       timNote: opts.timNote,
     },
   });
-  await db.project.update({ where: { id: projectId }, data: { stage: 6, status: "scenario_generating" } });
+  const going = { stage: 6, status: "scenario_generating" };
+  let scenario: Awaited<ReturnType<typeof create>>;
+  if (project.steps7) {
+    // canceled or erased meanwhile: left as it is
+    const run = await db.$transaction(async (tx) => ((await tx.project.updateMany({ where: { id: projectId, ...OPEN }, data: going })).count ? create(tx) : null));
+    if (!run) return;
+    scenario = run;
+  } else {
+    scenario = await create(db);
+    await db.project.update({ where: { id: projectId }, data: going });
+  }
   try {
     if (!opts.write && !hasClaudeCredentials()) throw new Error("Claude 키가 없어 시나리오를 만들 수 없습니다.");
     const sm = await material(projectId);
@@ -843,8 +869,9 @@ export async function generateScenario(projectId: string, opts: { timNote?: stri
     }
     if (best) ({ scenes, checks } = best);
     if (!scenes.length) throw new Error("시나리오를 만들지 못했습니다.");
-    // 7-step stories go on without Tim: what the AI still left out is put back by code, and over-long scenes are split
-    if (project.steps7 && checks.some((c) => (c.name === MISSING || c.name === LONG) && !c.ok)) {
+    // 7-step stories go on without Tim: what the AI still left out is put back by code, over-long scenes
+    // are split, and a real voice saying something else than the text gives way to the text
+    if (project.steps7 && checks.some((c) => [MISSING, LONG, QUOTE].includes(c.name) && !c.ok)) {
       scenes = putBackMissing(scenes, sm);
       checks = runScenarioChecks(scenes, sm, project.targetSec);
     }
@@ -866,22 +893,28 @@ export async function generateScenario(projectId: string, opts: { timNote?: stri
       await tx.project.update({ where: { id: projectId }, data: { stage: 6, status: "scenario_failed" } });
       await tx.event.create({ data: { projectId, type: "scenario_failed", detail: { error: describeError(error) } } });
     };
-    if (project.steps7) await stillMine(projectId, scenario.id, fail);
+    // also when the pictures could not be prepared after the automatic approval: Tim is told (timAlert 6b)
+    if (project.steps7) await stillMine(projectId, scenario.id, fail, true);
     else await fail(db);
   }
 }
 
 type Tx = Pick<typeof db, "scenario" | "project" | "event">;
+/** A story the customer has neither canceled nor erased. */
+const OPEN = { canceledAt: null, erasedAt: null };
+/** Where a story can be once its scenes are approved, until its pictures are asked for (makeV4 prepareV4). */
+const PREPARING = ["scene_preparing", "reading", "voice_cutting", "collecting_assets"];
 
 /**
  * 7-step stories: write a run's result only while this run is the story's current one. A run started again by the
  * Mac worker (claimScenario) marks the older one "superseded"; the late one then writes nothing. The project row is
  * locked first, as in claimScenario, and its updatedAt moves on, so a run that has just saved is not started again.
+ * A canceled or erased story is not written to. `approvedToo`: also after this run's scenes were approved.
  */
-async function stillMine(projectId: string, scenarioId: string, write: (tx: Tx) => Promise<unknown>) {
+async function stillMine(projectId: string, scenarioId: string, write: (tx: Tx) => Promise<unknown>, approvedToo = false) {
   return db.$transaction(async (tx) => {
-    const open = await tx.project.updateMany({ where: { id: projectId, status: "scenario_generating" }, data: { stage: 6 } });
-    if (!open.count || !(await tx.scenario.count({ where: { id: scenarioId, status: "generating" } }))) return false;
+    const open = await tx.project.updateMany({ where: { id: projectId, ...OPEN, status: { in: ["scenario_generating", ...(approvedToo ? PREPARING : [])] } }, data: { stage: 6 } });
+    if (!open.count || !(await tx.scenario.count({ where: { id: scenarioId, status: { in: ["generating", ...(approvedToo ? ["approved"] : [])] } } }))) return false;
     await write(tx);
     return true;
   }, { timeout: 30_000 });
@@ -890,7 +923,7 @@ async function stillMine(projectId: string, scenarioId: string, write: (tx: Tx) 
 /** A 7-step story waiting this long for its scenes: the run on the site was cut off (a time limit). */
 export const SCENARIO_STALE_MS = 20 * 60 * 1000;
 export const SCENARIO_RESTARTS = 2;
-const staleWhere = (now: number) => ({ making: "v4", steps7: true, status: "scenario_generating", erasedAt: null, canceledAt: null, updatedAt: { lt: new Date(now - SCENARIO_STALE_MS) } });
+const staleWhere = (now: number) => ({ making: "v4", steps7: true, status: "scenario_generating", ...OPEN, updatedAt: { lt: new Date(now - SCENARIO_STALE_MS) } });
 
 /** Mac worker: the stories whose scene making was cut off. */
 export const staleScenarios = (now = Date.now()) => db.project.findMany({ where: staleWhere(now), select: { id: true, code: true } });
@@ -898,12 +931,13 @@ export const staleScenarios = (now = Date.now()) => db.project.findMany({ where:
 /**
  * Mac worker: take a cut-off story to start its scenes again. One claim only, however many ask at once: taking it
  * moves updatedAt on. The run before loses its right to write (stillMine). After SCENARIO_RESTARTS the story stops as
- * "scenario_failed" and Tim is told (timAlert).
+ * "scenario_failed" and Tim is told (timAlert). Started: Tim's note of the run that was cut off, for the new one.
  */
-export async function claimScenario(projectId: string, now = Date.now()): Promise<"start" | "stopped" | null> {
+export async function claimScenario(projectId: string, now = Date.now()): Promise<{ timNote?: string } | "stopped" | null> {
   return db.$transaction(async (tx) => {
     const n = await tx.project.updateMany({ where: { ...staleWhere(now), id: projectId }, data: { stage: 6 } });
     if (!n.count) return null;
+    const cut = await tx.scenario.findFirst({ where: { projectId, status: "generating" }, orderBy: { version: "desc" }, select: { timNote: true } });
     await tx.scenario.updateMany({ where: { projectId, status: "generating" }, data: { status: "superseded" } });
     const before = await tx.event.count({ where: { projectId, type: "scenario_restarted" } });
     if (before >= SCENARIO_RESTARTS) {
@@ -912,7 +946,7 @@ export async function claimScenario(projectId: string, now = Date.now()): Promis
       return "stopped";
     }
     await tx.event.create({ data: { projectId, type: "scenario_restarted", detail: { no: before + 1 } } });
-    return "start";
+    return { timNote: cut?.timNote ?? undefined };
   });
 }
 

@@ -44,6 +44,7 @@ import { autoNarrationTick } from "../src/lib/narrationAuto";
 const rendering = new Set<string>();
 const cutting = new Map<string, number>(); // project → when its voice cut was last tried (a failed one waits 10 minutes)
 const preparing = new Map<string, number>(); // project → when prepareV4 was last tried here (0: running now)
+const writing = new Set<string>(); // projects whose scenes are being written again here
 const erasing = new Map<string, number>(); // "content:" or "copies:" + project → when the erase was last tried (a failed one waits 30 minutes)
 const ERASE_RETRY_MS = 30 * 60 * 1000;
 const PREP_STALE_MS = 15 * 60 * 1000;
@@ -115,13 +116,16 @@ async function tick() {
 
   // 2c-1. The step before it, cut off the same way: the scenes are written again here (there is no time limit on the Mac).
   for (const p of await staleScenarios()) {
+    if (writing.has(p.id)) continue; // still running here, longer than 20 minutes: not cut off
     const got = await claimScenario(p.id); // atomic: one run only, at most twice per story
     if (got === "stopped") log(`장면 만들기가 두 번 다시 해도 안 끝남 ${p.code} → Tim에게 알림`);
-    if (got !== "start") continue;
+    if (!got || got === "stopped") continue;
+    writing.add(p.id);
     log(`장면 만들기 다시 시작 ${p.code}`);
-    void generateScenario(p.id)
+    void generateScenario(p.id, got)
       .then(() => log(`장면 만들기 끝 ${p.code}`))
-      .catch((e) => log(`장면 만들기 오류 ${p.code}: ${e instanceof Error ? e.message : e}`));
+      .catch((e) => log(`장면 만들기 오류 ${p.code}: ${e instanceof Error ? e.message : e}`))
+      .finally(() => writing.delete(p.id));
   }
 
   // 2d. DEC-050 ③ 영상 편집
