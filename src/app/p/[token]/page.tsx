@@ -5,10 +5,10 @@ import { resolveTokenOnce } from "@/lib/access";
 import { Shell } from "@/components/v9/Shell";
 import { V9Story } from "./v9/Story";
 
-/** The customer link (design v9). The old 8-stage screens (flow "v1") were removed 2026-12-13: no such story is left. */
 /** the 영상 만들기 action copies recordings and can take up to ~3 minutes */
 export const maxDuration = 300;
 
+/** The customer link (design v9). The old 8-stage screens (flow "v1") were removed 2026-12-13: no such story is left. */
 export default function Page({ params, searchParams }: PageProps<"/p/[token]">) {
   return (
     <Suspense fallback={<p style={{ padding: "80px 0", textAlign: "center", fontSize: 22 }}>여는 중…</p>}>

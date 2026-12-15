@@ -42,15 +42,15 @@ export function KeepVideoButtons({ keptId, state, inFold = false }: { keptId: st
           </div>
         </div>
       )}
-      <p className="k-mute k-small">그림과 목소리를 고르고, 마지막에 값을 보고 결제해요.</p>
+      <p className="k-mute k-small">마지막에 값을 확인하고 결제해요.</p>
       {!inFold && <KeepVideoLinks videos={state.videos} />}
     </section>
   );
 }
 
-/** One line per video made from the part: 영상이 있어요 / 영상 만드는 중 · 내 영상에서 보기. */
-export function KeepVideoLinks({ videos }: { videos: { id: string; delivered: boolean }[] }) {
+/** One line per video made from the part: 영상이 있어요 / 영상 만드는 중 / 결제 전 · 내 영상에서 보기. */
+export function KeepVideoLinks({ videos }: { videos: { id: string; paid: boolean; delivered: boolean }[] }) {
   return videos.map((v) => (
-    <a key={v.id} className="k-vid-link" href="/my">{v.delivered ? "영상이 있어요" : "영상 만드는 중"} · 내 영상에서 보기</a>
+    <a key={v.id} className="k-vid-link" href="/my">{v.delivered ? "영상이 있어요" : v.paid ? "영상 만드는 중" : "결제 전"} · 내 영상에서 보기</a>
   ));
 }

@@ -271,9 +271,47 @@ test("keepVideoState lists the copies of a kept part", async () => {
   assert.deepEqual(await keepVideoState(account.id, kept), { ok: true, videos: [{ id: v.id, service: "talk", paid: false, delivered: false }] });
   await db.project.update({ where: { id: v.id }, data: { paidAt: new Date(), status: "delivered" } });
   assert.deepEqual(await keepVideoState(account.id, kept), { ok: true, videos: [{ id: v.id, service: "talk", paid: true, delivered: true }] });
+  // paid, not delivered yet
+  await db.project.update({ where: { id: v.id }, data: { status: "making" } });
+  assert.deepEqual(await keepVideoState(account.id, kept), { ok: true, videos: [{ id: v.id, service: "talk", paid: true, delivered: false }] });
+  await db.project.update({ where: { id: v.id }, data: { status: "delivered" } });
   // a copy the customer took off 내 영상 is not listed
   await db.project.update({ where: { id: v.id }, data: { hiddenAt: new Date() } });
   assert.deepEqual(await keepVideoState(account.id, kept), { ok: true, videos: [] });
+  // an unpaid copy put aside (stoppedAt) is not listed either
+  linkOf(await keepToVideo(account.id, kept, "story", "f"));
+  const w = await copyOf(kept);
+  assert.notEqual(w.id, v.id);
+  assert.deepEqual(await keepVideoState(account.id, kept), { ok: true, videos: [{ id: w.id, service: "story", paid: false, delivered: false }] });
+  await db.project.update({ where: { id: w.id }, data: { stoppedAt: new Date() } });
+  assert.deepEqual(await keepVideoState(account.id, kept), { ok: true, videos: [] });
   await db.project.update({ where: { id: kept }, data: { status: "telling" } });
   assert.deepEqual(await keepVideoState(account.id, kept), { ok: false, reason: "not_kept" });
+});
+
+test("toVideo makes a fresh copy after the kept text was fixed", async () => {
+  const { account, kept } = await keptPart();
+  linkOf(await keepToVideo(account.id, kept, "talk", null));
+  const old = await copyOf(kept);
+  assert.equal(await keepEditText(kept, "새로 고친 글이에요."), true);
+  const link = linkOf(await keepToVideo(account.id, kept, "talk", null));
+  const fresh = await db.project.findFirstOrThrow({
+    where: { keepFromId: kept },
+    orderBy: { createdAt: "desc" },
+    include: { drafts: { where: { status: "approved" }, include: { paragraphs: { orderBy: { order: "asc" } } } } },
+  });
+  assert.notEqual(fresh.id, old.id);
+  assert.equal(fresh.paidAt, null);
+  assert.deepEqual(fresh.drafts[0].paragraphs.map((p) => p.text), ["새로 고친 글이에요."]);
+  const { hashToken } = await import("../tokens");
+  const l = await db.accessLink.findFirstOrThrow({ where: { tokenHash: hashToken(link.slice(3)) }, include: { participant: true } });
+  assert.equal(l.participant.projectId, fresh.id);
+  // the old copy is put aside (kept, not deleted) and no longer listed
+  const after = await db.project.findUniqueOrThrow({ where: { id: old.id } });
+  assert.ok(after.stoppedAt);
+  assert.equal(after.hiddenAt, null);
+  assert.deepEqual(await keepVideoState(account.id, kept), { ok: true, videos: [{ id: fresh.id, service: "talk", paid: false, delivered: false }] });
+  // a second tap now opens the fresh copy
+  linkOf(await keepToVideo(account.id, kept, "talk", null));
+  assert.equal(await db.project.count({ where: { keepFromId: kept } }), 2);
 });

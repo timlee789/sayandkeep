@@ -33,9 +33,9 @@ const textSeconds = (d: { paragraphs: { text: string }[] }) => readSeconds(d.par
 const keptOf = (accountId: string, keptId: string) =>
   db.project.findFirst({ where: { id: keptId, accountId, service: KEEP, hiddenAt: null }, select: { id: true, status: true, topic: true } });
 
-/** Video copies of a kept part that were not canceled, oldest first. */
+/** Video copies of a kept part that were not canceled, taken off 내 영상 or put aside (stoppedAt), oldest first. */
 const copiesOf = (keptId: string) =>
-  db.project.findMany({ where: { keepFromId: keptId, canceledAt: null, hiddenAt: null }, orderBy: { createdAt: "asc" }, select: { id: true, service: true, paidAt: true, status: true } });
+  db.project.findMany({ where: { keepFromId: keptId, canceledAt: null, hiddenAt: null, stoppedAt: null }, orderBy: { createdAt: "asc" }, select: { id: true, service: true, paidAt: true, status: true } });
 
 /** What the kept screen shows under a part: the videos made from it, or why none can be made. */
 export async function keepVideoState(
@@ -54,7 +54,10 @@ export async function keepVideoState(
 
 /**
  * [이야기 그림 영상으로] / [내가 말하는 영상으로] under a kept part.
- * - An unpaid copy of the same part and service already there (a second tap): its link.
+ * - An unpaid copy of the same part and service already there (a second tap): its link — unless the kept text was
+ *   fixed after that copy was made (keepEditText). Then the old copy is put aside (stoppedAt, as for any unpaid story the
+ *   customer sets aside: it stays in 내 영상 as 쉬는 이야기, nothing is deleted) and a fresh copy is made from the new
+ *   text, so the price at 마지막 확인 comes from the text the customer has now.
  * - Another unpaid story still being written (not empty): { busy } — the customer finishes or puts it aside first.
  *   An empty one (a service picked, nothing in it) becomes the copy, as in startDraft.
  * - Otherwise a new story: the recordings copied through saveFile (video storage; keep files stay as they are),
@@ -115,9 +118,14 @@ export async function keepToVideo(
         const same = await tx.project.findFirst({
           where: { keepFromId: keptId, service, paidAt: null, canceledAt: null, hiddenAt: null },
           orderBy: { createdAt: "desc" },
-          select: { id: true },
+          select: { id: true, createdAt: true },
         });
-        if (same) return { id: same.id, made: false };
+        if (same) {
+          const fixedAt = draft.approvedAt ?? draft.createdAt;
+          if (fixedAt <= same.createdAt) return { id: same.id, made: false };
+          // the kept text was fixed after this copy: put the old copy aside (before openDraft, so it is not "busy")
+          await tx.project.updateMany({ where: { id: same.id, paidAt: null, stoppedAt: null }, data: { stoppedAt: new Date() } });
+        }
         const open = await openDraft(accountId, tx);
         const reuse = open && (await emptyDraft(open.id, tx)) ? open : null;
         if (open && !reuse) return { busy: true as const };
