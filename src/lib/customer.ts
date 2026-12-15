@@ -312,7 +312,11 @@ export async function applyAddon(paymentId: string, method: string) {
 }
 
 /** A new story (project) for this account, like the admin "새 이야기". */
-export async function createStory(accountId: string, extra: { videoKind?: VideoKind; targetSec?: number; aiImageMax?: number; aiVideoMax?: number } = {}) {
+export async function createStory(accountId: string, extra: {
+    videoKind?: VideoKind; targetSec?: number; aiImageMax?: number; aiVideoMax?: number;
+    /** keep stories: set in the same write as the create, so a unique violation leaves nothing behind */
+    service?: string; steps7?: boolean; status?: string; paidAt?: Date; look?: null; layoutC?: boolean; topic?: string; keepSeriesId?: string; keepPart?: number;
+  } = {}) {
   const account = await db.account.findUniqueOrThrow({ where: { id: accountId } });
   const template = await db.guideTemplate.findFirst({
     where: { status: "active" },

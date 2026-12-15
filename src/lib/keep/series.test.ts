@@ -132,3 +132,31 @@ test("keepApprove gives part 2 the series title", async () => {
   const d = await db.draft.findFirstOrThrow({ where: { projectId: p2.id, status: "approved" } });
   assert.equal(d.title, "시리즈 제목");
 });
+
+test("two taps make one next part", async () => {
+  const a = await newAccount();
+  const p1 = await part(a.id, { title: "제목" });
+  const [x, y] = await Promise.all([startNextPart(a.id, p1.id), startNextPart(a.id, p1.id)]);
+  assert.ok("link" in x && "link" in y);
+  assert.equal(await db.project.count({ where: { accountId: a.id, keepSeriesId: p1.id } }), 1);
+  assert.equal(await db.project.count({ where: { accountId: a.id } }), 2);
+  // both links open the same part: each token's participant belongs to that one project
+  const tokens = [x.link, y.link].map((l) => l.replace("/p/", ""));
+  const { hashToken } = await import("../tokens");
+  const links = await db.accessLink.findMany({ where: { tokenHash: { in: tokens.map(hashToken) } }, include: { participant: true } });
+  assert.equal(new Set(links.map((l) => l.participant.projectId)).size, 1);
+});
+
+test("a removed unkept part does not block the title", async () => {
+  const a = await newAccount();
+  const p1 = await part(a.id, { title: "제목" });
+  const p2 = await part(a.id, { status: "telling", root: p1.id, part: 2 });
+  await db.project.update({ where: { id: p2.id }, data: { hiddenAt: new Date() } });
+  assert.equal(await nextPartNo(a.id, p1.id), 3);
+  const r = await startNextPart(a.id, p1.id);
+  assert.ok("link" in r);
+  const p3 = await db.project.findFirstOrThrow({ where: { accountId: a.id, keepPart: 3 } });
+  assert.equal(p3.keepSeriesId, p1.id);
+  await db.project.update({ where: { id: p3.id }, data: { status: KEPT, keptAt: new Date() } });
+  assert.deepEqual(await startNextPart(a.id, p1.id), { error: "한 제목에 3편까지 말씀하실 수 있어요." });
+});
