@@ -7,7 +7,7 @@ if (/neon|vercel/i.test(process.env.DATABASE_URL ?? "")) {
   process.exit(1);
 }
 
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -15,7 +15,7 @@ import { db } from "./db";
 import { createStory } from "./customer";
 import { logEvent } from "./flow";
 import { ownVoicePossible } from "./reader";
-import { fileInfo, saveFile } from "./storage";
+import { fileInfo, localPath, saveFile } from "./storage";
 import { KEPT } from "./keep/rules";
 import { keepInfo, keepKey, keepPut } from "./keep/store";
 import { keepUsage, registerKeepVoice, startKeep } from "./keep/story";
@@ -304,4 +304,33 @@ test("a video story: every stored file and row goes; Work-drive paths are left t
   const done = await db.event.findFirstOrThrow({ where: { projectId: v.id, type: "story_erased" } });
   assert.deepEqual(done.detail, { files: 12 });
   assert.equal(await db.event.count({ where: { projectId: v.id, type: "erase_copies_wanted" } }), 1);
+});
+
+test("a keep recording's cached copy on this machine goes too", async () => {
+  const { account, id, keys } = await keptPart();
+  const cached = await localPath(keys[0]); // as the worker does before transcribing or making the PDF
+  assert.ok(cached.startsWith(process.env.FILE_CACHE_DIR!));
+  assert.equal(existsSync(cached), true);
+  await eraseStory(account.id, id, "keep");
+  assert.equal(await there(keys[0]), false);
+  assert.equal(existsSync(cached), false);
+});
+
+test("eraseUnfinished keeps an erased story whose status was changed afterwards, until story_erased", async () => {
+  const { id } = await keptPart();
+  await db.project.update({ where: { id }, data: { status: "erased", erasedAt: new Date(), hiddenAt: new Date() } });
+  await db.project.update({ where: { id }, data: { status: KEPT } }); // a late write (e.g. a worker step) overwrote the status
+  assert.ok((await eraseUnfinished()).includes(id));
+  assert.equal(await eraseContent(id), true);
+  assert.ok(!(await eraseUnfinished()).includes(id));
+});
+
+test("marking is all or nothing: an erased story always has hiddenAt, an unpaid one stoppedAt", async () => {
+  const a = await newAccount();
+  const v = await createStory(a.id, { topic: "결혼식" });
+  assert.deepEqual(await eraseStory(a.id, v.id, "my"), { erased: [v.id] });
+  const p = await db.project.findUniqueOrThrow({ where: { id: v.id } });
+  assert.ok(p.erasedAt && p.hiddenAt && p.stoppedAt);
+  assert.equal(p.hiddenAt.getTime(), p.erasedAt.getTime());
+  assert.equal(p.stoppedAt.getTime(), p.erasedAt.getTime());
 });

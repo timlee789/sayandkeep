@@ -2,7 +2,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { db } from "./db";
 import { canHide, type DbClient } from "./customer";
 import { logEvent } from "./flow";
-import { isStoredKey, removeFile } from "./storage";
+import { isStoredKey, removeCachedCopy, removeFile } from "./storage";
 import { KEEP } from "./keep/rules";
 import { isKeepKey, keepRemove } from "./keep/store";
 
@@ -23,8 +23,15 @@ const CANNOT = "이 이야기를 지울 수 없어요.";
 /** Written by the erase itself: kept when the story's other events are deleted (a re-run must still see them). */
 const ERASE_EVENTS = ["story_erased", "erase_files_failed", "erase_copies_wanted"];
 
-/** Delete one stored file: keep keys in the keep bucket, everything else through storage.ts. Missing is fine. */
-export const removeStored = (key: string): Promise<void> => (isKeepKey(key) ? keepRemove(key) : removeFile(key));
+/**
+ * Delete one stored file: keep keys in the keep bucket, everything else through storage.ts. Missing is fine.
+ * Keep keys also lose this machine's cached copy (localPath caches them; removeFile does that for the others).
+ */
+export async function removeStored(key: string): Promise<void> {
+  if (!isKeepKey(key)) return removeFile(key);
+  await keepRemove(key);
+  await removeCachedCopy(key);
+}
 
 /** Who may erase what (Global Constraints): the owner; 내 영상 only what canHide allows; 이야기 보관함 only keep parts. */
 function allowed(accountId: string, projectId: string, where: "keep" | "my"): Prisma.ProjectWhereInput {
@@ -36,12 +43,18 @@ function allowed(accountId: string, projectId: string, where: "keep" | "my"): Pr
 
 /** Mark one project erased (when `where` still matches). The story leaves every screen from here. */
 async function mark(where: Prisma.ProjectWhereInput, now: Date): Promise<boolean> {
-  const n = await db.project.updateMany({ where: { ...where, erasedAt: null }, data: { status: ERASED, erasedAt: now } });
-  if (!n.count) return false;
   const id = where.id as string;
-  await db.project.updateMany({ where: { id, hiddenAt: null }, data: { hiddenAt: now } });
-  await db.project.updateMany({ where: { id, paidAt: null, stoppedAt: null }, data: { stoppedAt: now } });
-  return true;
+  // one transaction: a crash cannot leave an erased story without hiddenAt (or an unpaid one without stoppedAt)
+  return db.$transaction(
+    async (tx) => {
+      const n = await tx.project.updateMany({ where: { ...where, erasedAt: null }, data: { status: ERASED, erasedAt: now } });
+      if (!n.count) return false;
+      await tx.project.updateMany({ where: { id, hiddenAt: null }, data: { hiddenAt: now } });
+      await tx.project.updateMany({ where: { id, paidAt: null, stoppedAt: null }, data: { stoppedAt: now } });
+      return true;
+    },
+    { maxWait: 30_000 },
+  );
 }
 
 /**
@@ -211,10 +224,13 @@ export async function eraseContent(projectId: string, remove: (key: string) => P
   return true;
 }
 
-/** Erased stories whose content is not finished (no story_erased): the Mac worker runs eraseContent for each. */
+/**
+ * Erased stories whose content is not finished (no story_erased): the Mac worker runs eraseContent for each.
+ * By erasedAt, not status: a later status write must not drop a story from this list.
+ */
 export async function eraseUnfinished(): Promise<string[]> {
   const rows = await db.project.findMany({
-    where: { status: ERASED, events: { none: { type: "story_erased" } } },
+    where: { erasedAt: { not: null }, events: { none: { type: "story_erased" } } },
     orderBy: { erasedAt: "asc" },
     select: { id: true },
   });
