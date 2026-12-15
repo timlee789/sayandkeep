@@ -2,6 +2,7 @@ import { db } from "../db";
 import { splitSentences, type Sentence } from "../story";
 import { resolveFamily } from "./family";
 import { KEEP, KEPT } from "./rules";
+import { seriesRoot } from "./series";
 import { isKeepKey } from "./store";
 
 /** One story on the shelf. */
@@ -12,6 +13,10 @@ export type KeepItem = {
   seconds: number;
   status: string;
   familyHidden: boolean;
+  /** 1, 2 or 3: which part of its title */
+  part: number;
+  /** part 1's id: the parts of one title share it */
+  rootId: string;
   tellings: { id: string; mime: string }[];
   paragraphs: string[];
 };
@@ -30,6 +35,8 @@ export async function keepList(accountId: string, opts: { forFamily: boolean }):
       status: true,
       keptAt: true,
       familyHidden: true,
+      keepPart: true,
+      keepSeriesId: true,
       tellings: {
         where: { kind: "voice", part: "story", excluded: false, audioPath: { not: null } },
         orderBy: { createdAt: "asc" },
@@ -52,9 +59,32 @@ export async function keepList(accountId: string, opts: { forFamily: boolean }):
       seconds: p.tellings.reduce((n, t) => n + (t.durationSec ?? 0), 0),
       status: p.status,
       familyHidden: p.familyHidden,
+      part: p.keepPart ?? 1,
+      rootId: seriesRoot(p),
       tellings: p.tellings.map((t) => ({ id: t.id, mime: t.audioMime ?? "audio/webm" })),
       paragraphs: d?.paragraphs.map((x) => x.text) ?? [],
     };
+  });
+}
+
+/** One title on the shelf: its parts (1편, 2편, 3편) that keepList shows, part 1 first. */
+export type KeepTitle = { rootId: string; title: string; parts: KeepItem[] };
+
+/**
+ * keepList grouped by title: parts ascending; titles ordered by their newest part's keptAt, the one being told first
+ * (keepList's order, a title placed where its first part appears). The title is that of its first part shown
+ * (renameKeep gives all parts the same one).
+ */
+export async function keepTitles(accountId: string, opts: { forFamily: boolean }): Promise<KeepTitle[]> {
+  const byRoot = new Map<string, KeepItem[]>();
+  for (const x of await keepList(accountId, opts)) {
+    const parts = byRoot.get(x.rootId);
+    if (parts) parts.push(x);
+    else byRoot.set(x.rootId, [x]);
+  }
+  return [...byRoot.entries()].map(([rootId, parts]) => {
+    parts.sort((a, b) => a.part - b.part);
+    return { rootId, title: parts[0].title, parts };
   });
 }
 

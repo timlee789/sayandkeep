@@ -129,6 +129,14 @@ body {
 .k .k-kcard-rename .k-btn { flex: none; width: auto; min-height: 52px; margin: 0; border-radius: 14px; padding: 8px 18px; font-size: calc(var(--fs) * .85); }
 .k .k-kcard-del { display: block; margin: 16px auto 0; padding: 8px 4px; background: none; border: 0; color: var(--red); font-weight: 800; font-size: calc(var(--fs) * .8); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .k .k-kfold > summary::after { transition: none; } }
+/* a title told in parts (1편, 2편…): each part its own block inside the one card */
+.k .k-kpart { border-top: 2px solid #e7e5e4; margin-top: 14px; padding-top: 14px; }
+.k .k-kpart-h { margin: 0; font-size: calc(var(--fs) * .92); font-weight: 800; color: var(--teal); word-break: keep-all; }
+.k .k-kpart > .k-btn { margin-bottom: 16px; }
+.k .k-kcard-next { border-top: 1px solid #eeebe8; padding: 12px 0 16px; }
+.k .k-kcard-parts > .k-kcard-next { border-top-width: 2px; border-top-color: #e7e5e4; margin-top: 2px; }
+.k .k-kcard-next .k-btn { width: 100%; margin: 0; min-height: 56px; border-radius: 16px; word-break: keep-all; }
+.k .k-kfold .k-vid { margin-top: 0; padding-top: 0; border-top: 0; }
 .k .k-sent { border-radius: 6px; cursor: pointer; }
 .k .k-sent.yl { background: #fde68a; }
 .k .k-sent.on { outline: 3px solid var(--teal); background: var(--teal-l); }

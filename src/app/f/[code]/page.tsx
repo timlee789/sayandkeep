@@ -1,9 +1,9 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Opening } from "@/components/v9/Shell";
-import { keepList } from "@/lib/keep/access";
+import { keepTitles } from "@/lib/keep/access";
 import { resolveFamily } from "@/lib/keep/family";
-import { KeepStoryCard } from "@/app/keep/KeepStoryCard";
+import { KeepPartSection, KeepStoryCard, KeepTitleCard } from "@/app/keep/KeepStoryCard";
 
 /**
  * 가족 화면 (설계서 4.6): a family member opens the link — no login. Look, listen, save; nothing to change.
@@ -52,20 +52,30 @@ async function Inner({ params }: { params: Params }) {
     );
   }
   const q = `?f=${encodeURIComponent(code)}`;
-  const items = (await keepList(fam.accountId, { forFamily: true })).filter((x) => x.paragraphs.length);
+  // grouped by title like the owner's 보관함; look, listen, save only (no video, next part or changes)
+  const titles = (await keepTitles(fam.accountId, { forFamily: true }))
+    .map((t) => ({ ...t, parts: t.parts.filter((x) => x.paragraphs.length) }))
+    .filter((t) => t.parts.length);
+  const items = titles.flatMap((t) => t.parts);
+  const files = (x: (typeof items)[number]) => ({
+    pieces: x.tellings.map((t) => `/api/keep/file/voice/${t.id}${q}`),
+    pdf: `/api/keep/file/pdf/${x.id}${q}`,
+    paragraphs: x.paragraphs,
+  });
   return (
     <Frame>
       <h1>{fam.owner ? `${fam.owner}님의 이야기` : "가족의 이야기"}</h1>
-      {items.map((x) => (
-        <KeepStoryCard
-          key={x.id}
-          title={x.title}
-          meta={minutes(x.seconds)}
-          pieces={x.tellings.map((t) => `/api/keep/file/voice/${t.id}${q}`)}
-          pdf={`/api/keep/file/pdf/${x.id}${q}`}
-          paragraphs={x.paragraphs}
-        />
-      ))}
+      {titles.map((t) =>
+        t.parts.length === 1 ? (
+          <KeepStoryCard key={t.parts[0].id} title={t.parts[0].title} meta={minutes(t.parts[0].seconds)} {...files(t.parts[0])} />
+        ) : (
+          <KeepTitleCard key={t.rootId} title={t.title}>
+            {t.parts.map((x) => (
+              <KeepPartSection key={x.id} no={x.part} meta={minutes(x.seconds)} kept={files(x)} />
+            ))}
+          </KeepTitleCard>
+        ),
+      )}
       {!items.length && <p className="k-mute" style={{ marginTop: 12 }}>아직 보여 드릴 이야기가 없어요.</p>}
       {items.length > 0 && (
         <a className="k-btn k-white" href={`/api/keep/book${q}`} style={{ marginTop: 16 }}>

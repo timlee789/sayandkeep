@@ -10,7 +10,7 @@ if (/neon|vercel/i.test(process.env.DATABASE_URL ?? "")) {
 import { db } from "../db";
 import { KEPT, notKeep } from "./rules";
 import { familyLinkFor, renewFamilyLink } from "./family";
-import { canSee, keepEditText, keepList, pdfIsStale, playableVoiceKey } from "./access";
+import { canSee, keepEditText, keepList, keepTitles, pdfIsStale, playableVoiceKey } from "./access";
 
 async function newAccount() {
   const phone = `+1555019${String(Math.floor(Math.random() * 1e4)).padStart(4, "0")}${String(Date.now() % 1000).padStart(3, "0")}`;
@@ -85,6 +85,30 @@ test("keepList is newest first and only this account's", async () => {
   const recent = await story(a.id, { keptAt: new Date("2026-02-05T12:00:00Z") });
   await story(b.id);
   assert.deepEqual((await keepList(a.id, { forFamily: false })).map((x) => x.id), [recent, old]);
+});
+
+test("keepTitles groups parts in order", async () => {
+  const a = await newAccount();
+  const other = await story(a.id, { title: "다른 이야기", keptAt: new Date("2026-01-01T12:00:00Z") });
+  // part 1's id is known before its row: parts 2, 1, 3 are made out of order
+  const p2 = await story(a.id, { title: "우리 집", keptAt: new Date("2026-03-01T12:00:00Z") });
+  const p1 = await story(a.id, { title: "우리 집", keptAt: new Date("2026-02-01T12:00:00Z") });
+  const p3 = await story(a.id, { title: "우리 집", keptAt: new Date("2026-01-15T12:00:00Z") });
+  await db.project.update({ where: { id: p2 }, data: { keepSeriesId: p1, keepPart: 2 } });
+  await db.project.update({ where: { id: p3 }, data: { keepSeriesId: p1, keepPart: 3 } });
+  const titles = await keepTitles(a.id, { forFamily: false });
+  assert.deepEqual(titles.map((t) => t.rootId), [p1, other]);
+  assert.equal(titles[0].title, "우리 집");
+  assert.deepEqual(titles[0].parts.map((x) => [x.part, x.id, x.rootId]), [[1, p1, p1], [2, p2, p1], [3, p3, p1]]);
+  assert.deepEqual(titles[1].parts.map((x) => [x.part, x.rootId]), [[1, other]]);
+  // the one being told comes first
+  const open = await story(a.id, { kept: false });
+  assert.equal((await keepTitles(a.id, { forFamily: false }))[0].rootId, open);
+  // the family: a part hidden from the family is left out, the others stay
+  await db.project.update({ where: { id: p2 }, data: { familyHidden: true } });
+  const fam = await keepTitles(a.id, { forFamily: true });
+  assert.deepEqual(fam.map((t) => t.rootId), [p1, other]);
+  assert.deepEqual(fam[0].parts.map((x) => x.part), [1, 3]);
 });
 
 test("canSee: the owner only; a hidden or non-keep story is not seen", async () => {

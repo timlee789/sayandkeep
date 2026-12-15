@@ -4,12 +4,15 @@ import { Opening, Shell } from "@/components/v9/Shell";
 import { KeepShare } from "@/components/v9/KeepShare";
 import { ConfirmButton, Submit } from "@/components/v9/Client";
 import { currentAccountOnce } from "@/lib/customer";
-import { keepList, type KeepItem } from "@/lib/keep/access";
+import { keepTitles, type KeepItem, type KeepTitle } from "@/lib/keep/access";
 import { familyLinkFor, familyUrl } from "@/lib/keep/family";
 import { KEEP, KEPT } from "@/lib/keep/rules";
 import { keepInProgress, keepUsage } from "@/lib/keep/story";
-import { hideKeep, renameKeepForm, renewFamily, setFamilyHidden } from "./actions";
-import { KeepFold, KeepStoryCard } from "./KeepStoryCard";
+import { nextPartNo } from "@/lib/keep/series";
+import { keepVideoState } from "@/lib/keep/toVideo";
+import { hideKeep, keepNextPartById, renameKeepForm, renewFamily, setFamilyHidden } from "./actions";
+import { KeepFold, KeepPartSection, KeepStoryCard, KeepTitleCard } from "./KeepStoryCard";
+import { KeepVideoButtons } from "./KeepVideoButtons";
 import { serviceTag } from "@/lib/services";
 
 /** 내 이야기 보관함 (설계서 4.5): the owner's kept stories. Login needed. */
@@ -24,9 +27,13 @@ async function KeepInner({ full }: { full: boolean }) {
   const a = await currentAccountOnce();
   if (!a) redirect("/start");
   // the family address is made while the page is drawn: the share sheet must open inside the tap, with no waiting before it
-  const [items, usage, open, code] = await Promise.all([keepList(a.id, { forFamily: false }), keepUsage(a.id), keepInProgress(a.id), familyLinkFor(a.id)]);
+  const [titles, usage, open, code] = await Promise.all([keepTitles(a.id, { forFamily: false }), keepUsage(a.id), keepInProgress(a.id), familyLinkFor(a.id)]);
   const link = familyUrl(code);
-  const kept = items.filter((x) => x.status === KEPT);
+  // a title is on the shelf once a part of it is kept; the part being told shows inside its title
+  const shown = titles
+    .map((t) => ({ ...t, parts: t.parts.filter((x) => x.status === KEPT || x.id === open?.id) }))
+    .filter((t) => t.parts.some((x) => x.status === KEPT));
+  const openInTitle = shown.some((t) => t.parts.some((x) => x.id === open?.id));
   return (
     <Shell who="내 이야기 보관함" back="/my" service={serviceTag({ service: KEEP })}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
@@ -36,16 +43,12 @@ async function KeepInner({ full }: { full: boolean }) {
         </span>
       </div>
       {full && <p className="k-warn">이번 달은 {usage.limit}개를 다 쓰셨어요. 다음 달 1일에 다시 하실 수 있어요.</p>}
-      {open && (
-        <a className="k-btn k-primary" href="/api/keep/start" style={{ marginTop: 12 }}>
-          이어서 하기
-        </a>
-      )}
-      {kept.map((x) => (
-        <Story key={x.id} x={x} />
+      {open && !openInTitle && <GoOn />}
+      {shown.map((t) => (
+        <Title key={t.rootId} t={t} accountId={a.id} />
       ))}
-      {!kept.length && !open && <p className="k-mute" style={{ marginTop: 12 }}>아직 간직한 이야기가 없어요.</p>}
-      {kept.length > 0 && (
+      {!shown.length && !open && <p className="k-mute" style={{ marginTop: 12 }}>아직 간직한 이야기가 없어요.</p>}
+      {shown.length > 0 && (
         <a className="k-btn k-white" href="/api/keep/book" style={{ marginTop: 16 }}>
           모든 이야기를 한 권으로 받기 (PDF)
         </a>
@@ -71,16 +74,75 @@ async function KeepInner({ full }: { full: boolean }) {
   );
 }
 
-function Story({ x }: { x: KeepItem }) {
+/** The story being told: back to its recording screen. */
+function GoOn() {
   return (
-    <KeepStoryCard
-      title={x.title}
-      meta={`${x.keptAt ? `${day(x.keptAt)} · ` : ""}${minutes(x.seconds)}`}
-      flag={x.familyHidden ? "가족에게 안 보여요" : undefined}
-      pieces={x.tellings.map((t) => `/api/keep/file/voice/${t.id}`)}
-      pdf={`/api/keep/file/pdf/${x.id}`}
-      paragraphs={x.paragraphs}
-    >
+    <a className="k-btn k-primary" href="/api/keep/start" style={{ marginTop: 12 }}>
+      이어서 하기
+    </a>
+  );
+}
+
+const metaOf = (x: KeepItem) => `${x.keptAt ? `${day(x.keptAt)} · ` : ""}${minutes(x.seconds)}`;
+const flagOf = (x: KeepItem) => (x.familyHidden ? "가족에게 안 보여요" : undefined);
+const keptOf = (x: KeepItem) => ({ pieces: x.tellings.map((t) => `/api/keep/file/voice/${t.id}`), pdf: `/api/keep/file/pdf/${x.id}`, paragraphs: x.paragraphs });
+
+/**
+ * One title: with one part it looks as a story always did (plus 영상으로 만들기 and 이어서 말하기); with more, each part under
+ * "1편", "2편"… with its own rows, the name once for the whole title.
+ */
+async function Title({ t, accountId }: { t: KeepTitle; accountId: string }) {
+  const kept = t.parts.filter((x) => x.status === KEPT);
+  const [next, videos] = await Promise.all([nextPartNo(accountId, t.rootId), Promise.all(kept.map((x) => keepVideoState(accountId, x.id)))]);
+  const videoOf = new Map(kept.map((x, i) => [x.id, videos[i]]));
+  // any part shown: renameKeep and startNextPart find the whole title from it
+  const anyId = t.parts[0].id;
+  const nextForm = next && (
+    <form action={keepNextPartById.bind(null, kept.at(-1)?.id ?? anyId)} className="k-kcard-next">
+      <Submit className="k-btn k-white">이어서 말하기 ({next}편)</Submit>
+    </form>
+  );
+  if (t.parts.length === 1) {
+    const x = t.parts[0];
+    return (
+      <KeepStoryCard title={x.title} meta={metaOf(x)} flag={flagOf(x)} {...keptOf(x)}>
+        <PartRows x={x} video={videoOf.get(x.id)} />
+        <KeepFold title="바꾸기·지우기">
+          <Rename id={x.id} title={x.title} />
+          <PartChanges x={x} one />
+        </KeepFold>
+        {nextForm}
+      </KeepStoryCard>
+    );
+  }
+  return (
+    <KeepTitleCard title={t.title}>
+      {t.parts.map((x) =>
+        x.status === KEPT ? (
+          <KeepPartSection key={x.id} no={x.part} meta={metaOf(x)} flag={flagOf(x)} kept={keptOf(x)}>
+            <PartRows x={x} video={videoOf.get(x.id)} />
+            <KeepFold title="바꾸기·지우기">
+              <PartChanges x={x} one={false} />
+            </KeepFold>
+          </KeepPartSection>
+        ) : (
+          <KeepPartSection key={x.id} no={x.part}>
+            <GoOn />
+          </KeepPartSection>
+        ),
+      )}
+      {nextForm}
+      <KeepFold title="제목 바꾸기">
+        <Rename id={anyId} title={t.title} />
+      </KeepFold>
+    </KeepTitleCard>
+  );
+}
+
+/** 녹음 조각 받기 and 영상으로 만들기 of one kept part. */
+function PartRows({ x, video }: { x: KeepItem; video: Awaited<ReturnType<typeof keepVideoState>> | undefined }) {
+  return (
+    <>
       {x.tellings.length > 0 && (
         <KeepFold title="녹음 조각 받기" note={`${x.tellings.length}개`}>
           <div className="k-kcard-grid">
@@ -92,35 +154,52 @@ function Story({ x }: { x: KeepItem }) {
           </div>
         </KeepFold>
       )}
-      <KeepFold title="바꾸기·지우기">
-        <form action={renameKeepForm.bind(null, x.id)} className="k-kcard-rename">
-          <label className="k-kcard-label" htmlFor={`title-${x.id}`}>
-            제목
-          </label>
-          <div>
-            <input id={`title-${x.id}`} className="k-input k-input-left" name="title" defaultValue={x.title} maxLength={60} />
-            <Submit className="k-btn k-white">저장</Submit>
-          </div>
+      {video && (video.ok || video.reason === "long") && (
+        <KeepFold title="영상으로 만들기">
+          <KeepVideoButtons keptId={x.id} state={video} />
+        </KeepFold>
+      )}
+    </>
+  );
+}
+
+/** The 제목 form: renames every part of the title. */
+function Rename({ id, title }: { id: string; title: string }) {
+  return (
+    <form action={renameKeepForm.bind(null, id)} className="k-kcard-rename">
+      <label className="k-kcard-label" htmlFor={`title-${id}`}>
+        제목
+      </label>
+      <div>
+        <input id={`title-${id}`} className="k-input k-input-left" name="title" defaultValue={title} maxLength={60} />
+        <Submit className="k-btn k-white">저장</Submit>
+      </div>
+    </form>
+  );
+}
+
+/** 글 고치기, 가족에게 보이기/안 보이기, 지우기 of one part. `one`: the title has this part only (worded as a whole story). */
+function PartChanges({ x, one }: { x: KeepItem; one: boolean }) {
+  return (
+    <>
+      <div className="k-kcard-grid">
+        <a className="k-btn k-white" href={`/keep/${x.id}/edit`}>
+          글 고치기
+        </a>
+        <form action={setFamilyHidden.bind(null, x.id, !x.familyHidden)}>
+          <button className="k-btn k-white">{x.familyHidden ? "가족에게 보이기" : "가족에게 안 보이기"}</button>
         </form>
-        <div className="k-kcard-grid">
-          <a className="k-btn k-white" href={`/keep/${x.id}/edit`}>
-            글 고치기
-          </a>
-          <form action={setFamilyHidden.bind(null, x.id, !x.familyHidden)}>
-            <button className="k-btn k-white">{x.familyHidden ? "가족에게 보이기" : "가족에게 안 보이기"}</button>
-          </form>
-        </div>
-        <ConfirmButton
-          className="k-kcard-del"
-          label="이 이야기 지우기"
-          title="이 이야기를 지울까요?"
-          body="보관함과 가족 화면에서 사라져요. 녹음과 글 파일은 지우지 않고 보관해요. 이번 달 이야기 수에는 그대로 세어요."
-          yes="네, 지울게요"
-          no="그대로 둘게요"
-          action={hideKeep.bind(null, x.id)}
-        />
-      </KeepFold>
-    </KeepStoryCard>
+      </div>
+      <ConfirmButton
+        className="k-kcard-del"
+        label={one ? "이 이야기 지우기" : `${x.part}편 지우기`}
+        title={one ? "이 이야기를 지울까요?" : `${x.part}편을 지울까요?`}
+        body="보관함과 가족 화면에서 사라져요. 녹음과 글 파일은 지우지 않고 보관해요. 이번 달 이야기 수에는 그대로 세어요."
+        yes="네, 지울게요"
+        no="그대로 둘게요"
+        action={hideKeep.bind(null, x.id)}
+      />
+    </>
   );
 }
 

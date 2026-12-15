@@ -7,7 +7,7 @@ import { currentAccount } from "@/lib/customer";
 import { keepEditText } from "@/lib/keep/access";
 import { renewFamilyLink } from "@/lib/keep/family";
 import { KEEP, KEPT } from "@/lib/keep/rules";
-import { seriesRoot } from "@/lib/keep/series";
+import { seriesRoot, startNextPart } from "@/lib/keep/series";
 import { makeKeepPdf } from "@/lib/keep/story";
 
 /** The logged-in customer's own keep story that is not removed, or throws. */
@@ -70,6 +70,15 @@ export async function hideKeep(id: string) {
   await mine(id);
   await db.project.update({ where: { id }, data: { hiddenAt: new Date() } });
   refresh();
+}
+
+/** [이어서 말하기 (n편)] on the shelf: start the next part of this title (any part's id) and open its recording screen. */
+export async function keepNextPartById(id: string) {
+  const p = await mine(id);
+  if (!p.accountId) throw new Error("이 이야기를 찾지 못했어요.");
+  const r = await startNextPart(p.accountId, p.id);
+  if ("error" in r) throw new Error(r.error);
+  redirect(r.link);
 }
 
 /** [링크 새로 만들기]: the old family link stops at once and a new one is made. Owner only (the logged-in account). */

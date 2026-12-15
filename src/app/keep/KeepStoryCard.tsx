@@ -35,6 +35,16 @@ export function KeepStoryCard({
         <span>{meta}</span>
         {flag && <span className="k-kcard-flag">{flag}</span>}
       </p>
+      <KeepListenRead pieces={pieces} pdf={pdf} paragraphs={paragraphs} />
+      {children}
+    </article>
+  );
+}
+
+/** 듣기 and PDF side by side, then 글 읽기: the same for a one-part story and for each part of a longer title. */
+function KeepListenRead({ pieces, pdf, paragraphs }: { pieces: string[]; pdf: string; paragraphs: string[] }) {
+  return (
+    <>
       <div className="k-kcard-acts">
         <KeepPlayer pieces={pieces} />
         <a className="k-btn k-white" href={pdf}>
@@ -50,8 +60,50 @@ export function KeepStoryCard({
           </div>
         </KeepFold>
       )}
+    </>
+  );
+}
+
+/** A title told in more than one part: the name once, then each part (KeepPartSection), then rows for the whole title. */
+export function KeepTitleCard({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <article className="k-kcard k-kcard-parts">
+      <h2 className="k-kcard-title">{title}</h2>
       {children}
     </article>
+  );
+}
+
+/**
+ * One part inside KeepTitleCard: "1편", "2편"… with its own 듣기, PDF and 글 읽기 (as a one-part card has).
+ * Without pieces/pdf (a part still being told) only the heading, meta and children are shown.
+ */
+export function KeepPartSection({
+  no,
+  meta,
+  flag,
+  kept,
+  children,
+}: {
+  no: number;
+  /** e.g. "12월 14일 · 2분"; none for a part still being told */
+  meta?: string;
+  flag?: string;
+  kept?: { pieces: string[]; pdf: string; paragraphs: string[] };
+  children?: ReactNode;
+}) {
+  return (
+    <section className="k-kpart" aria-label={`${no}편`}>
+      <h3 className="k-kpart-h">{no}편</h3>
+      {(meta || flag) && (
+        <p className="k-kcard-meta">
+          {meta && <span>{meta}</span>}
+          {flag && <span className="k-kcard-flag">{flag}</span>}
+        </p>
+      )}
+      {kept && <KeepListenRead {...kept} />}
+      {children}
+    </section>
   );
 }
 
