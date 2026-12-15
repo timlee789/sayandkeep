@@ -8,7 +8,7 @@ import { FIX_RULE } from "@/lib/extras";
 /**
  * DEC-042 D6 (설계 1-6): people pay first, so the first page says who makes the videos and what we
  * promise, and /promise says it in seven plain lines. Every line is what the site really does:
- *   refund — lib/customer.ts canCancel (until the pictures start) · fixes — MAX_AI_REDOS, PICTURE_HOURS,
+ *   refund — lib/customer.ts canCancel (until the pictures start; a paid clips edit never) · fixes — MAX_AI_REDOS, PICTURE_HOURS,
  *   DIFFERENT_DAYS · photos — lib/photoGone.ts (deleted when the finished video goes out, lib/youtube.ts) · files — KEEP_FILES_DAYS.
  * "AI 학습에 쓰지 않아요" is left out until Tim checks it against the AI services' own terms (설계 1-6 ※).
  * The maker's photo: put public/maker.jpg and it replaces the letter circle.
@@ -20,12 +20,12 @@ export const MAKER = {
   says: "애틀랜타에서 어르신들의 이야기를 영상으로 남겨 드려요. 지금은 시범 서비스예요.",
 };
 /** When these promises were last changed (shown at the bottom of /promise). */
-export const PROMISE_DATE = "2026년 12월 12일";
+export const PROMISE_DATE = "2026년 12월 15일";
 
 /** The seven lines of /promise: a bold lead and one plain sentence. */
 export function promises(phone: string) {
   return [
-    ["그림을 그리기 전에는 전액 환불", "장면 그림을 그리기 시작하기 전에는 언제든 취소하실 수 있고, 내신 돈을 모두 돌려 드려요."],
+    ["이야기 영상은 그림을 그리기 전에 전액 환불", "이야기 영상은 장면 그림을 그리기 시작하기 전에는 언제든 취소하실 수 있고, 내신 돈을 모두 돌려 드려요. 영상·사진 편집은 결제하시면 바로 시작해서 취소하실 수 없어요."],
     ["그림을 먼저 보여 드려요", `영상을 만들기 전에 장면 그림을 문자로 보여 드려요. ${PICTURE_HOURS_WORD} 안에 보시고 고치실 수 있어요. ${FIX_RULE}이에요.`],
     ["완성 뒤에도 고쳐 드려요", `확인하신 그림·이야기와 다르게 나온 곳(이름을 잘못 읽음, 자막 틀림 같은 것)은 ${DIFFERENT_DAYS}일 안에 말씀하시면 고쳐 드려요.`],
     ["말씀과 사진은 이 영상에만", "들려주신 이야기와 글, 보내 주신 사진은 고객님 영상을 만드는 데만 써요."],

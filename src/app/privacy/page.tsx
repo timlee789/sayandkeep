@@ -41,6 +41,7 @@ function sections(email: string): [string, string[]][] {
         "녹음을 글로 옮기기: OpenAI 또는 ElevenLabs",
         "이야기 글·장면 정리, 사진 보고 주인공 모습 적기: Anthropic (Claude)",
         "성우 목소리를 고르시면 대본 글: Typecast",
+        "도움 이메일: Google (Gmail). 답장을 준비할 때 Anthropic (Claude)도 써요.",
         "장면 그림·움직이는 장면: 저희 컴퓨터, 또는 Atlas Cloud",
         "자료 보관과 사이트: Vercel, Neon, Cloudflare",
         "Google 포토에서 가져오기를 누르시면, 고르신 사진·영상만 Google에서 받아 와요.",
