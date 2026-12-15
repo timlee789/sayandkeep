@@ -833,22 +833,9 @@ html.sk-big .H[data-k] { font-size: 24px; }
 /* 말씀만 하세요 (keep): its own purple. Here, not in a CSS module: next.config turns every *.css (modules too) into plain CSS. */
 .H .hv-svc.keep { --c: #6B4A7A; --c-d: #503860; --c-l: #EFE8F3; }
 .H .hv-emoji { font-size: 1.5em; line-height: 1; }
-/* Tim 2026-12-14: 이야기 저장하기's picture, drawn (KeepShot in KeepCard.tsx): a sound wave (내 목소리) and a page of the
-   story (받아 적은 글) on a plum night, in the same frame as the video cards. Sizes in cqw so it scales with the card. */
-.H .hv-keepvid { background: #1A1420; }
-.H .hv-keepvid .hv-bar { background: #1A1420; }
-.H .hv-keepshot { container-type: inline-size; background: radial-gradient(110% 95% at 18% 88%, #533a63 0%, #2e2238 52%, #1d1624 100%); }
-.H .hv-wave { position: absolute; left: 5%; top: 47%; width: 44%; height: 38%; display: flex; align-items: center; gap: 1.1cqw; }
-.H .hv-wave i { flex: 1; min-height: 4px; border-radius: 99px; background: rgba(214,196,228,.45); }
-.H .hv-wave i.on { background: #fff; box-shadow: 0 0 1.6cqw rgba(255,255,255,.35); }
-.H .hv-page { position: absolute; left: 57%; top: 30%; width: 37%; height: 86%; padding: 3.2cqw 3cqw 0; border-radius: 1.6cqw; background: #FBF8F2; color: #2b2320; transform: rotate(3deg); box-shadow: 0 2.4cqw 5cqw rgba(0,0,0,.5);
-  font-family: "AppleMyungjo", "Noto Serif KR", "Nanum Myeongjo", serif; overflow: hidden; }
-.H .hv-page b { display: block; margin: 0 0 1.6cqw; font-size: 3.6cqw; line-height: 1.3; font-weight: 700; }
-.H .hv-page span { display: block; font-size: 2.5cqw; line-height: 1.75; color: #6a5f5a; }
-.H .hv-page em { float: right; margin: .2cqw 0 0 1cqw; padding: .3cqw 1.1cqw; border-radius: .8cqw; background: var(--c); color: #fff; font: 800 2.2cqw/1.3 system-ui, sans-serif; font-style: normal; }
-.H .hv-pdf { display: flex; align-items: center; gap: 5px; }
-.H .hv-pdf svg { width: 1.1em; height: 1.1em; }
-@media (max-width: 360px) { .H .hv-pdf svg { display: none; } } /* small phones: room for 당신의 목소리 */
+/* Tim 2026-12-15: no big picture on the home cards — two drawn icons (HvArt.tsx), the same size on both cards */
+.H .hv-art { display: flex; justify-content: center; align-items: center; gap: 1.4em; padding: 1.1em 0; border-radius: 14px; background: var(--c-l); color: var(--c); }
+.H .hv-art svg { width: 3.6em; height: 3.6em; flex: none; }
 .H .hv-head { display: grid; grid-template-columns: 2.67em 1fr; gap: 14px; align-items: start; background: var(--c); color: #fff; padding: 16px 18px; }
 .H .hv-ic { width: 2.67em; height: 2.67em; border-radius: 16px; background: rgba(255,255,255,.16); display: grid; place-items: center; }
 .H .hv-ic svg { width: 1.5em; height: 1.5em; }
@@ -856,24 +843,6 @@ html.sk-big .H[data-k] { font-size: 24px; }
 .H .hv-head p { margin: 3px 0 0; font-size: .86em; line-height: 1.4; color: rgba(255,255,255,.9); }
 .H .hv-body { padding: 16px 16px 18px; }
 
-/* The sample as a video: the picture with handwritten notes, a player bar under it */
-.H .hv-video { display: block; width: 100%; padding: 0; border: 0; border-radius: 14px; overflow: hidden; background: #111A19; color: #fff; font: inherit; text-align: left; cursor: pointer; }
-.H div.hv-video { cursor: default; }
-.H .hv-shot { position: relative; display: block; width: 100%; height: 0; padding-top: 56.25%; overflow: hidden; }
-.H .hv-shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
-.H .hv-shot.empty { background: repeating-linear-gradient(135deg, #2A3634 0 14px, #26312F 14px 28px); }
-.H .hv-note { position: absolute; z-index: 2; font-family: var(--pen); font-size: min(34px, 9.1vw); line-height: .95; color: var(--hand); white-space: nowrap; pointer-events: none;
-  text-shadow: 0 0 2px #10181A, 0 0 2px #10181A, 1px 1px 0 #10181A, -1px -1px 0 #10181A, 1px -1px 0 #10181A, -1px 1px 0 #10181A, 0 2px 6px rgba(0,0,0,.7); }
-.H .hv-arrow { position: absolute; z-index: 2; overflow: visible; pointer-events: none; filter: drop-shadow(0 0 1.5px #10181A) drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
-.H .hv-arrow path { fill: none; stroke: var(--hand); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
-.H .hv-bar { display: flex; align-items: center; gap: 12px; height: 2.4em; padding: 0 14px 0 8px; background: #111A19; }
-.H .hv-pb { width: 1.52em; height: 1.52em; border-radius: 50%; background: #fff; display: grid; place-items: center; flex: none; }
-.H .hv-pb svg { width: .67em; height: .67em; margin-left: 2px; fill: #111A19; }
-.H .hv-sound { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--hand); }
-.H .hv-sound svg { width: 1.24em; height: 1.24em; flex: none; }
-.H .hv-sound span { font-family: var(--pen); font-size: min(32px, 8.5vw); line-height: 1; padding-top: 2px; white-space: nowrap; }
-.H .hv-len { font-size: .76em; font-weight: 700; color: #E7ECEA; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.H button.hv-video:hover .hv-shot img, .H button.hv-video:focus-visible .hv-shot img { filter: brightness(.88); }
 
 /* Tim 2026-12-14: the two videos under 이야기 저장하기 (KeepVideos): information rows, the sample opens. Also on /new (.k). */
 .hv-vids { margin: 22px 0 0; padding-top: 16px; border-top: 1px solid #E2E6DF; text-align: left; }
