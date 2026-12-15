@@ -60,14 +60,17 @@ export const stalePreparations = () =>
     select: { id: true, code: true },
   });
 
-/** Mac worker: prepare it again. When it throws, prepare_failed (once per reason and scenario) is what timAlert.ts looks for. */
+/** Mac worker: prepare it again. When it throws, prepare_failed (once per reason, and anew once the making has started) is what timAlert.ts looks for. */
 export async function prepareAgain(projectId: string, prepare: (id: string) => Promise<void> = prepareV4) {
   try {
     await prepare(projectId);
   } catch (e) {
     const error = describeError(e);
     const sc = await db.scenario.findFirst({ where: { projectId, status: "approved" }, orderBy: { version: "desc" }, select: { createdAt: true } });
-    const before = await db.event.findMany({ where: { projectId, type: "prepare_failed", ...(sc ? { createdAt: { gt: sc.createdAt } } : {}) }, select: { detail: true } });
+    // after making_started the story is not prepared again by itself: the same reason is then news
+    const started = await db.event.findFirst({ where: { projectId, type: "making_started" }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+    const since = new Date(Math.max(sc?.createdAt.getTime() ?? 0, started?.createdAt.getTime() ?? 0));
+    const before = await db.event.findMany({ where: { projectId, type: "prepare_failed", createdAt: { gte: since } }, select: { detail: true } });
     if (!before.some((x) => (x.detail as { error?: string } | null)?.error === error)) await logEvent(projectId, "prepare_failed", { error });
     throw e;
   }

@@ -16,6 +16,7 @@ import { db } from "./db";
 import * as autoEdit from "./autoEdit";
 import { logEvent } from "./flow";
 import * as makeV4 from "./makeV4";
+import * as ownVoice from "./ownVoice";
 import { cutVoice } from "./ownVoice";
 import { saveFile } from "./storage";
 import * as timAlert from "./timAlert";
@@ -72,6 +73,13 @@ async function story(status: string, o: { steps7?: boolean; voice?: string; text
   });
   return { id: p.id, code: p.code, scene: scene.id, telling: t.id };
 }
+/** Speech-to-text that answers with these words (none: it heard nothing); counts how often it is asked. */
+function hears(text: string) {
+  const asked = { n: 0 };
+  const words = text.split(" ").filter(Boolean).map((w, i) => ({ w, s: 1 + i * 0.5, e: 1.4 + i * 0.5 }));
+  return { asked, hear: async () => (asked.n++, { text, words, model: "test" }) };
+}
+const OTHER = "오늘은 날씨가 참 좋아서 시장에 다녀왔습니다";
 const sceneOf = (id: string) => db.scene.findUniqueOrThrow({ where: { id } });
 const statusOf = async (id: string) => (await db.project.findUniqueOrThrow({ where: { id } })).status;
 /** The alerts Tim gets for these stories. */
@@ -109,7 +117,7 @@ test("realVoice: the part, none, or a stop", () => {
 
 test("7-step narrator story: a real voice not found is read by the narrator, before the Typecast step", async () => {
   const s = await story("voice_cutting");
-  const r = await cutVoice(s.id);
+  const r = await cutVoice(s.id, hears(OTHER).hear); // words came back, without the quote
   assert.equal(r?.missing, 1);
   const x = await sceneOf(s.scene);
   assert.deepEqual([x.sound, x.narration, x.originalTellingId, x.originalQuote], ["narration", QUOTE, null, null]);
@@ -121,12 +129,71 @@ test("7-step narrator story: a real voice not found is read by the narrator, bef
 test("not approved text is never given to the narrator: the story stops and Tim is told once, however often it is tried", async () => {
   const s = await story("voice_cutting", { text: "다른 글이에요." });
   await db.event.create({ data: { projectId: s.id, type: "making_started" } });
-  await assert.rejects(() => cutVoice(s.id));
+  await assert.rejects(() => cutVoice(s.id, hears(OTHER).hear), /not approved text/);
   assert.equal((await sceneOf(s.scene)).sound, "original");
   assert.equal(await statusOf(s.id), "voice_cutting");
   assert.deepEqual(await alerts(s.id), [`⚠️ 목소리 나누기가 멈췄어요 · ${s.code}`]);
-  await assert.rejects(() => cutVoice(s.id));
+  await assert.rejects(() => cutVoice(s.id, hears(OTHER).hear));
   assert.deepEqual(await alerts(s.id), []);
+});
+
+test("speech-to-text down or no words at all: the real voice is kept, it is tried again and Tim is told; when it is back the voice is cut", async () => {
+  const s = await story("voice_cutting");
+  await db.event.create({ data: { projectId: s.id, type: "making_started" } });
+  const down = async () => {
+    throw new Error("503");
+  };
+  for (const hear of [down, async () => null, hears("").hear]) {
+    await assert.rejects(() => cutVoice(s.id, hear), /no words/);
+    const x = await sceneOf(s.scene);
+    assert.deepEqual([x.sound, x.narration, x.originalTellingId, x.originalQuote], ["original", "", s.telling, QUOTE]);
+    assert.equal(await statusOf(s.id), "voice_cutting");
+  }
+  assert.deepEqual(await alerts(s.id), [`⚠️ 목소리 나누기가 멈췄어요 · ${s.code}`]);
+  const back = hears(QUOTE);
+  assert.equal((await cutVoice(s.id, back.hear))?.clips, 1);
+  assert.equal(back.asked.n, 1);
+  assert.equal((await sceneOf(s.scene)).clipTellingId, s.telling);
+});
+
+test("one recording without words: the other scenes are done, and only that recording is asked again", async () => {
+  const s = await story("voice_cutting");
+  const scene = await sceneOf(s.scene);
+  const good = await db.telling.findUniqueOrThrow({ where: { id: s.telling } });
+  const silent = await db.telling.create({ data: { projectId: s.id, participantId: good.participantId, kind: "voice", part: "story", audioPath: await saveFile(s.id, "audio/webm", recording()), audioMime: "audio/webm", durationSec: 41, createdAt: new Date(good.createdAt.getTime() - 1000) } });
+  const second = await db.scene.create({ data: { scenarioId: scene.scenarioId, order: 1, durationSec: 4, sound: "original", originalTellingId: silent.id, originalQuote: "어릴 때 우리 집은 바닷가에 있었어요.", narration: "", visual: "집", method: "title_card", choice: "title_card", showingIds: [], paragraphIds: [] } });
+  const asked: string[] = [];
+  const hear = async (_audio: Buffer, mime: string) => {
+    asked.push(mime);
+    return mime === "audio/webm" ? null : hears(QUOTE).hear();
+  };
+  await assert.rejects(() => cutVoice(s.id, hear), /no words/);
+  assert.equal((await sceneOf(s.scene)).clipTellingId, s.telling);
+  assert.equal((await sceneOf(second.id)).sound, "original");
+  asked.length = 0;
+  await assert.rejects(() => cutVoice(s.id, hear), /no words/);
+  assert.deepEqual(asked, ["audio/webm"]);
+});
+
+test("the voice cutting is not tried without a limit: 6 times in 24 hours, 30 times in all, anew when the making starts again", async () => {
+  const s = await story("voice_cutting");
+  const gone = await story("voice_cutting");
+  await db.project.update({ where: { id: gone.id }, data: { canceledAt: new Date() } });
+  const listed = async (id = s.id) => (await ownVoice.voicesToCut()).some((p) => p.id === id);
+  const ago = (h: number) => new Date(Date.now() - h * 3600_000);
+  const failed = (n: number, at: Date) => db.event.createMany({ data: Array.from({ length: n }, () => ({ projectId: s.id, type: "voice_cut_failed", createdAt: at })) });
+  await db.event.create({ data: { projectId: s.id, type: "making_started", createdAt: ago(200) } });
+  assert.deepEqual([await listed(), await listed(gone.id)], [true, false]);
+  await failed(5, ago(1));
+  assert.equal(await listed(), true);
+  await failed(1, ago(1));
+  assert.equal(await listed(), false); // 6 in 24 hours
+  await db.event.updateMany({ where: { projectId: s.id, type: "voice_cut_failed" }, data: { createdAt: ago(30) } });
+  assert.equal(await listed(), true); // the next day
+  await failed(24, ago(50));
+  assert.equal(await listed(), false); // 30 in all
+  await logEvent(s.id, "making_started");
+  assert.equal(await listed(), true);
 });
 
 test("처음 녹음 그대로 still asks the customer to read what is not found", async () => {
@@ -161,6 +228,57 @@ test("preparing that was cut off: canceled and erased stories are left alone; a 
   assert.equal(await db.event.count({ where: { projectId: s.id, type: "prepare_failed" } }), 1);
   assert.deepEqual(await alerts(s.id), [`⚠️ 장면 준비가 멈췄어요 · ${s.code}`]);
   assert.deepEqual(await alerts(s.id), []);
+});
+
+test("pictures that could not be queued after the status moved on: Tim is told once", async () => {
+  for (const status of ["reading", "voice_cutting", "collecting_assets"]) {
+    const s = await story("scene_preparing");
+    // as prepareV4 does: the status and making_started first, then the pictures
+    const half = async (id: string) => {
+      await db.project.update({ where: { id }, data: { status } });
+      await logEvent(id, "making_started");
+      throw new Error("the pictures could not be queued");
+    };
+    await assert.rejects(() => makeV4.prepareAgain(s.id, half));
+    assert.deepEqual(await alerts(s.id), [`⚠️ 장면 준비가 멈췄어요 · ${s.code}`], status);
+    assert.deepEqual(await alerts(s.id), [], status);
+    // the customer reading on does not bring the pictures: still the same one alert, and no new one
+    await logEvent(s.id, "reading_done");
+    assert.deepEqual(await alerts(s.id), [], status);
+  }
+  // the same cause before and after the status moved on: the second is the one nobody tries again
+  const s = await story("scene_preparing");
+  const fail = async () => {
+    throw new Error("down");
+  };
+  await assert.rejects(() => makeV4.prepareAgain(s.id, fail));
+  assert.equal((await alerts(s.id)).length, 1);
+  await assert.rejects(() =>
+    makeV4.prepareAgain(s.id, async (id) => {
+      await db.project.update({ where: { id }, data: { status: "collecting_assets" } });
+      await logEvent(id, "making_started");
+      await fail();
+    }),
+  );
+  assert.equal((await alerts(s.id)).length, 1);
+  assert.deepEqual(await alerts(s.id), []);
+});
+
+test("no alert when the story went on normally after the failed preparing", async () => {
+  for (const how of ["prepared again", "pictures queued by hand"]) {
+    for (const status of ["reading", "voice_cutting", "collecting_assets"]) {
+      const s = await story("scene_preparing");
+      await assert.rejects(() =>
+        makeV4.prepareAgain(s.id, async () => {
+          throw new Error("down");
+        }),
+      );
+      await db.project.update({ where: { id: s.id }, data: { status } });
+      if (how === "prepared again") await makeV4.prepareAgain(s.id, async (id) => logEvent(id, "making_started"));
+      else await db.aiJob.create({ data: { projectId: s.id, sceneId: s.scene, provider: "comfyui", kind: "image", step: "done", prompt: "sea", seed: 1 } });
+      assert.deepEqual(await alerts(s.id), [], `${how}, ${status}`);
+    }
+  }
 });
 
 test("prepareV4 does nothing for a canceled or an erased story", async () => {

@@ -67,20 +67,23 @@ export async function brokenAlerts(notify: (title: string, body: string) => unkn
     }
   // a paid story that stopped: the worker's log was the only place that said so
   const STOPPED = [
-    { status: "scene_preparing", failed: "prepare_failed", mark: "tim_alert_prepare", title: "장면 준비가 멈췄어요" },
-    { status: "voice_cutting", failed: "voice_cut_failed", mark: "tim_alert_voice", title: "목소리 나누기가 멈췄어요" },
-    { status: "video_failed", failed: "video_failed", mark: "tim_alert_video_failed", title: "영상 엮기가 멈췄어요" },
+    // prepareV4 moves the status on before it queues the pictures: a failure there leaves the story in one of the next ones
+    { status: ["scene_preparing", "reading", "voice_cutting", "collecting_assets"], failed: "prepare_failed", mark: "tim_alert_prepare", title: "장면 준비가 멈췄어요" },
+    { status: ["voice_cutting"], failed: "voice_cut_failed", mark: "tim_alert_voice", title: "목소리 나누기가 멈췄어요" },
+    { status: ["video_failed"], failed: "video_failed", mark: "tim_alert_video_failed", title: "영상 엮기가 멈췄어요" },
   ];
   for (const x of STOPPED) {
     const ps = await db.project.findMany({
-      where: { ...mine, status: x.status, erasedAt: null, canceledAt: null, events: { some: { type: x.failed } } },
-      select: { id: true, code: true, events: { where: { type: { in: [x.failed, "making_started", "reading_done"] } }, orderBy: { createdAt: "desc" }, select: { type: true, createdAt: true } } },
+      where: { ...mine, status: { in: x.status }, erasedAt: null, canceledAt: null, events: { some: { type: x.failed } } },
+      select: { id: true, code: true, events: { where: { type: { in: [x.failed, "making_started", "reading_done"] } }, orderBy: { createdAt: "desc" }, select: { type: true, createdAt: true } }, aiJobs: { orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } } },
     });
     for (const p of ps) {
       const failures = p.events.filter((e) => e.type === x.failed); // newest first
       // the voice cutting is tried again every 10 minutes and fails anew each time: the first failure of this go
-      const go = x.status === "voice_cutting" ? p.events.find((e) => e.type !== x.failed)?.createdAt : null;
-      const at = x.status === "voice_cutting" ? failures.filter((e) => !go || e.createdAt > go).at(-1) : failures[0];
+      const go = x.failed === "voice_cut_failed" ? p.events.find((e) => e.type !== x.failed)?.createdAt : null;
+      const at = x.failed === "voice_cut_failed" ? failures.filter((e) => !go || e.createdAt > go).at(-1) : failures[0];
+      // prepared again, or its pictures queued by hand, after that failure: the story goes on
+      if (at && x.failed === "prepare_failed" && (p.events.some((e) => e.type === "making_started" && e.createdAt > at.createdAt) || (p.aiJobs[0] && p.aiJobs[0].createdAt > at.createdAt))) continue;
       if (at && (await once(p.id, x.mark, new Date(at.createdAt.getTime() - 1)))) {
         await notify(`⚠️ ${x.title} · ${p.code}`, "관리 화면에서 까닭을 보시고 고쳐 주세요.");
         shown.push(`${x.failed}:${p.code}`);

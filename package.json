@@ -10,7 +10,7 @@
     "lint": "eslint",
     "seed": "tsx prisma/seed.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --env-file-if-exists=.env --import tsx --test --test-concurrency=1 \"src/**/*.test.ts\"",
+    "test": "node --env-file-if-exists=.env --import tsx --import ./scripts/test-guard.ts --test --test-concurrency=1 \"src/**/*.test.ts\"",
     "db": "prisma dev -d -n sayandkeep",
     "stt:compare": "tsx scripts/stt-compare.ts",
     "clone": "tsx scripts/clone-project.ts",

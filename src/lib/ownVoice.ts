@@ -171,10 +171,10 @@ async function seconds(file: string) {
 }
 
 /** Word times with a cost row (Job "word_times"), like every other speech-to-text call. Null on failure. */
-export async function wordTimesLogged(projectId: string, audio: Buffer, mime: string, sec: number) {
+export async function wordTimesLogged(projectId: string, audio: Buffer, mime: string, sec: number, hear: typeof wordTimes = wordTimes) {
   const key = `word_times:${projectId}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
   try {
-    const r = await wordTimes(audio, mime);
+    const r = await hear(audio, mime);
     await db.job.create({ data: { projectId, type: "word_times", key, status: r?.words.length ? "done" : "fallback", model: r?.model ?? null, audioSeconds: Math.round(sec), error: r ? null : "no speech-to-text key" } });
     return r;
   } catch (error) {
@@ -200,8 +200,29 @@ export async function giveToNarrator(projectId: string, scene: { id: string; ori
   });
 }
 
-/** The worker's step for a project in "voice_cutting". */
-export async function cutVoice(projectId: string) {
+/** A failed cut is tried again every 10 minutes (worker), each time asking speech-to-text: this often and no more. */
+const TRIES_A_DAY = 6;
+const TRIES_IN_ALL = 30;
+
+/**
+ * Stories waiting for their voice to be cut. One that failed 6 times in 24 hours waits for the next day; one that failed
+ * 30 times waits for Tim (told at the first failure, timAlert.ts): making its scenes again starts the count anew.
+ */
+export async function voicesToCut(): Promise<{ id: string; code: string }[]> {
+  const all = await db.project.findMany({
+    where: { status: "voice_cutting", canceledAt: null, erasedAt: null },
+    select: { id: true, code: true, events: { where: { type: { in: ["voice_cut_failed", "making_started", "reading_done"] } }, orderBy: { createdAt: "desc" }, take: TRIES_IN_ALL, select: { type: true, createdAt: true } } },
+  });
+  const day = Date.now() - 24 * 3600 * 1000;
+  return all.flatMap(({ id, code, events }) => {
+    const go = events.findIndex((e) => e.type !== "voice_cut_failed"); // where this go began
+    const failed = go < 0 ? events : events.slice(0, go);
+    return failed.length >= TRIES_IN_ALL || failed.filter((e) => e.createdAt.getTime() > day).length >= TRIES_A_DAY ? [] : [{ id, code }];
+  });
+}
+
+/** The worker's step for a project in "voice_cutting". hear: for tests. */
+export async function cutVoice(projectId: string, hear: typeof wordTimes = wordTimes) {
   const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
   if (project.status !== "voice_cutting") return null;
   const dir = await mkdtemp(path.join(os.tmpdir(), "sayandkeep-voice-"));
@@ -226,7 +247,7 @@ export async function cutVoice(projectId: string) {
       }
       const src = await localPath(b.filePath);
       const dur = await seconds(src);
-      const words = info.words?.length ? info.words : ((await wordTimesLogged(projectId, await readFile(src), b.mime, dur))?.words ?? null);
+      const words = info.words?.length ? info.words : ((await wordTimesLogged(projectId, await readFile(src), b.mime, dur, hear))?.words ?? null);
       const parts = splitBlock(scenes.map((s) => readLine(s!)), words, dur);
       for (const [k, s] of scenes.entries()) {
         const out = path.join(dir, `b${b.blockNo}_${k}.m4a`);
@@ -256,7 +277,7 @@ export async function cutVoice(projectId: string) {
       for (const r of reads) {
         const src = await localPath(r.audioPath);
         const dur = await seconds(src);
-        const wt = await wordTimesLogged(projectId, await readFile(src), r.audioMime, dur);
+        const wt = await wordTimesLogged(projectId, await readFile(src), r.audioMime, dur, hear);
         if (wt?.words.length) heard.set(`read:${r.id}`, { ch: heardChars(wt.words), dur, src });
       }
       const tellings = await db.telling.findMany({ where: { projectId, audioPath: { not: null } }, orderBy: { createdAt: "asc" } });
@@ -264,9 +285,10 @@ export async function cutVoice(projectId: string) {
         if (!own && !want.some((s) => s.originalTellingId === t.id)) continue;
         const src = await localPath(t.audioPath!);
         const dur = await seconds(src);
-        const wt = await wordTimesLogged(projectId, await readFile(src), t.audioMime ?? "audio/webm", dur);
+        const wt = await wordTimesLogged(projectId, await readFile(src), t.audioMime ?? "audio/webm", dur, hear);
         if (wt?.words.length) heard.set(t.id, { ch: heardChars(wt.words), dur, src });
       }
+      let unheard = 0;
       for (const s of want) {
         const quote = s.sound === "original" && s.originalQuote?.trim() ? s.originalQuote : readLine(s);
         const pool =
@@ -283,8 +305,12 @@ export async function cutVoice(projectId: string) {
         }
         if (!best || best.score < OWN_MIN) {
           made.missing++;
-          // a narrator story has nobody to read it again: the narrator does, before the Typecast step
-          if (project.steps7 && s.sound === "original" && !customerVoice(project.narrationVoice)) await giveToNarrator(projectId, s);
+          // a narrator story has nobody to read it again: the narrator does, before the Typecast step. Not when the recording
+          // gave no words at all (speech-to-text down): the customer's voice would be gone for good
+          if (project.steps7 && s.sound === "original" && !customerVoice(project.narrationVoice)) {
+            if (heard.has(s.originalTellingId!)) await giveToNarrator(projectId, s);
+            else unheard++;
+          }
           continue;
         }
         const fromRead = best.id.startsWith("read:");
@@ -308,6 +334,8 @@ export async function cutVoice(projectId: string) {
         await db.sceneAsset.update({ where: { id: a.id }, data: { match: best.score } });
         made.pieces++;
       }
+      // after the others, so only these recordings are asked again
+      if (unheard) throw new Error(`speech-to-text gave no words for ${unheard} real-voice scene(s)`);
     }
 
     // 3. Next: the customer reads what is still missing, or the pictures go on

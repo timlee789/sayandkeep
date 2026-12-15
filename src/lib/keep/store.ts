@@ -125,7 +125,8 @@ export async function keepRemove(key: string): Promise<void> {
 
 /**
  * Every stored file of one story: the ones in keep_<projectId>/ and nowhere else (a recording uploaded and never registered
- * is found only here). Throws when the list cannot be read (the R2 token may not allow it).
+ * is found only here). Throws when the list cannot be read (the R2 token may not allow it, or there are no keys
+ * for the customers' storage): an empty list would look like nothing is left.
  */
 export async function keepFiles(projectId: string): Promise<string[]> {
   const folder = `${KEEP_PREFIX}${projectId}/`;
@@ -139,6 +140,7 @@ export async function keepFiles(projectId: string): Promise<string[]> {
       next = r.IsTruncated ? r.NextContinuationToken : undefined;
     } while (next);
   } else {
+    if (keepKeysMissing(process.env.DATABASE_URL, hasKeys())) throw new Error("keep storage is not configured");
     try {
       found.push(...(await readdir(path.join(diskRoot(), folder))).map((name) => `${folder}${name}`));
     } catch (e) {

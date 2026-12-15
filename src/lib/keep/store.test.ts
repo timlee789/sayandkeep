@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { checkKeepKey, isKeepKey, keepKey, keepPut, keepLoad, keepInfo, keepRemove, keepKeysMissing, keepSignedPut, keepSignedGet } from "./store";
+import { checkKeepKey, isKeepKey, keepKey, keepPut, keepLoad, keepFiles, keepInfo, keepRemove, keepKeysMissing, keepSignedPut, keepSignedGet } from "./store";
 import * as storage from "../storage";
 
 // No R2 keys, not on Vercel: keep storage uses a throw-away local folder (both modules read env lazily).
@@ -111,4 +111,19 @@ test("keepRemove throws with a remote database and no R2 keys", async () => {
   assert.equal((await keepInfo(key))?.size, 1);
   await keepRemove(key);
   assert.equal(await keepInfo(key), null);
+});
+
+test("keepFiles throws with a remote database and no R2 keys: an empty list would look like nothing is there", async () => {
+  const key = keepKey("p3", "audio/mp4");
+  await keepPut(key, new Uint8Array([1]), "audio/mp4");
+  assert.deepEqual(await keepFiles("p3"), [key]);
+  assert.deepEqual(await keepFiles("p4"), []);
+  const before = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = "postgresql://nobody@neon.invalid/none"; // only read by the check: nothing here opens a database
+  try {
+    for (const id of ["p3", "p4"]) await assert.rejects(keepFiles(id), /not configured/);
+  } finally {
+    if (before === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = before;
+  }
 });

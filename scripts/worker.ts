@@ -12,7 +12,7 @@ import { autoApproveTick } from "../src/lib/autoApprove";
 import { picturesTick } from "../src/lib/pictures";
 import { draftsTick } from "../src/lib/drafts";
 import { timAlertTick } from "../src/lib/timAlert";
-import { cutVoice } from "../src/lib/ownVoice";
+import { cutVoice, voicesToCut } from "../src/lib/ownVoice";
 import { prepareAgain, stalePreparations } from "../src/lib/makeV4";
 import { claimScenario, generateScenario, staleScenarios } from "../src/lib/scenario";
 import { clipsTick } from "../src/lib/clips/tick";
@@ -78,8 +78,7 @@ async function tick() {
   }
 
   // 2b. DEC-042 D2: the customer's voice — 30-second readings and the first recording cut per scene.
-  const voices = await db.project.findMany({ where: { status: "voice_cutting" }, select: { id: true, code: true } });
-  for (const p of voices) {
+  for (const p of await voicesToCut()) {
     const tried = cutting.get(p.id);
     if (tried !== undefined && (tried === 0 || Date.now() - tried < 10 * 60 * 1000)) continue;
     cutting.set(p.id, 0); // 0: running now

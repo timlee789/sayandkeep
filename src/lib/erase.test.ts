@@ -1033,3 +1033,23 @@ test("the worker's erase step: finishes the content, then the copies; leaves a s
   assert.equal(existsSync(file), false);
   assert.equal((await doneEvents(fresh.id)).length, 0, "erased just now: the site is still at it");
 });
+
+test("the keep folder cannot be listed for want of keys: it is logged, what is known goes, and the erase finishes", async () => {
+  const { id, keys } = await keptPart();
+  await db.project.update({ where: { id }, data: { status: "erased", erasedAt: new Date(), hiddenAt: new Date() } });
+  const before = process.env.DATABASE_URL;
+  const error = console.error;
+  const logged: string[] = [];
+  const asked: string[] = [];
+  console.error = (...x: unknown[]) => void logged.push(x.join(" "));
+  process.env.DATABASE_URL = "postgresql://nobody@neon.invalid/none"; // only read by the check: the open local connection goes on
+  try {
+    assert.equal(await eraseContent(id, async (k) => void asked.push(k)), true);
+  } finally {
+    process.env.DATABASE_URL = before;
+    console.error = error;
+  }
+  assert.equal(logged.filter((x) => x.includes("could not be listed")).length, 1);
+  assert.deepEqual([...asked].sort(), [...keys, `keep_${id}/story-v1.pdf`].sort());
+  assert.equal(await db.event.count({ where: { projectId: id, type: "story_erased" } }), 1);
+});
