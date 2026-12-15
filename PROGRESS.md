@@ -22,7 +22,7 @@ Tim은 이 프로젝트를 두 곳에서 Claude와 함께 작업한다.
 
 ## 지금 열려 있는 일
 
-- **네 번째 서비스 "말씀만 하세요" — 숨김 배포됨 (2026-12-14):** main c1d6c5f(브랜치 `claude/keep`을 합침). 운영 DB에 Project 칸 3개(familyHidden·keepPdfKey·keptAt)·FamilyLink 표가 더해짐. 첫 화면 카드는 `?keep=on`일 때만 — Vercel에 `KEEP_OPEN`은 아직 없음. R2 버킷 `sayandkeep-keep`(열쇠 `R2_KEEP_*`는 Vercel Production과 로컬 .env, Preview에는 없음). 다음: Tim 아이폰 시험(`https://www.sayandkeep.com/new?keep=on` → 끝까지 한 편 → 보관함 → 가족 링크를 다른 휴대폰에서) → 재생기 작은 고침 배포(고침은 브랜치 `claude/keep-player-fix` eb8bbab에 있음, 시험 통과, DB 변경 없음, push 안 함 — Tim 승인 대기) → `KEEP_OPEN=all`. **되돌리기:** `KEEP_OPEN=all` 뒤에는 옛 main으로 되돌리지 말 것 — `KEEP_OPEN`을 빼거나 앞으로 고치기. Mac 일꾼은 12/13부터 돌던 프로세스 그대로(이 폴더는 c1d6c5f·npm install·prisma generate 끝 — 다시 켜져도 괜찮음). 작업 폴더 `~/Documents/projects/sayandkeep-keep`은 다음 고침용으로 남겨 둠. 자세한 것: vault `01_작업기록/2026-12-14_말씀만하세요_만들기.md`.
+- **네 번째 서비스 "말씀만 하세요" — 숨김 배포됨 (2026-12-14):** main c1d6c5f(브랜치 `claude/keep`을 합침). 운영 DB에 Project 칸 3개(familyHidden·keepPdfKey·keptAt)·FamilyLink 표가 더해짐. 첫 화면 카드는 `?keep=on`일 때만 — Vercel에 `KEEP_OPEN`은 아직 없음. R2 버킷 `sayandkeep-keep`(열쇠 `R2_KEEP_*`는 Vercel Production과 로컬 .env, Preview에는 없음). 다음: Tim 아이폰 시험(`https://www.sayandkeep.com/new?keep=on` → 끝까지 한 편 → 보관함 → 가족 링크를 다른 휴대폰에서) → 브랜치 `claude/keep-first-card` 4f182ce 배포(재생기 작은 고침 + Tim 요청 "첫 화면 첫 카드" + 카드 보라색 고침, DB 변경 없음, push 안 함 — Tim 승인 대기. 배포 뒤 운영 CSS에 `hv-svc.keep{--c:#6b4a7a}` 확인) → `KEEP_OPEN=all`. **되돌리기:** `KEEP_OPEN=all` 뒤에는 옛 main으로 되돌리지 말 것 — `KEEP_OPEN`을 빼거나 앞으로 고치기. Mac 일꾼은 12/13부터 돌던 프로세스 그대로(이 폴더는 c1d6c5f·npm install·prisma generate 끝 — 다시 켜져도 괜찮음). 작업 폴더 `~/Documents/projects/sayandkeep-keep`은 다음 고침용으로 남겨 둠. 자세한 것: vault `01_작업기록/2026-12-14_말씀만하세요_만들기.md`.
 - **손님 흐름 문제 목록 (2026-12-13):** 세 서비스 시뮬레이션에서 문제 46개를 찾음. Tim과 하나씩 고치는 중 — 고치기 전에 vault `01_작업기록/2026-12-13_손님흐름_시뮬레이션_문제목록.md`의 번호(A1, B2 …)를 볼 것. 시범 기간이라 고장 고치기 위주, 디자인이 바뀌는 것은 Tim에게 먼저.
 - **첫 화면 새 디자인 (배포됨 2026-12-13):** main b59ea7c. 실제 아이폰으로는 아직 안 봄. 손글씨 설명 자리는 지금 견본 그림(public/samples)에 맞춘 것 — 견본을 바꾸면 ServiceMenu.tsx의 LOOK 자리도 다시 맞출 것. 편집 서비스 견본 영상은 아직 없음.
 - **Google 포토 가져오기 시험 (Tim):** 아이폰에서 영상 올리기 화면 링크 끝에 `?gphotos=on`을 붙여 열고 시험. 버튼은 그 폰에서만 보인다.
@@ -35,6 +35,9 @@ Tim은 이 프로젝트를 두 곳에서 Claude와 함께 작업한다.
 - **브랜치 (2026-12-13 정리):** Mac·GitHub 모두 `main` 하나만 남음. 옛 브랜치는 모두 main에 들어가 있어 지움. 새 작업은 새 브랜치로.
 
 ## 작업 기록 (최신이 위)
+
+### 2026-12-14 · Mac — "말씀만 하세요"를 첫 카드로 (브랜치, 배포 안 함)
+- Tim 요청: 첫 화면·`/new`에서 맨 위 카드. 보이는 조건은 그대로(`?keep=on` 또는 `KEEP_OPEN=all`). 카드 보라색이 안 나오던 것(next.config의 `*.css` turbopack 규칙이 CSS 모듈을 보통 CSS로 바꿈)을 globals.css로 옮겨 고침. **CSS 모듈(.module.css)은 이 프로젝트에서 동작하지 않으니 쓰지 말 것.** 브랜치 `claude/keep-first-card` 4f182ce.
 
 ### 2026-12-14 · Mac — "말씀만 하세요" 재생기 작은 고침 (브랜치, 배포 안 함)
 - 같은 조각에서 두 번 실패하면 다음 조각이 옛 시간에서 시작하던 것. 결정을 `src/lib/keep/player.ts`로 옮겨 시험 7개로 묶음. 전체 58개·tsc·lint·build 통과, 로컬 브라우저로 확인. 브랜치 `claude/keep-player-fix` eb8bbab, Tim 승인 뒤 main에.
