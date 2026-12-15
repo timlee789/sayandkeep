@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { dollars } from "@/lib/customer";
 import { SERVICES, sampleYoutube, type ServiceId } from "@/lib/services";
-import { FIX_CENTS, FREE_FIXES } from "@/lib/extras";
 import { MIN_SCRIPT_SEC, scriptPrice } from "@/lib/price";
 import { SamplePop } from "./SamplePop";
 import { KeepCard } from "./KeepCard";
@@ -132,17 +131,19 @@ export function ServiceMenu({ id = "services" }: { id?: string }) {
 const BASE = dollars(scriptPrice("pictures", MIN_SCRIPT_SEC).cents);
 const PER_MIN = dollars(scriptPrice("pictures", MIN_SCRIPT_SEC + 60).cents - scriptPrice("pictures", MIN_SCRIPT_SEC).cents);
 
-/** Under the panels: what is the same for all three, once (Tim 2026-12-13: the price is said here only). */
+/** Under the panels: the price, said here only (Tim 2026-12-13). Tim 2026-12-15: two lines only — 이야기 저장하기 and
+ * 영상 제작 및 편집; the voice, fixes and refund lines went (they are on the 가격 page and in each flow). A4: a pilot customer reads "무료". */
 export function SameForAll({ pilot = false }: { pilot?: boolean }) {
-  // A7 (Tim 2026-12-13): true for all three services (the talking video has no narrator, the edit no pictures);
-  // A4: a pilot customer reads "무료" instead of prices
-  const rows: [ReactNode, string, string][] = [
-    [<g key="i"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></g>, "값", pilot ? "시범 기간이라 모두 무료예요" : `3분까지 ${BASE}, 1분 늘 때마다 ${PER_MIN}`],
-    [<path key="i" d="M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7" />, "목소리", "내 목소리 그대로 (그림·편집 영상은 성우도 같은 값)"],
-    [<path key="i" d="M4 12a8 8 0 0 1 14-5.3M20 4v5h-5M20 12a8 8 0 0 1-14 5.3M4 20v-5h5" />, "고치기", pilot ? "시범 기간이라 무료예요" : `그림·영상 각각 ${FREE_FIXES}번까지 무료, 그 뒤 한 번에 ${dollars(FIX_CENTS)}`],
-    ...(pilot
-      ? []
-      : ([[<path key="i" d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM8.5 12l2.5 2.5 4.5-5" />, "환불", "만들기 시작 전에는 전액 (편집은 결제하면 바로 시작해요)"]] as [ReactNode, string, string][])),
+  const rows: [string, ReactNode, string, string][] = [
+    ...(keepOpenForAll()
+      ? ([["keep", <path key="i" d="M9 3h6v10a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" />, KEEP_NAME, "한 달에 이야기 10개까지 무료"]] as [string, ReactNode, string, string][])
+      : []),
+    [
+      "video",
+      <g key="i"><rect x="3" y="6" width="13" height="12" rx="2" /><path d="M16 10l5-3v10l-5-3" /></g>,
+      "영상 제작 및 편집",
+      pilot ? "시범 기간이라 무료예요" : `3분까지 ${BASE}, 1분 늘 때마다 ${PER_MIN}`,
+    ],
   ];
   return (
     <section className="hv-facts" aria-labelledby="hv-facts-h">
@@ -150,25 +151,12 @@ export function SameForAll({ pilot = false }: { pilot?: boolean }) {
         <i />
         <i />
         <i />
+        <i />
       </div>
-      {/* Tim 2026-12-15: 이야기 저장하기's free line lives here, not on its card; above the three videos' common terms */}
-      {keepOpenForAll() && (
-        <dl className="hv-keepfree">
-          <div>
-            <span className="hv-fi">
-              <Svg>
-                <path d="M9 3h6v10a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" />
-              </Svg>
-            </span>
-            <dt>{KEEP_NAME}</dt>
-            <dd>한 달에 이야기 10개까지 무료</dd>
-          </div>
-        </dl>
-      )}
-      <h2 id="hv-facts-h">{pilot ? "시범 고객이세요" : "영상 세 가지는 모두 같아요"}</h2>
+      <h2 id="hv-facts-h">{pilot ? "시범 고객이세요" : "가격"}</h2>
       <dl>
-        {rows.map(([icon, k, v]) => (
-          <div key={k}>
+        {rows.map(([id, icon, k, v]) => (
+          <div key={id} className={id}>
             <span className="hv-fi">
               <Svg>{icon}</Svg>
             </span>
