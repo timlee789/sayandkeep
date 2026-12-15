@@ -823,6 +823,22 @@ html.sk-big .H[data-k] { font-size: 24px; }
 /* 말씀만 하세요 (keep): its own purple. Here, not in a CSS module: next.config turns every *.css (modules too) into plain CSS. */
 .H .hv-svc.keep { --c: #6B4A7A; --c-d: #503860; --c-l: #EFE8F3; }
 .H .hv-emoji { font-size: 1.5em; line-height: 1; }
+/* Tim 2026-12-14: 이야기 저장하기's picture, drawn (KeepShot in KeepCard.tsx): a sound wave (내 목소리) and a page of the
+   story (받아 적은 글) on a plum night, in the same frame as the video cards. Sizes in cqw so it scales with the card. */
+.H .hv-keepvid { background: #1A1420; }
+.H .hv-keepvid .hv-bar { background: #1A1420; }
+.H .hv-keepshot { container-type: inline-size; background: radial-gradient(110% 95% at 18% 88%, #533a63 0%, #2e2238 52%, #1d1624 100%); }
+.H .hv-wave { position: absolute; left: 5%; top: 47%; width: 44%; height: 38%; display: flex; align-items: center; gap: 1.1cqw; }
+.H .hv-wave i { flex: 1; min-height: 4px; border-radius: 99px; background: rgba(214,196,228,.45); }
+.H .hv-wave i.on { background: #fff; box-shadow: 0 0 1.6cqw rgba(255,255,255,.35); }
+.H .hv-page { position: absolute; left: 57%; top: 30%; width: 37%; height: 86%; padding: 3.2cqw 3cqw 0; border-radius: 1.6cqw; background: #FBF8F2; color: #2b2320; transform: rotate(3deg); box-shadow: 0 2.4cqw 5cqw rgba(0,0,0,.5);
+  font-family: "AppleMyungjo", "Noto Serif KR", "Nanum Myeongjo", serif; overflow: hidden; }
+.H .hv-page b { display: block; margin: 0 0 1.6cqw; font-size: 3.6cqw; line-height: 1.3; font-weight: 700; }
+.H .hv-page span { display: block; font-size: 2.5cqw; line-height: 1.75; color: #6a5f5a; }
+.H .hv-page em { float: right; margin: .2cqw 0 0 1cqw; padding: .3cqw 1.1cqw; border-radius: .8cqw; background: var(--c); color: #fff; font: 800 2.2cqw/1.3 system-ui, sans-serif; font-style: normal; }
+.H .hv-pdf { display: flex; align-items: center; gap: 5px; }
+.H .hv-pdf svg { width: 1.1em; height: 1.1em; }
+@media (max-width: 360px) { .H .hv-pdf svg { display: none; } } /* small phones: room for 당신의 목소리 */
 .H .hv-head { display: grid; grid-template-columns: 2.67em 1fr; gap: 14px; align-items: start; background: var(--c); color: #fff; padding: 16px 18px; }
 .H .hv-ic { width: 2.67em; height: 2.67em; border-radius: 16px; background: rgba(255,255,255,.16); display: grid; place-items: center; }
 .H .hv-ic svg { width: 1.5em; height: 1.5em; }
