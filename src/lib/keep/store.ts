@@ -103,6 +103,12 @@ export async function keepLoad(key: string): Promise<Buffer> {
   return readFile(path.join(diskRoot(), key));
 }
 
+/**
+ * A remote (production) database with no keep bucket settings: the recordings are in R2, where this machine cannot
+ * reach them, and deleting on the local disk would look like success.
+ */
+export const keepKeysMissing = (databaseUrl: string | undefined, keys: boolean) => !keys && /neon|vercel/i.test(databaseUrl ?? "");
+
 /** Delete a stored file (the customer erased the story). A file that is already gone is not an error. */
 export async function keepRemove(key: string): Promise<void> {
   checkKeepKey(key);
@@ -110,6 +116,7 @@ export async function keepRemove(key: string): Promise<void> {
     await s3().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key })); // R2 answers 204 for a missing key
     return;
   }
+  if (keepKeysMissing(process.env.DATABASE_URL, hasKeys())) throw new Error("keep storage is not configured");
   await rm(path.join(diskRoot(), key), { force: true });
 }
 

@@ -7,7 +7,8 @@ if (/neon|vercel/i.test(process.env.DATABASE_URL ?? "")) {
   process.exit(1);
 }
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -20,9 +21,10 @@ import { KEPT } from "./keep/rules";
 import { keepInfo, keepKey, keepPut } from "./keep/store";
 import { keepUsage, registerKeepVoice, startKeep } from "./keep/story";
 import { keepToVideo } from "./keep/toVideo";
-import { eraseContent, eraseCopies, eraseCopiesWanted, eraseStory, eraseUnfinished, removeStored } from "./erase";
+import { eraseContent, eraseCopies as eraseCopiesNow, eraseCopiesWanted, eraseStory, eraseUnfinished, removeStored } from "./erase";
 import { deletePhotoCopies } from "./photoGone";
 import { WORK } from "./relay";
+import { deleteBackupCopies, isBackupRunning } from "./storyCopies";
 
 // Every file goes to a throw-away folder: no R2, no Blob.
 const dir = mkdtempSync(path.join(os.tmpdir(), "erase-test-"));
@@ -30,6 +32,7 @@ process.env.UPLOAD_DIR = dir;
 process.env.FILE_CACHE_DIR = path.join(dir, "_cache");
 process.env.CLIPS_WORK_DIR = path.join(dir, "_clips");
 process.env.WORK_ROOT = path.join(dir, "_work"); // the Work drive, with the relay's and the PC's job folders
+process.env.WORK_BACKUP_ROOT = path.join(dir, "_backup"); // never the real backup drive
 if (!WORK().startsWith(os.tmpdir())) throw new Error("erase.test: the Work drive must be a temp folder");
 delete process.env.R2_KEEP_ACCESS_KEY_ID;
 delete process.env.R2_KEEP_SECRET_ACCESS_KEY;
@@ -355,8 +358,12 @@ function put(...parts: string[]) {
   return f;
 }
 
-/** An empty Work drive with the folders the relay and the PC's job runner use. */
+const BACKUP = process.env.WORK_BACKUP_ROOT!;
+
+/** An empty Work drive (and an empty backup) with the folders the relay and the PC's job runner use. */
 async function workDrive() {
+  await rm(BACKUP, { recursive: true, force: true });
+  mkdirSync(path.join(BACKUP, "Work_Backup"), { recursive: true });
   await rm(WORK(), { recursive: true, force: true });
   mkdirSync(RUNS(), { recursive: true });
   for (const a of ["Relay", "Jobs"]) for (const b of ["inbox", "running", "done", "out"]) mkdirSync(path.join(WORK(), "30_Workflows", a, b), { recursive: true });
@@ -370,16 +377,19 @@ async function erasedVideo() {
   return { id: v.id, code: v.code };
 }
 const jobsSent = () => readdirSync(path.join(WORK(), "30_Workflows", "Jobs", "inbox"));
+/** With no backup running, whatever this Mac is doing right now. */
+const idle = async () => false;
+const eraseCopies = (id: string, running = idle) => eraseCopiesNow(id, running);
 const doneEvents = (projectId: string) => db.event.findMany({ where: { projectId, type: "erase_copies_done" } });
 
 test("eraseCopiesWanted lists a story until erase_copies_done is logged", async () => {
   const { id } = await erasedVideo();
-  assert.ok((await eraseCopiesWanted()).includes(id));
+  assert.ok((await eraseCopiesWanted(0)).includes(id));
   await logEvent(id, "erase_copies_done", {});
-  assert.ok(!(await eraseCopiesWanted()).includes(id));
+  assert.ok(!(await eraseCopiesWanted(0)).includes(id));
   // a re-run of eraseContent keeps the mark: the copies are not deleted again and again
   assert.equal(await eraseContent(id), true);
-  assert.ok(!(await eraseCopiesWanted()).includes(id));
+  assert.ok(!(await eraseCopiesWanted(0)).includes(id));
 });
 
 test("eraseCopies removes the clips work folder and this Mac's cached files", async () => {
@@ -477,10 +487,10 @@ test("eraseCopies is not done while the PC still works on the story, or the Work
   assert.deepEqual(jobsSent(), []);
   await rm(WORK(), { recursive: true, force: true });
   await assert.rejects(eraseCopies(id), /Work drive/);
-  assert.ok((await eraseCopiesWanted()).includes(id));
+  assert.ok((await eraseCopiesWanted(0)).includes(id));
   await workDrive();
   await eraseCopies(id);
-  assert.ok(!(await eraseCopiesWanted()).includes(id));
+  assert.ok(!(await eraseCopiesWanted(0)).includes(id));
 });
 
 test("eraseCopies refuses a story that is not erased", async () => {
@@ -568,4 +578,200 @@ test("the normal photo delete (photo_copies_wanted) is unchanged: every face cop
   );
   const ev = await db.event.findFirstOrThrow({ where: { projectId: id, type: "photo_copies_deleted" } });
   assert.deepEqual(ev.detail, { work: [old, now], pc: "job sent", backgroundCache: 0 });
+});
+
+// --- the Work drive's backup ---
+
+const MIRROR = "Work_Backup";
+const day10 = path.join("Work_Backup_History", "2026-12-10");
+const day11 = path.join("Work_Backup_History", "2026-12-11");
+const ROOTS = [MIRROR, day10, day11];
+const HOME = path.join("10_Projects", "5_SayAndKeep");
+function back(...parts: string[]) {
+  const f = path.join(BACKUP, ...parts);
+  mkdirSync(path.dirname(f), { recursive: true });
+  writeFileSync(f, "x");
+  return f;
+}
+const hours = (n: number) => new Date(Date.now() + n * 3600_000);
+
+test("eraseCopies deletes this story's files from the backup's mirror and every dated folder, and nothing else", async () => {
+  await workDrive();
+  const { id, code } = await erasedVideo();
+  const other = `${code}0`;
+  const gone: string[] = [];
+  const stay: string[] = [];
+  for (const root of ROOTS) {
+    const ai = [root, HOME, "_ai_runs"];
+    const relay = [root, "30_Workflows", "Relay"];
+    const jobs = [root, "30_Workflows", "Jobs"];
+    const at = (c: string, d = new Date(), step = "S01-t2i") => `${stamp(d).slice(0, 8)}_${run(c, step, d)}`;
+    const old = hours(-72); // an older story with the same code (another database)
+    const late = hours(3); // a newer one
+    gone.push(
+      back(...ai, code, at(code), "files", "a.png"),
+      back(...ai, code, `._${at(code)}`),
+      back(...ai, code, "clip_inputs", `${code}-S01-${Date.now()}.png`),
+      back(...ai, code, "edit_inputs", `${code}-S02-${Date.now()}.png`),
+      back(...ai, code, "ref_inputs", `${code}-S12-face-${Date.now()}.png`),
+      back(...ai, code, "ref_inputs", `._${code}-S12-face-${Date.now()}.png`),
+      back(...ai, code, "talk_inputs", `${code}-S01-p03-${Date.now()}.wav`),
+      back(...relay, "inbox", `${run(code)}.json`),
+      back(...relay, "done", `${run(code)}.json`),
+      back(...relay, "done", `._${run(code)}.json`),
+      back(...relay, "out", `${run(code)}_files`, "a.png"),
+      back(...jobs, "done", `${run(code, "S01-copy")}.ps1`),
+      back(...jobs, "out", `${run(code, "S01-copy")}.log`),
+      // in the backup nothing runs: a file copied out of running/ is only a copy
+      back(...relay, "running", `${run(code)}.json`),
+      back(...jobs, "running", `${run(code, "S01-copy")}.ps1`),
+    );
+    for (const d of [old, late]) {
+      stay.push(
+        back(...ai, code, at(code, d), "files", "a.png"),
+        back(...ai, code, `._${at(code, d)}`),
+        back(...ai, code, "clip_inputs", `${code}-S01-${d.getTime()}.png`),
+        back(...relay, "done", `${run(code, "S01-t2i", d)}.json`),
+        back(...relay, "running", `${run(code, "S01-t2i", d)}.json`),
+      );
+    }
+    stay.push(
+      back(...ai, other, at(other), "files", "a.png"),
+      back(...ai, other, "clip_inputs", `${other}-S01-${Date.now()}.png`),
+      back(...relay, "done", `${run(other)}.json`),
+      back(...relay, "done", `._${run(other)}.json`),
+      back(...relay, "out", `claude-${stamp(new Date())}-${code}-S01-t2i.json`),
+      back(...relay, "relay.log"),
+      back(...ai, code, "pixabay_test_v1", "note.md"),
+      back(root, HOME, "_library", code, "a.png"),
+      back(root, HOME, `${code}_Story_v4`, "07_Final", "a.mp4"),
+      back(root, "60_Vault", `${run(code)}.json`),
+    );
+  }
+  await eraseCopies(id);
+  for (const f of gone) assert.equal(existsSync(f), false, f);
+  for (const f of stay) assert.equal(existsSync(f), true, f);
+  const [done, ...more] = await doneEvents(id);
+  assert.equal(more.length, 0);
+  // per root: 5 in _ai_runs, 7 in Relay and Jobs; companions are not counted
+  assert.deepEqual((done.detail as { backup: unknown }).backup, { runs: 15, requests: 21, roots: 3 });
+  // again (a retry after a later part failed): nothing left to find, no error
+  await eraseCopies(id);
+  for (const f of stay) assert.equal(existsSync(f), true, f);
+});
+
+test("backup: the story's emptied folder goes with its companions", async () => {
+  await workDrive();
+  const { id, code } = await erasedVideo();
+  back(MIRROR, HOME, "_ai_runs", code, "ref_inputs", `${code}-S01-face-${Date.now()}.png`);
+  back(MIRROR, HOME, "_ai_runs", code, "._ref_inputs");
+  back(MIRROR, HOME, "_ai_runs", `._${code}`);
+  await eraseCopies(id);
+  assert.deepEqual(readdirSync(path.join(BACKUP, MIRROR, HOME, "_ai_runs")), []);
+});
+
+test("backup: links are not followed, odd folder names are left, a dated folder without 10_Projects is fine", async () => {
+  await workDrive();
+  const { id, code } = await erasedVideo();
+  const file = `${code}-S01-${Date.now()}.png`;
+  const tail = ["_ai_runs", code, "clip_inputs", file];
+  const stay = [
+    back("elsewhere", HOME, ...tail),
+    back("Work_Backup_History", "2026-12-10_keep", HOME, ...tail),
+    back(day10, "60_Vault", "a.md"),
+  ];
+  symlinkSync(path.join(BACKUP, "elsewhere"), path.join(BACKUP, "Work_Backup_History", "2026-12-09"));
+  mkdirSync(path.join(BACKUP, day11));
+  symlinkSync(path.join(BACKUP, "elsewhere", "10_Projects"), path.join(BACKUP, day11, "10_Projects")); // a link further down
+  await eraseCopies(id);
+  for (const f of stay) assert.equal(existsSync(f), true, f);
+  const [done] = await doneEvents(id);
+  assert.deepEqual((done.detail as { backup: unknown }).backup, { runs: 0, requests: 0, roots: 3 });
+});
+
+test("backup drive missing or not holding the backup: not done, the PC is not asked, and a later try finishes", async () => {
+  await workDrive();
+  const { id, code } = await erasedVideo();
+  const onWork = put(HOME, "_ai_runs", code, "clip_inputs", `${code}-S01-${Date.now()}.png`);
+  await rm(BACKUP, { recursive: true, force: true });
+  await assert.rejects(eraseCopies(id), /backup drive/);
+  assert.equal(existsSync(onWork), false); // Mac and Work come first
+  mkdirSync(BACKUP); // the drive without its mirror
+  await assert.rejects(eraseCopies(id), /backup drive/);
+  assert.equal((await doneEvents(id)).length, 0);
+  assert.deepEqual(jobsSent(), []);
+  mkdirSync(path.join(BACKUP, MIRROR));
+  await eraseCopies(id);
+  assert.equal((await doneEvents(id)).length, 1);
+});
+
+test("backup running: nothing in it is touched and the erase is not done; started meanwhile: not done either", async () => {
+  await workDrive();
+  const { id, code } = await erasedVideo();
+  const f = back(MIRROR, "30_Workflows", "Relay", "done", `${run(code)}.json`);
+  await assert.rejects(eraseCopies(id, async () => true), /backup is running/);
+  assert.equal(existsSync(f), true);
+  let asked = 0;
+  await assert.rejects(eraseCopies(id, async () => asked++ > 0), /backup is running/);
+  assert.equal((await doneEvents(id)).length, 0);
+  assert.deepEqual(jobsSent(), []);
+  await eraseCopies(id);
+  assert.equal((await doneEvents(id)).length, 1);
+});
+
+test("backup drive pulled out halfway: an empty look is not a finished erase", async () => {
+  await workDrive();
+  const { id } = await erasedVideo();
+  const pulled = async () => {
+    await rm(BACKUP, { recursive: true, force: true }); // gone right after the first look
+    return false;
+  };
+  await assert.rejects(eraseCopies(id, pulled), /backup drive/);
+  assert.equal((await doneEvents(id)).length, 0);
+});
+
+test("isBackupRunning sees a process with backup_work.sh on its command line", async () => {
+  const p = spawn(process.execPath, ["-e", "console.log(1); setTimeout(() => {}, 30000)", "backup_work.sh"]);
+  try {
+    await new Promise((ok) => p.stdout.once("data", ok));
+    assert.equal(await isBackupRunning(), true);
+  } finally {
+    p.kill();
+  }
+});
+
+test("deleteBackupCopies refuses an odd code", async () => {
+  await workDrive();
+  const now = new Date();
+  await assert.rejects(deleteBackupCopies({ code: "../x", createdAt: now, erasedAt: now }, idle), /odd project code/);
+});
+
+test("upper date limit: a file of the same code dated 3 hours after the erase stays on Work, and the PC job has the limit", async () => {
+  await workDrive();
+  const { id, code } = await erasedVideo();
+  const late = hours(3);
+  const stay = [
+    put(HOME, "_ai_runs", code, `run_${run(code, "S01-t2i", late)}`, "a.png"),
+    put(HOME, "_ai_runs", code, "ref_inputs", `${code}-S01-face-${late.getTime()}.png`),
+    put("30_Workflows", "Relay", "done", `${run(code, "S01-t2i", late)}.json`),
+    put("30_Workflows", "Relay", "running", `${run(code, "S01-t2i", late)}.json`), // another story's: not "busy" either
+  ];
+  const gone = put("30_Workflows", "Relay", "done", `${run(code, "S01-t2i", hours(1))}.json`);
+  await eraseCopies(id);
+  for (const f of stay) assert.equal(existsSync(f), true, f);
+  assert.equal(existsSync(gone), false);
+  const script = readFileSync(path.join(WORK(), "30_Workflows", "Jobs", "inbox", jobsSent()[0]), "utf8");
+  const erasedAt = (await db.project.findUniqueOrThrow({ where: { id } })).erasedAt!;
+  const until = new Date(erasedAt.getTime() + 2 * 3600_000).toISOString();
+  assert.ok(script.includes(`$until = [DateTimeOffset]::Parse('${until}').UtcDateTime`), script);
+  assert.ok(script.includes("$_.LastWriteTimeUtc -ge $since -and $_.LastWriteTimeUtc -le $until"), script);
+});
+
+test("eraseCopiesWanted leaves a story erased less than 5 minutes ago", async () => {
+  const { id } = await erasedVideo();
+  assert.ok(!(await eraseCopiesWanted()).includes(id));
+  await db.project.update({ where: { id }, data: { erasedAt: new Date(Date.now() - 4 * 60_000) } });
+  assert.ok(!(await eraseCopiesWanted()).includes(id));
+  await db.project.update({ where: { id }, data: { erasedAt: new Date(Date.now() - 6 * 60_000) } });
+  assert.ok((await eraseCopiesWanted()).includes(id));
 });

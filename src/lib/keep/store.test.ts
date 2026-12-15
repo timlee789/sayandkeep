@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { checkKeepKey, isKeepKey, keepKey, keepPut, keepLoad, keepInfo, keepRemove, keepSignedPut, keepSignedGet } from "./store";
+import { checkKeepKey, isKeepKey, keepKey, keepPut, keepLoad, keepInfo, keepRemove, keepKeysMissing, keepSignedPut, keepSignedGet } from "./store";
 import * as storage from "../storage";
 
 // No R2 keys, not on Vercel: keep storage uses a throw-away local folder (both modules read env lazily).
@@ -87,4 +87,28 @@ test("keepRemove deletes a local keep file and ignores a missing one", async () 
 test("keepRemove refuses a bad key", async () => {
   await assert.rejects(() => keepRemove("keep_x/../y"));
   await assert.rejects(() => keepRemove("r2_p1/x.mp4"));
+});
+
+test("keepKeysMissing: with a remote database and no R2 keys, a delete must not pass for done", () => {
+  assert.equal(keepKeysMissing("postgresql://u@ep-x.us-east-1.aws.neon.tech/db", false), true);
+  assert.equal(keepKeysMissing("postgresql://u@x.VERCEL-storage.com/db", false), true);
+  assert.equal(keepKeysMissing("postgresql://localhost:5432/sayandkeep", false), false);
+  assert.equal(keepKeysMissing(undefined, false), false);
+  assert.equal(keepKeysMissing("postgresql://u@ep-x.us-east-1.aws.neon.tech/db", true), false);
+});
+
+test("keepRemove throws with a remote database and no R2 keys", async () => {
+  const key = keepKey("p1", "audio/mp4");
+  await keepPut(key, new Uint8Array([1]), "audio/mp4");
+  const before = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = "postgresql://nobody@neon.invalid/none"; // only read by the check: nothing here opens a database
+  try {
+    await assert.rejects(keepRemove(key), /not configured/);
+  } finally {
+    if (before === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = before;
+  }
+  assert.equal((await keepInfo(key))?.size, 1);
+  await keepRemove(key);
+  assert.equal(await keepInfo(key), null);
 });

@@ -14,7 +14,7 @@ import { isKeepKey, keepRemove } from "./keep/store";
  *   once, then eraseContent deletes the files and rows.
  * - A file that cannot be deleted now (storage down) leaves the rows as they are (they hold the keys) and no
  *   story_erased event; the Mac worker re-runs eraseContent for eraseUnfinished() until it succeeds.
- * - Work-drive and PC copies are the worker's (erase_copies_wanted → eraseCopies → erase_copies_done).
+ * - Work-drive, Work-backup and PC copies are the worker's (erase_copies_wanted → eraseCopies → erase_copies_done).
  * Events carry counts only: never the customer's words, never keys.
  */
 
@@ -239,10 +239,16 @@ export async function eraseUnfinished(minAgeMs = 0): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
-/** Mac worker: erased stories whose copies on this Mac, the Work drive and the PC are still to be deleted. */
-export async function eraseCopiesWanted(): Promise<string[]> {
+/** How long the worker leaves a story erased just now: the site is still deleting, a step under way may still write. */
+export const ERASE_GRACE_MS = 5 * 60 * 1000;
+
+/**
+ * Mac worker: erased stories whose copies on this Mac, the Work drive, its backup and the PC are still to be deleted.
+ * minAgeMs: only the ones erased at least this long ago, so a step still running cannot write after the delete.
+ */
+export async function eraseCopiesWanted(minAgeMs = ERASE_GRACE_MS): Promise<string[]> {
   const rows = await db.event.findMany({
-    where: { type: { in: ["erase_copies_wanted", "erase_copies_done"] } },
+    where: { type: { in: ["erase_copies_wanted", "erase_copies_done"] }, project: { erasedAt: { lte: new Date(Date.now() - minAgeMs) } } },
     orderBy: { createdAt: "asc" },
     select: { projectId: true, type: true },
   });
@@ -255,18 +261,22 @@ export async function eraseCopiesWanted(): Promise<string[]> {
 }
 
 /**
- * On the Mac (worker): delete an erased story's copies there, on the Work drive and on the PC (storyCopies.ts), then
- * erase_copies_done. Throws when it cannot finish now (no Work drive, the PC still at it): run it again later.
+ * On the Mac (worker): delete an erased story's copies there, on the Work drive, in its backup and on the PC
+ * (storyCopies.ts), then erase_copies_done. Throws when it cannot finish now (no Work or backup drive, the PC still at
+ * it, the backup running): run it again later; what is already gone is no error.
+ * backupRunning: for tests.
  */
-export async function eraseCopies(projectId: string): Promise<void> {
+export async function eraseCopies(projectId: string, backupRunning?: () => Promise<boolean>): Promise<void> {
   const p = await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { code: true, createdAt: true, erasedAt: true } });
   if (!p.erasedAt) throw new Error("erase: the story is not marked erased");
   // loaded here: the site's [지우기] imports this file and needs none of it
-  const { deleteMacCopies, deletePcCopies, deleteWorkCopies } = await import("./storyCopies");
+  const story = { code: p.code, createdAt: p.createdAt, erasedAt: p.erasedAt };
+  const { deleteBackupCopies, deleteMacCopies, deletePcCopies, deleteWorkCopies } = await import("./storyCopies");
   await deleteMacCopies(projectId);
-  const { runs, requests, left } = await deleteWorkCopies(p);
+  const { runs, requests, left } = await deleteWorkCopies(story);
+  const backup = await deleteBackupCopies(story, backupRunning);
   // not photoGone.ts deletePhotoCopies: it goes by the code alone, and an older story may have had the same code. The
   // face copies (ref_inputs, ComfyUI's input) are among the names storyCopies.ts deletes, with its date guard.
-  await deletePcCopies(p);
-  await logEvent(projectId, "erase_copies_done", { runs, requests, left, pc: "job sent" });
+  await deletePcCopies(story);
+  await logEvent(projectId, "erase_copies_done", { runs, requests, left, backup, pc: "job sent" });
 }
