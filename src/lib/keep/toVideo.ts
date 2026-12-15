@@ -3,7 +3,7 @@ import { createStory, emptyDraft, linkFor, openDraft } from "../customer";
 import { logEvent } from "../flow";
 import { aiLimits, MAX_SCRIPT_SEC, MAX_SEC, MIN_SCRIPT_SEC } from "../price";
 import { loadFile, removeFile, saveFile } from "../storage";
-import { readSeconds, storySeconds } from "../story";
+import { LENGTH_SLACK_SEC, readSeconds, storySeconds } from "../story";
 import { KEEP, KEEP_STORY_MAX_SEC, KEPT, real } from "./rules";
 
 /**
@@ -21,6 +21,13 @@ const NEED_GENDER = "말씀하신 분을 골라 주세요.";
 
 /** A part longer than this (recordings in total) cannot become a video (old kept stories made before the 10-minute part). */
 const tooLong = (sec: number) => sec > KEEP_STORY_MAX_SEC + 15;
+/** Its text read aloud: the same limit approveText keeps for a 7-step story. */
+const textTooLong = (sec: number) => sec > MAX_SCRIPT_SEC + LENGTH_SLACK_SEC;
+
+/** The kept part's latest approved text. */
+const keptText = (keptId: string) =>
+  db.draft.findFirst({ where: { projectId: keptId, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } });
+const textSeconds = (d: { paragraphs: { text: string }[] }) => readSeconds(d.paragraphs.map((p) => p.text).join(" "));
 
 /** The account's kept part (not removed), or null. */
 const keptOf = (accountId: string, keptId: string) =>
@@ -28,7 +35,7 @@ const keptOf = (accountId: string, keptId: string) =>
 
 /** Video copies of a kept part that were not canceled, oldest first. */
 const copiesOf = (keptId: string) =>
-  db.project.findMany({ where: { keepFromId: keptId, canceledAt: null }, orderBy: { createdAt: "asc" }, select: { id: true, service: true, paidAt: true, status: true } });
+  db.project.findMany({ where: { keepFromId: keptId, canceledAt: null, hiddenAt: null }, orderBy: { createdAt: "asc" }, select: { id: true, service: true, paidAt: true, status: true } });
 
 /** What the kept screen shows under a part: the videos made from it, or why none can be made. */
 export async function keepVideoState(
@@ -39,6 +46,8 @@ export async function keepVideoState(
   if (!kept) return { ok: false, reason: "missing" };
   if (kept.status !== KEPT) return { ok: false, reason: "not_kept" };
   if (tooLong(await storySeconds(keptId))) return { ok: false, reason: "long" };
+  const text = await keptText(keptId);
+  if (text && textTooLong(textSeconds(text))) return { ok: false, reason: "long" };
   const videos = (await copiesOf(keptId)).map((v) => ({ id: v.id, service: v.service ?? "", paid: v.paidAt !== null, delivered: v.status === "delivered" }));
   return { ok: true, videos };
 }
@@ -66,14 +75,18 @@ export async function keepToVideo(
   if (service === "story" && gender !== "m" && gender !== "f") return { error: NEED_GENDER };
 
   const [draft, tellings, keptSubject] = await Promise.all([
-    db.draft.findFirst({ where: { projectId: keptId, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } }),
-    db.telling.findMany({ where: { projectId: keptId }, orderBy: { createdAt: "asc" } }),
+    keptText(keptId),
+    // design 8-1: only the story itself (the topic part and recordings left out stay behind)
+    db.telling.findMany({ where: { projectId: keptId, part: "story", excluded: false }, orderBy: { createdAt: "asc" } }),
     db.participant.findFirst({ where: { projectId: keptId, role: "subject" }, orderBy: { createdAt: "asc" }, select: { name: true } }),
   ]);
   if (!draft) return { error: NOT_FOUND };
 
   // the same fit approveText gives a 7-step story
-  const sec = readSeconds(draft.paragraphs.map((p) => p.text).join(" "));
+  const sec = textSeconds(draft);
+  if (textTooLong(sec)) return { error: TOO_LONG };
+  // 처음 녹음 그대로 is the default when it can be used (ownVoiceAllowed on the copy), as doneTelling does for a voice-told story
+  const ownVoice = draft.createdBy !== "customer" && tellings.some((t) => t.kind === "voice" && t.audioPath);
   const { LAYOUT_C } = await import("../talking");
   const fields = {
     service,
@@ -87,6 +100,7 @@ export async function keepToVideo(
     stage: 6,
     status: "look_confirm",
     keepFromId: keptId,
+    narrationVoice: ownVoice ? "self_original" : null,
     targetSec: Math.min(MAX_SCRIPT_SEC, Math.max(MIN_SCRIPT_SEC, sec)),
     ...aiLimits(Math.min(MAX_SEC, sec)),
   };
@@ -108,7 +122,7 @@ export async function keepToVideo(
         const reuse = open && (await emptyDraft(open.id, tx)) ? open : null;
         if (open && !reuse) return { busy: true as const };
         const project = reuse
-          ? await tx.project.update({ where: { id: reuse.id }, data: { ...fields, narrationVoice: null, voicePick: null } })
+          ? await tx.project.update({ where: { id: reuse.id }, data: { ...fields, voicePick: null } })
           : await createStory(accountId, fields, tx);
         const subject = await tx.participant.findFirstOrThrow({ where: { projectId: project.id, role: "subject" }, orderBy: { createdAt: "asc" } });
         const name = real(keptSubject?.name);

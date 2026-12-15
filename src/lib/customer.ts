@@ -320,7 +320,7 @@ export async function createStory(accountId: string, extra: {
     /** keep stories: set in the same write as the create, so a unique violation leaves nothing behind */
     service?: string; steps7?: boolean; status?: string; paidAt?: Date; look?: string | null; layoutC?: boolean; topic?: string; keepSeriesId?: string; keepPart?: number;
     /** video copies of a kept part (keep/toVideo.ts) */
-    keepFromId?: string; textMode?: string; stage?: number; tellerGender?: string | null;
+    keepFromId?: string; textMode?: string; stage?: number; tellerGender?: string | null; narrationVoice?: string | null;
   } = {}, client: DbClient = db) {
   const account = await client.account.findUniqueOrThrow({ where: { id: accountId } });
   const template = await client.guideTemplate.findFirst({

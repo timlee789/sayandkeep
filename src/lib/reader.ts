@@ -16,7 +16,7 @@ export const isReader = (v: unknown): v is Reader => typeof v === "string" && (R
 export const customerVoice = (v: string | null | undefined) => v === "self" || v === "self_read" || v === "self_original";
 
 /** 처음 녹음 그대로 is possible: the text is the customer's own words and they spoke (not typed) the story. */
-export async function ownVoicePossible(project: { id: string; textMode: string | null; keepFromId?: string | null }) {
+export async function ownVoicePossible(project: { id: string; textMode: string | null; keepFromId: string | null }) {
   if (project.textMode !== "own") return false;
   // a video copy of a kept part (keep/toVideo.ts): not when the customer fixed the kept text — other stories as before
   if (project.keepFromId && !(await (await import("./keep/toVideo")).ownVoiceAllowed(project.id))) return false;

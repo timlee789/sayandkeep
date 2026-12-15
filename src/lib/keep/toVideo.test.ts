@@ -37,7 +37,7 @@ async function newAccount() {
 const WORDS = [{ w: "옛날", s: 0.1, e: 0.5, p: 0.9 }];
 
 /** A kept part: two voice recordings in keep storage, one approved own Draft whose paragraphs point at both. */
-async function keptPart(o: { secs?: [number, number] } = {}) {
+async function keptPart(o: { secs?: [number, number]; extras?: boolean; text?: string } = {}) {
   const a = await newAccount();
   await startKeep(a.id);
   const p = await db.project.findFirstOrThrow({ where: { accountId: a.id }, include: { participants: true } });
@@ -54,12 +54,21 @@ async function keptPart(o: { secs?: [number, number] } = {}) {
       }),
     );
   }
+  // the topic recording and a recording left out stay behind (design 8-1)
+  const extras = [];
+  if (o.extras) {
+    for (const [part, excluded] of [["topic", false], ["story", true]] as const) {
+      const key = keepKey(p.id, "audio/mp4");
+      await keepPut(key, new Uint8Array(10).fill(3), "audio/mp4");
+      extras.push(await db.telling.create({ data: { projectId: p.id, participantId: sub.id, kind: "voice", part, excluded, audioPath: key, audioMime: "audio/mp4", durationSec: 20, text: part } }));
+    }
+  }
   await db.draft.create({
     data: {
       projectId: p.id, version: 1, status: "approved", kind: "own", title: "어린 시절", createdBy: "ai", checks: [], approvedAt: new Date(),
       paragraphs: {
         create: [
-          { order: 0, text: "어릴 때 우리 집은 바닷가에 있었어요.", sources: [tellings[0].id, "gone"], showingIds: [] },
+          { order: 0, text: o.text ?? "어릴 때 우리 집은 바닷가에 있었어요.", sources: [tellings[0].id, "gone", ...extras.map((x) => x.id)], showingIds: [] },
           { order: 1, text: "아버지는 배를 타셨어요.", sources: [tellings[1].id], showingIds: [] },
         ],
       },
@@ -76,7 +85,7 @@ const linkOf = (r: Awaited<ReturnType<typeof keepToVideo>>) => {
 const copyOf = (kept: string) => db.project.findFirstOrThrow({ where: { keepFromId: kept }, orderBy: { createdAt: "desc" } });
 
 test("toVideo copies text and voice", async () => {
-  const { account, kept, tellings } = await keptPart();
+  const { account, kept, tellings } = await keptPart({ extras: true });
   const link = linkOf(await keepToVideo(account.id, kept, "talk", null));
   assert.ok(link.startsWith("/p/"));
   const v = await copyOf(kept);
@@ -93,6 +102,7 @@ test("toVideo copies text and voice", async () => {
   assert.equal(v.keptAt, null);
   assert.equal(v.keepPdfKey, null);
   assert.equal(v.topic, "어린 시절");
+  assert.equal(v.narrationVoice, "self_original"); // untouched voice text: 처음 녹음 그대로 is the default
   const copies = await db.telling.findMany({ where: { projectId: v.id }, orderBy: { createdAt: "asc" } });
   assert.equal(copies.length, 2);
   for (const [i, c] of copies.entries()) {
@@ -170,6 +180,13 @@ test("toVideo refuses a part over 10 minutes", async () => {
   assert.deepEqual(await keepVideoState(account.id, kept), { ok: false, reason: "long" });
 });
 
+test("toVideo refuses text that reads over 10 minutes", async () => {
+  const { account, kept } = await keptPart({ text: "가".repeat(3200) });
+  assert.deepEqual(await keepToVideo(account.id, kept, "talk", null), { error: "10분이 넘는 이야기는 영상으로 만들 수 없어요." });
+  assert.equal(await db.project.count({ where: { keepFromId: kept } }), 0);
+  assert.deepEqual(await keepVideoState(account.id, kept), { ok: false, reason: "long" });
+});
+
 test("toVideo story needs gender", async () => {
   const { account, kept } = await keptPart();
   assert.deepEqual(await keepToVideo(account.id, kept, "story", null), { error: "말씀하신 분을 골라 주세요." });
@@ -222,6 +239,7 @@ test("ownVoice allowed only for untouched text", async () => {
   const second = await copyOf(kept);
   assert.notEqual(second.id, first.id);
   assert.equal(await ownVoiceAllowed(second.id), false);
+  assert.equal(second.narrationVoice, null);
   assert.equal(await ownVoicePossible(second), false);
 });
 
@@ -253,6 +271,9 @@ test("keepVideoState lists the copies of a kept part", async () => {
   assert.deepEqual(await keepVideoState(account.id, kept), { ok: true, videos: [{ id: v.id, service: "talk", paid: false, delivered: false }] });
   await db.project.update({ where: { id: v.id }, data: { paidAt: new Date(), status: "delivered" } });
   assert.deepEqual(await keepVideoState(account.id, kept), { ok: true, videos: [{ id: v.id, service: "talk", paid: true, delivered: true }] });
+  // a copy the customer took off 내 영상 is not listed
+  await db.project.update({ where: { id: v.id }, data: { hiddenAt: new Date() } });
+  assert.deepEqual(await keepVideoState(account.id, kept), { ok: true, videos: [] });
   await db.project.update({ where: { id: kept }, data: { status: "telling" } });
   assert.deepEqual(await keepVideoState(account.id, kept), { ok: false, reason: "not_kept" });
 });
