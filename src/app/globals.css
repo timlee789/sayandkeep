@@ -875,6 +875,24 @@ html.sk-big .H[data-k] { font-size: 24px; }
 .H .hv-len { font-size: .76em; font-weight: 700; color: #E7ECEA; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .H button.hv-video:hover .hv-shot img, .H button.hv-video:focus-visible .hv-shot img { filter: brightness(.88); }
 
+/* Tim 2026-12-14: the two videos under 이야기 저장하기 (KeepVideos): information rows, the sample opens. Also on /new (.k). */
+.hv-vids { margin: 22px 0 0; padding-top: 16px; border-top: 1px solid #E2E6DF; text-align: left; }
+.hv-vids h3 { margin: 0 0 8px; font-size: .9em; font-weight: 800; line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; }
+.hv-vids ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.hv-vids .hv-vid { --c: #2F5D50; --c-l: #E4EEE9; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 10px; border-radius: 14px; background: var(--c-l); box-shadow: none; overflow: visible; }
+.hv-vids .hv-vid.talk { --c: #2D4C73; --c-l: #E5ECF5; }
+.hv-vic { flex: none; width: 2.4em; height: 2.4em; border-radius: 12px; background: var(--c); color: #fff; display: grid; place-items: center; }
+.hv-vic svg { width: 1.3em; height: 1.3em; }
+.hv-vt { flex: 1 1 8em; min-width: 0; line-height: 1.35; word-break: keep-all; overflow-wrap: anywhere; }
+.hv-vt b { display: block; font-weight: 800; font-size: .95em; }
+.hv-vt span { display: block; margin-top: 2px; font-size: .78em; color: var(--pencil, #5b6360); }
+.hv-vthumb { flex: 0 0 100%; display: block; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.hv-vimg { position: relative; display: block; width: 100%; height: 0; padding-top: 42%; border-radius: 10px; overflow: hidden; background: #26312F; }
+.hv-vimg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.hv-vimg svg { position: absolute; left: 50%; top: 50%; width: 2.2em; height: 2.2em; margin: -1.1em 0 0 -1.1em; padding: .5em .45em .5em .6em; border-radius: 50%; background: rgba(255,255,255,.92); fill: #111A19; box-sizing: border-box; }
+.hv-vlen { display: block; margin-top: 4px; font-size: .74em; color: var(--pencil, #5b6360); }
+.hv-vthumb:hover .hv-vimg img, .hv-vthumb:focus-visible .hv-vimg img { filter: brightness(.88); }
+.k .hv-vids { margin-top: 10px; padding-top: 12px; }
 .H .hv-need-h { margin: 18px 0 0; font-size: .81em; color: var(--pencil); }
 .H .hv-needs { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: .9em; }
 .H .hv-needs li { display: flex; align-items: center; gap: 8px; }

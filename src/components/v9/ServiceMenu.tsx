@@ -121,12 +121,53 @@ function Shot({ id, img }: { id: ServiceId; img: string | null }) {
   );
 }
 
+/** Under 이야기 저장하기 (home and /new): the two videos a kept story can become. Information only: the sample opens, nothing starts here. */
+export function KeepVideos() {
+  return (
+    <section className="hv-vids" aria-labelledby="hv-vids-h">
+      <h3 id="hv-vids-h">저장한 이야기로 이런 영상도 만들 수 있어요</h3>
+      <ul>
+        {SERVICES.filter((s) => s.id === "story" || s.id === "talk").map((s) => {
+          const look = LOOK[s.id];
+          const yt = sampleYoutube(s.id);
+          return (
+            <li key={s.id} className={`hv-vid hv-svc ${s.id}`} data-svc={s.id}>
+              <span className="hv-vic">
+                <Svg>{look.icon}</Svg>
+              </span>
+              <span className="hv-vt">
+                <b>{s.name}</b>
+                <span>{s.makeup}</span>
+              </span>
+              {(s.sample || yt) && (
+                <SamplePop name={s.name} youtube={yt} video={s.sample?.video ?? null} poster={s.sample?.img} className="hv-vthumb" label={`${s.name} 견본 보기`}>
+                  <span className="hv-vimg" aria-hidden>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {s.sample?.img && <img src={s.sample.img} alt="" />}
+                    <svg viewBox="0 0 24 24">
+                      <path d="M7 5l12 7-12 7z" />
+                    </svg>
+                  </span>
+                  <span className="hv-vlen">견본 · {look.length}</span>
+                </SamplePop>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export function ServiceMenu({ id = "services" }: { id?: string }) {
   return (
     <ol id={id} className="hv-menu" aria-label="영상 고르기">
       {/* Tim 2026-12-14: 말씀만 하세요 is the first card (still behind its switch until KEEP_OPEN=all) */}
-      <KeepCard openForAll={keepOpenForAll()} variant="home" />
-      {SERVICES.map((s) => {
+      <KeepCard openForAll={keepOpenForAll()} variant="home">
+        <KeepVideos />
+      </KeepCard>
+      {/* Tim 2026-12-14: the picture video and the talking video are made from a kept story: they sit under 이야기 저장하기 */}
+      {SERVICES.filter((s) => s.id === "clips").map((s) => {
         const look = LOOK[s.id];
         const yt = sampleYoutube(s.id);
         return (

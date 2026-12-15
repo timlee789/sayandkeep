@@ -7,6 +7,7 @@ import { continueStory, stopAndStart } from "@/app/start/actions";
 import { SERVICES, serviceOf } from "@/lib/services";
 import { db } from "@/lib/db";
 import { Icon } from "@/components/v9/Icons";
+import { KeepVideos } from "@/components/v9/ServiceMenu";
 import { KeepCard } from "@/components/v9/KeepCard";
 import { keepOpenForAll } from "@/lib/keep/rules";
 
@@ -52,8 +53,10 @@ async function NewInner({ searchParams }: { searchParams: Promise<{ service?: st
           <h1>어떤 영상을 만들까요?</h1>
           {/* Tim 2026-12-11: the same three services as the main page; the steps follow the one picked.
               Tim 2026-12-14: 말씀만 하세요 first, as on the main page */}
-          <KeepCard openForAll={keepOpenForAll()} variant="new" />
-          {SERVICES.map((s) => (
+          <KeepCard openForAll={keepOpenForAll()} variant="new">
+            <KeepVideos />
+          </KeepCard>
+          {SERVICES.filter((s) => s.id === "clips").map((s) => (
             <a key={s.id} className="k-opt" href={`/api/choose?service=${s.id}`} style={{ marginTop: 12 }}>
               <span className="k-opt-ic">
                 <Icon name={s.gets[0].icon} />

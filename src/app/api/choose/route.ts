@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { currentAccount, startDraft } from "@/lib/customer";
 import { asKind, CHOICE_COOKIE } from "@/lib/price";
 import { serviceOf, voiceFor } from "@/lib/services";
+import { startsWithKeep } from "@/lib/keep/choose";
 
 /**
  * DEC-039: a service button on the first screen. DEC-042 D4: the kind only — no sec means the 3-minute length
@@ -11,6 +12,8 @@ import { serviceOf, voiceFor } from "@/lib/services";
  */
 export async function GET(req: NextRequest) {
   // Tim 2026-12-11: the main page's menu sends ?service=…&voice=… (the old cards sent ?kind=…)
+  // Tim 2026-12-14: the picture video and the talking video start from a kept story (the keep start does its own login)
+  if (startsWithKeep(req.nextUrl.searchParams.get("service"), req.nextUrl.searchParams.get("kind"))) return NextResponse.redirect(new URL("/api/keep/start", req.url), 303);
   const service = serviceOf(req.nextUrl.searchParams.get("service"));
   const kind = asKind(service?.kind ?? req.nextUrl.searchParams.get("kind"));
   const voice = service ? voiceFor(service, req.nextUrl.searchParams.get("voice")) : null; // no narrator in 2 말하는 영상

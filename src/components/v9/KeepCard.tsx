@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Icon } from "./Icons";
 import { KEEP_NAME } from "@/lib/keep/rules";
 
@@ -11,7 +11,7 @@ const KEY = "sk_keep";
  * otherwise only a phone that opened ?keep=on once (localStorage sk_keep=on; ?keep=off clears it).
  * Not open for all → nothing on the server and on the first client render, so the server HTML is the same as before.
  */
-export function KeepCard({ openForAll, variant }: { openForAll: boolean; variant: "home" | "new" }) {
+export function KeepCard({ openForAll, variant, children }: { openForAll: boolean; variant: "home" | "new"; children?: ReactNode }) {
   const [on, setOn] = useState(false);
   useEffect(() => {
     if (openForAll) return;
@@ -27,7 +27,8 @@ export function KeepCard({ openForAll, variant }: { openForAll: boolean; variant
 
   if (variant === "new") {
     return (
-      <a className="k-opt" href="/api/keep/start" style={{ marginTop: 12 }}>
+      <div style={{ marginTop: 12 }}>
+      <a className="k-opt" href="/api/keep/start" style={{ marginTop: 0 }}>
         <span className="k-opt-ic" aria-hidden>
           🎤
         </span>
@@ -39,6 +40,8 @@ export function KeepCard({ openForAll, variant }: { openForAll: boolean; variant
           <Icon name="chev" />
         </span>
       </a>
+      {children}
+      </div>
     );
   }
 
@@ -67,6 +70,7 @@ export function KeepCard({ openForAll, variant }: { openForAll: boolean; variant
         <a className="hv-start" href="/api/keep/start">
           시작하기
         </a>
+        {children}
       </div>
     </li>
   );
