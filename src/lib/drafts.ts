@@ -1,4 +1,5 @@
 import { db } from "./db";
+import { inLane, laneOf } from "./customer";
 import { logEvent } from "./flow";
 import { addText } from "./texts";
 
@@ -49,10 +50,11 @@ export async function draftsTick(now = new Date()) {
   return { reminded, expired };
 }
 
-/** [다시 이어서 하기] on a story put aside: back to being written, unless another story is being written now. */
+/** [다시 이어서 하기] on a story put aside: back to being written, unless another one of its kind (a story, or an edit) is being made now. */
 export async function resumeDraft(accountId: string, projectId: string) {
+  const me = await db.project.findFirst({ where: { id: projectId, accountId }, select: { videoKind: true } });
   const other = await db.project.findFirst({
-    where: { accountId, id: { not: projectId }, paidAt: null, canceledAt: null, stoppedAt: null, status: { notIn: ["canceled", "delivered", "done"] } },
+    where: { accountId, ...inLane(laneOf(me?.videoKind)), id: { not: projectId }, paidAt: null, canceledAt: null, stoppedAt: null, status: { notIn: ["canceled", "delivered", "done"] } },
     select: { id: true },
   });
   if (other) return { other: other.id };

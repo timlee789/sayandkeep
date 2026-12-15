@@ -146,7 +146,7 @@ export async function keepToVideo(
     });
     const fixedAt = draft.approvedAt ?? draft.createdAt;
     if (same && fixedAt <= same.createdAt) return { done: { id: same.id, made: false } as Out, stale: null, reuse: null };
-    const open = await openDraft(accountId, client, same?.id);
+    const open = await openDraft(accountId, client, same?.id, "story");
     const reuse = open && (await emptyDraft(open.id, client)) ? open.id : null;
     return { done: open && !reuse ? ({ busy: true } as Out) : null, stale: same?.id ?? null, reuse };
   };

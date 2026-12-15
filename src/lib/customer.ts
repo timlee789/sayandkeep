@@ -442,17 +442,25 @@ export async function paymentByChildToken(token: string) {
 // clips (Tim 2026-12-13): the edit, the finished video and the voice steps wait for the customer too
 export const NEEDS_YOU = ["reading", "pictures_review", "video_customer_review", "edit_review", "clips_final_review", "voice_pick", "voice_script", "voice_reading"];
 
-/** The one story still being written (not paid, not canceled, not put aside). */
-export async function openDraft(accountId: string, client: DbClient = db, except?: string) {
+/**
+ * Tim 2026-12-15: 영상·사진 편집 has nothing to do with the customer's stories, so an unpaid story never holds up an edit,
+ * nor an edit a story. "One at a time" (DEC-045) counts each of the two on its own.
+ */
+export type DraftLane = "clips" | "story";
+export const laneOf = (videoKind?: string | null): DraftLane => (videoKind === "clips" ? "clips" : "story");
+export const inLane = (lane: DraftLane) => ({ videoKind: lane === "clips" ? "clips" : { not: "clips" } });
+
+/** The one story still being written (not paid, not canceled, not put aside); lane: only an edit, or only a story. */
+export async function openDraft(accountId: string, client: DbClient = db, except?: string, lane?: DraftLane) {
   return client.project.findFirst({
-    where: { accountId, ...(except ? { id: { not: except } } : {}), paidAt: null, canceledAt: null, stoppedAt: null, hiddenAt: null, status: { notIn: ["canceled", "delivered", "done"] } },
+    where: { accountId, ...(lane ? inLane(lane) : {}), ...(except ? { id: { not: except } } : {}), paidAt: null, canceledAt: null, stoppedAt: null, hiddenAt: null, status: { notIn: ["canceled", "delivered", "done"] } },
     orderBy: { updatedAt: "desc" },
   });
 }
 
 /** [+ 새 이야기]: a new 7-step story, or null when one is still being written (the customer chooses first). */
 export async function startDraft(accountId: string, kind?: VideoKind, service?: string | null) {
-  const open = await openDraft(accountId);
+  const open = await openDraft(accountId, db, undefined, laneOf(kind));
   // Tim 2026-12-11: a story with nothing in it yet (a service picked, then back to the menu) does not count —
   // it becomes the new choice instead of asking "쓰던 이야기가 있어요"
   const reuse = open && (await emptyDraft(open.id)) ? open : null;

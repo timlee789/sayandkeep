@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { inLane, laneOf } from "@/lib/customer";
 import { redirect } from "next/navigation";
 import type { resolveToken } from "@/lib/access";
 import { Shell, Waiting, type Back } from "@/components/v9/Shell";
@@ -86,7 +87,7 @@ export async function V9Story({ token, found, sp }: { token: string; found: Foun
   if (project.stoppedAt && !project.paidAt) {
     const other = project.accountId
       ? await db.project.findFirst({
-          where: { accountId: project.accountId, id: { not: project.id }, paidAt: null, canceledAt: null, stoppedAt: null, status: { notIn: ["canceled", "delivered", "done"] } },
+          where: { accountId: project.accountId, ...inLane(laneOf(project.videoKind)), id: { not: project.id }, paidAt: null, canceledAt: null, stoppedAt: null, status: { notIn: ["canceled", "delivered", "done"] } },
           select: { topic: true },
         })
       : null;

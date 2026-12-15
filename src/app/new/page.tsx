@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { Opening, Shell } from "@/components/v9/Shell";
 import { ConfirmButton, Submit } from "@/components/v9/Client";
-import { currentAccountOnce, emptyDraft, openDraft } from "@/lib/customer";
+import { currentAccountOnce, emptyDraft, laneOf, openDraft } from "@/lib/customer";
 import { continueStory, stopAndStart } from "@/app/start/actions";
 import { SERVICES, serviceOf } from "@/lib/services";
 import { db } from "@/lib/db";
@@ -19,10 +19,11 @@ import { keepOpenForAll } from "@/lib/keep/rules";
 async function NewInner({ searchParams }: { searchParams: Promise<{ service?: string }> }) {
   const a = await currentAccountOnce();
   if (!a) redirect("/start");
-  const open = await openDraft(a.id);
+  const picked = serviceOf((await searchParams).service); // picked on the first page, kept for [그만두고 새로 시작]
+  // Tim 2026-12-15: an edit is only asked about another edit, a story only about another story
+  const open = await openDraft(a.id, undefined, undefined, picked ? laneOf(picked.kind) : undefined);
   // A1 (Tim 2026-12-13): a story with nothing in it is not "쓰던 이야기" — the three services instead
   const draft = open && !(await emptyDraft(open.id)) ? open : null;
-  const picked = serviceOf((await searchParams).service); // picked on the first page, kept for [그만두고 새로 시작]
   // Tim 2026-12-11: say which story it is — the service and how it begins
   const first = draft ? await db.telling.findFirst({ where: { projectId: draft.id, part: "story", excluded: false }, orderBy: { createdAt: "asc" } }) : null;
   const svc = draft ? serviceOf(draft.service) : null;
