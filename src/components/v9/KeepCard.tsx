@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import css from "./KeepCard.module.css";
+import { Icon } from "./Icons";
 
 const KEY = "sk_keep";
 
@@ -34,15 +34,18 @@ export function KeepCard({ openForAll, variant }: { openForAll: boolean; variant
           <b>말씀만 하세요</b>
           <span>목소리와 글을 간직해 드려요</span>
         </span>
+        <span className="k-opt-end">
+          <Icon name="chev" />
+        </span>
       </a>
     );
   }
 
   return (
-    <li className={`hv-svc keep ${css.keep}`}>
+    <li className="hv-svc keep">
       <div className="hv-head">
         <span className="hv-ic">
-          <span className={css.emoji} aria-hidden>
+          <span className="hv-emoji" aria-hidden>
             🎤
           </span>
         </span>
