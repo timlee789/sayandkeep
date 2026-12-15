@@ -14,14 +14,14 @@ import { isKeepKey, keepRemove } from "./keep/store";
  *   once, then eraseContent deletes the files and rows.
  * - A file that cannot be deleted now (storage down) leaves the rows as they are (they hold the keys) and no
  *   story_erased event; the Mac worker re-runs eraseContent for eraseUnfinished() until it succeeds.
- * - Work-drive and PC copies are the worker's (erase_copies_wanted).
+ * - Work-drive and PC copies are the worker's (erase_copies_wanted → eraseCopies → erase_copies_done).
  * Events carry counts only: never the customer's words, never keys.
  */
 
 export const ERASED = "erased";
 const CANNOT = "이 이야기를 지울 수 없어요.";
 /** Written by the erase itself: kept when the story's other events are deleted (a re-run must still see them). */
-const ERASE_EVENTS = ["story_erased", "erase_files_failed", "erase_copies_wanted"];
+const ERASE_EVENTS = ["story_erased", "erase_files_failed", "erase_copies_wanted", "erase_copies_done"];
 
 /**
  * Delete one stored file: keep keys in the keep bucket, everything else through storage.ts. Missing is fine.
@@ -44,13 +44,16 @@ function allowed(accountId: string, projectId: string, where: "keep" | "my"): Pr
 /** Mark one project erased (when `where` still matches). The story leaves every screen from here. */
 async function mark(where: Prisma.ProjectWhereInput, now: Date): Promise<boolean> {
   const id = where.id as string;
-  // one transaction: a crash cannot leave an erased story without hiddenAt (or an unpaid one without stoppedAt)
+  // one transaction: a crash cannot leave an erased story without hiddenAt (or an unpaid one without stoppedAt), or a
+  // video story whose copies nobody was asked to delete
   return db.$transaction(
     async (tx) => {
       const n = await tx.project.updateMany({ where: { ...where, erasedAt: null }, data: { status: ERASED, erasedAt: now } });
       if (!n.count) return false;
       await tx.project.updateMany({ where: { id, hiddenAt: null }, data: { hiddenAt: now } });
       await tx.project.updateMany({ where: { id, paidAt: null, stoppedAt: null }, data: { stoppedAt: now } });
+      const p = await tx.project.findUniqueOrThrow({ where: { id }, select: { service: true } });
+      if (p.service !== KEEP) await tx.event.create({ data: { projectId: id, type: "erase_copies_wanted", detail: {} } });
       return true;
     },
     { maxWait: 30_000 },
@@ -87,8 +90,6 @@ export async function eraseStory(accountId: string, projectId: string, where: "k
       console.error(`erase: content of ${id} not finished:`, e instanceof Error ? e.message.slice(0, 200) : "unknown");
     }
   }
-  const services = await db.project.findMany({ where: { id: { in: erased } }, select: { id: true, service: true } });
-  for (const p of services) if (p.service !== KEEP) await logEvent(p.id, "erase_copies_wanted", {});
   return { erased };
 }
 
@@ -227,12 +228,48 @@ export async function eraseContent(projectId: string, remove: (key: string) => P
 /**
  * Erased stories whose content is not finished (no story_erased): the Mac worker runs eraseContent for each.
  * By erasedAt, not status: a later status write must not drop a story from this list.
+ * minAgeMs: leave out the ones erased just now (the site is still at it).
  */
-export async function eraseUnfinished(): Promise<string[]> {
+export async function eraseUnfinished(minAgeMs = 0): Promise<string[]> {
   const rows = await db.project.findMany({
-    where: { erasedAt: { not: null }, events: { none: { type: "story_erased" } } },
+    where: { erasedAt: { not: null, lte: new Date(Date.now() - minAgeMs) }, events: { none: { type: "story_erased" } } },
     orderBy: { erasedAt: "asc" },
     select: { id: true },
   });
   return rows.map((r) => r.id);
+}
+
+/** Mac worker: erased stories whose copies on this Mac, the Work drive and the PC are still to be deleted. */
+export async function eraseCopiesWanted(): Promise<string[]> {
+  const rows = await db.event.findMany({
+    where: { type: { in: ["erase_copies_wanted", "erase_copies_done"] } },
+    orderBy: { createdAt: "asc" },
+    select: { projectId: true, type: true },
+  });
+  const todo = new Set<string>();
+  for (const r of rows) {
+    if (r.type === "erase_copies_wanted") todo.add(r.projectId);
+    else todo.delete(r.projectId);
+  }
+  return [...todo];
+}
+
+/**
+ * On the Mac (worker): delete an erased story's copies there, on the Work drive and on the PC (storyCopies.ts), then
+ * erase_copies_done. Throws when it cannot finish now (no Work drive, the PC still at it): run it again later.
+ */
+export async function eraseCopies(projectId: string): Promise<void> {
+  const p = await db.project.findUniqueOrThrow({ where: { id: projectId }, select: { code: true, createdAt: true, erasedAt: true } });
+  if (!p.erasedAt) throw new Error("erase: the story is not marked erased");
+  // loaded here: the site's [지우기] imports this file and needs none of it
+  const { deleteMacCopies, deletePcCopies, deleteWorkCopies } = await import("./storyCopies");
+  await deleteMacCopies(projectId);
+  const { runs, requests, left } = await deleteWorkCopies(p);
+  try {
+    await (await import("./photoGone")).deletePhotoCopies(projectId);
+  } catch (e) {
+    console.error(`erase: photo copies of ${projectId}:`, e instanceof Error ? e.message.slice(0, 200) : "unknown");
+  }
+  await deletePcCopies(p);
+  await logEvent(projectId, "erase_copies_done", { runs, requests, left, pc: "job sent" });
 }

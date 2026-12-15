@@ -14,9 +14,13 @@ export async function ff(args: string[]) {
   await run(FFMPEG, ["-v", "error", "-y", ...args], { maxBuffer: 64 * 1024 * 1024 });
 }
 
+/** The path of workDir, without making the folder. */
+export const workDirPath = (projectId: string, sub = "") =>
+  path.join(process.env.CLIPS_WORK_DIR || path.join(os.tmpdir(), "sayandkeep-clips"), projectId.replace(/[^A-Za-z0-9_-]/g, ""), sub);
+
 /** Where a story's working files live on the worker (proxies, frames, sound, parts of a render). Not kept. */
 export async function workDir(projectId: string, sub = "") {
-  const dir = path.join(process.env.CLIPS_WORK_DIR || path.join(os.tmpdir(), "sayandkeep-clips"), projectId.replace(/[^A-Za-z0-9_-]/g, ""), sub);
+  const dir = workDirPath(projectId, sub);
   await mkdir(dir, { recursive: true });
   return dir;
 }

@@ -7,7 +7,7 @@ if (/neon|vercel/i.test(process.env.DATABASE_URL ?? "")) {
   process.exit(1);
 }
 
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -20,12 +20,16 @@ import { KEPT } from "./keep/rules";
 import { keepInfo, keepKey, keepPut } from "./keep/store";
 import { keepUsage, registerKeepVoice, startKeep } from "./keep/story";
 import { keepToVideo } from "./keep/toVideo";
-import { eraseContent, eraseStory, eraseUnfinished, removeStored } from "./erase";
+import { eraseContent, eraseCopies, eraseCopiesWanted, eraseStory, eraseUnfinished, removeStored } from "./erase";
+import { WORK } from "./relay";
 
 // Every file goes to a throw-away folder: no R2, no Blob.
 const dir = mkdtempSync(path.join(os.tmpdir(), "erase-test-"));
 process.env.UPLOAD_DIR = dir;
 process.env.FILE_CACHE_DIR = path.join(dir, "_cache");
+process.env.CLIPS_WORK_DIR = path.join(dir, "_clips");
+process.env.WORK_ROOT = path.join(dir, "_work"); // the Work drive, with the relay's and the PC's job folders
+if (!WORK().startsWith(os.tmpdir())) throw new Error("erase.test: the Work drive must be a temp folder");
 delete process.env.R2_KEEP_ACCESS_KEY_ID;
 delete process.env.R2_KEEP_SECRET_ACCESS_KEY;
 delete process.env.R2_ACCESS_KEY_ID;
@@ -333,4 +337,179 @@ test("marking is all or nothing: an erased story always has hiddenAt, an unpaid 
   assert.ok(p.erasedAt && p.hiddenAt && p.stoppedAt);
   assert.equal(p.hiddenAt.getTime(), p.erasedAt.getTime());
   assert.equal(p.stoppedAt.getTime(), p.erasedAt.getTime());
+});
+
+// --- the Mac worker's part: copies on this Mac, the Work drive and the PC ---
+
+const RUNS = () => path.join(WORK(), "10_Projects", "5_SayAndKeep", "_ai_runs");
+const pad2 = (n: number) => String(n).padStart(2, "0");
+/** As requestName writes it: local time. */
+const stamp = (d: Date) => `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`;
+const run = (code: string, step = "S01-t2i", at = new Date()) => `sayandkeep-${stamp(at)}-${code}-${step}-ab12`;
+
+function put(...parts: string[]) {
+  const f = path.join(WORK(), ...parts);
+  mkdirSync(path.dirname(f), { recursive: true });
+  writeFileSync(f, "x");
+  return f;
+}
+
+/** An empty Work drive with the folders the relay and the PC's job runner use. */
+async function workDrive() {
+  await rm(WORK(), { recursive: true, force: true });
+  mkdirSync(RUNS(), { recursive: true });
+  for (const a of ["Relay", "Jobs"]) for (const b of ["inbox", "running", "done", "out"]) mkdirSync(path.join(WORK(), "30_Workflows", a, b), { recursive: true });
+}
+
+/** An unpaid video story the customer erased. */
+async function erasedVideo() {
+  const a = await newAccount();
+  const v = await createStory(a.id, { topic: "바다" });
+  await eraseStory(a.id, v.id, "my");
+  return { id: v.id, code: v.code };
+}
+const jobsSent = () => readdirSync(path.join(WORK(), "30_Workflows", "Jobs", "inbox"));
+const doneEvents = (projectId: string) => db.event.findMany({ where: { projectId, type: "erase_copies_done" } });
+
+test("eraseCopiesWanted lists a story until erase_copies_done is logged", async () => {
+  const { id } = await erasedVideo();
+  assert.ok((await eraseCopiesWanted()).includes(id));
+  await logEvent(id, "erase_copies_done", {});
+  assert.ok(!(await eraseCopiesWanted()).includes(id));
+  // a re-run of eraseContent keeps the mark: the copies are not deleted again and again
+  assert.equal(await eraseContent(id), true);
+  assert.ok(!(await eraseCopiesWanted()).includes(id));
+});
+
+test("eraseCopies removes the clips work folder and this Mac's cached files", async () => {
+  await workDrive();
+  const { id } = await erasedVideo();
+  const gone = [path.join(process.env.CLIPS_WORK_DIR!, id), ...["", "r2_", "keep_"].map((x) => path.join(process.env.FILE_CACHE_DIR!, x + id))];
+  const stay = [path.join(process.env.CLIPS_WORK_DIR!, `${id}x`), path.join(process.env.FILE_CACHE_DIR!, `${id}x`)];
+  for (const d of [...gone, ...stay]) {
+    mkdirSync(path.join(d, "sub"), { recursive: true });
+    writeFileSync(path.join(d, "sub", "x"), "x");
+  }
+  await eraseCopies(id);
+  for (const d of gone) assert.equal(existsSync(d), false, d);
+  for (const d of stay) assert.equal(existsSync(d), true, d);
+  assert.equal((await doneEvents(id)).length, 1);
+});
+
+test("eraseCopies deletes this story's files on the Work drive, and nothing of another story or of Tim's", async () => {
+  await workDrive();
+  const { id, code } = await erasedVideo();
+  const other = `${code}0`; // C1 must never match C10
+  const day = stamp(new Date()).slice(0, 8);
+  const old = new Date(Date.now() - 3 * 24 * 3600 * 1000); // an earlier story that had the same code (another database)
+  const runs = ["10_Projects", "5_SayAndKeep", "_ai_runs"];
+  const relay = ["30_Workflows", "Relay"];
+  const jobs = ["30_Workflows", "Jobs"];
+  const gone = [
+    put(...runs, code, `${day}_${run(code)}`, "files", "a.png"),
+    put(...runs, code, `${day}_${run(code, "warm")}`, "_result.json"),
+    put(...runs, code, "clip_inputs", `${code}-S01-${Date.now()}.png`),
+    put(...runs, code, "edit_inputs", `${code}-S02-${Date.now()}.png`),
+    put(...runs, code, "ref_inputs", `${code}-S12-face-${Date.now()}.png`),
+    put(...runs, code, "talk_inputs", `${code}-S01-p03-${Date.now()}.wav`),
+    put(...relay, "inbox", `${run(code)}.json`),
+    put(...relay, "done", `${run(code)}.json`),
+    put(...relay, "out", `${run(code)}.json`),
+    put(...relay, "out", `${run(code)}_files`, "a.png"),
+    put(...jobs, "inbox", `${run(code, "S01-copy")}.ps1`),
+    put(...jobs, "done", `${run(code, "S01-copy")}.ps1`),
+    put(...jobs, "out", `${run(code, "S01-copy")}.log`),
+  ];
+  const stay = [
+    put(...runs, other, `${day}_${run(other)}`, "files", "a.png"),
+    put(...runs, other, "clip_inputs", `${other}-S01-${Date.now()}.png`),
+    put(...runs, code, "pixabay_test_v1", "note.md"),
+    put(...runs, code, `${stamp(old).slice(0, 8)}_${run(code, "S01-t2i", old)}`, "files", "a.png"),
+    put(...runs, code, "clip_inputs", `${code}-S01-${old.getTime()}.png`),
+    put(...relay, "done", `${run(other)}.json`),
+    put(...relay, "done", `${run(code, "S01-t2i", old)}.json`),
+    put(...relay, "out", `${run(other)}_files`, "a.png"),
+    put(...relay, "out", `claude-${stamp(new Date())}-${code}-S01-t2i.json`),
+    put(...jobs, "done", `${run(other, "S01-copy")}.ps1`),
+    put("10_Projects", "5_SayAndKeep", "_library", code, "a.png"),
+    put("10_Projects", "5_SayAndKeep", "_tests", code, "a.png"),
+    put("10_Projects", "5_SayAndKeep", "_design", code, "a.png"),
+    put("10_Projects", "5_SayAndKeep", `${code}_Story`, "07_Final", "a.mp4"),
+  ];
+  await eraseCopies(id);
+  for (const f of gone) assert.equal(existsSync(f), false, f);
+  for (const f of stay) assert.equal(existsSync(f), true, f);
+  assert.equal((await doneEvents(id)).length, 1);
+});
+
+test("eraseCopies removes the story's emptied _ai_runs folder", async () => {
+  await workDrive();
+  const { id, code } = await erasedVideo();
+  put("10_Projects", "5_SayAndKeep", "_ai_runs", code, "clip_inputs", `${code}-S01-${Date.now()}.png`);
+  await eraseCopies(id);
+  assert.deepEqual(readdirSync(RUNS()), []);
+});
+
+test("eraseCopies sends the PC a job for exactly this story's ComfyUI files", async () => {
+  await workDrive();
+  const { id, code } = await erasedVideo();
+  await eraseCopies(id);
+  const name = jobsSent().find((n) => n.includes(`-${code}-erased-`));
+  assert.ok(name);
+  const script = readFileSync(path.join(WORK(), "30_Workflows", "Jobs", "inbox", name), "utf8");
+  assert.ok(script.includes(`'^sayandkeep_${code}-S\\d+[._]'`), script);
+  assert.ok(script.includes(`output\\SayAndKeep\\${code}'`), script);
+  assert.ok(script.includes(`'^${code}-S\\d+_'`), script);
+  assert.ok(script.includes("LastWriteTimeUtc -ge $since"), script);
+  assert.ok(script.indexOf("$ErrorActionPreference = 'Stop'") < script.indexOf("$since ="), script);
+  assert.ok(script.includes("$ErrorActionPreference = 'Stop'"), script);
+  assert.ok(!/-Recurse/i.test(script));
+});
+
+test("eraseCopies is not done while the PC still works on the story, or the Work drive is away", async () => {
+  await workDrive();
+  const { id, code } = await erasedVideo();
+  const busy = put("30_Workflows", "Relay", "running", `${run(code)}.json`);
+  await assert.rejects(eraseCopies(id), /still working/);
+  assert.equal(existsSync(busy), true);
+  assert.equal((await doneEvents(id)).length, 0);
+  assert.deepEqual(jobsSent(), []);
+  await rm(WORK(), { recursive: true, force: true });
+  await assert.rejects(eraseCopies(id), /Work drive/);
+  assert.ok((await eraseCopiesWanted()).includes(id));
+  await workDrive();
+  await eraseCopies(id);
+  assert.ok(!(await eraseCopiesWanted()).includes(id));
+});
+
+test("eraseCopies refuses a story that is not erased", async () => {
+  await workDrive();
+  const a = await newAccount();
+  const v = await createStory(a.id, { topic: "바다" });
+  const f = put("10_Projects", "5_SayAndKeep", "_ai_runs", v.code, "clip_inputs", `${v.code}-S01-${Date.now()}.png`);
+  await assert.rejects(eraseCopies(v.id), /not marked erased/);
+  assert.equal(existsSync(f), true);
+  assert.deepEqual(jobsSent(), []);
+});
+
+test("eraseCopies refuses an odd code before deleting anything on the Work drive", async () => {
+  await workDrive();
+  const { id } = await erasedVideo();
+  const f = put("10_Projects", "5_SayAndKeep", "_library", "a.png");
+  const odd = `../_library/${Date.now()}`;
+  await db.project.update({ where: { id }, data: { code: odd } });
+  await assert.rejects(eraseCopies(id), /odd project code/);
+  assert.equal(existsSync(f), true);
+  assert.deepEqual(jobsSent(), []);
+  assert.equal((await doneEvents(id)).length, 0);
+});
+
+test("eraseUnfinished with a minimum age leaves a story the site is erasing right now", async () => {
+  const { id } = await keptPart();
+  await db.project.update({ where: { id }, data: { status: "erased", erasedAt: new Date(), hiddenAt: new Date() } });
+  assert.ok(!(await eraseUnfinished(5 * 60_000)).includes(id));
+  assert.ok((await eraseUnfinished()).includes(id));
+  await db.project.update({ where: { id }, data: { erasedAt: new Date(Date.now() - 6 * 60_000) } });
+  assert.ok((await eraseUnfinished(5 * 60_000)).includes(id));
+  assert.equal(await eraseContent(id), true);
 });

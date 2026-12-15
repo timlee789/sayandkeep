@@ -7,6 +7,7 @@ import { exportPackage } from "../src/lib/collect";
 import { usesBlob } from "../src/lib/storage";
 import { writeBeat } from "../src/lib/workerBeat";
 import { deletePhotoCopies, photoCopiesWanted } from "../src/lib/photoGone";
+import { eraseContent, eraseCopies, eraseCopiesWanted, eraseUnfinished } from "../src/lib/erase";
 import { autoApproveTick } from "../src/lib/autoApprove";
 import { picturesTick } from "../src/lib/pictures";
 import { draftsTick } from "../src/lib/drafts";
@@ -27,6 +28,7 @@ import { autoNarrationTick } from "../src/lib/narrationAuto";
  *   - "pc_warm_wanted" events (customer tapped 고칠 곳)      → wake the PC early
  *   - "export_wanted" events (admin: 제작 꾸러미 내보내기)   → write the package to Work
  *   - "photo_copies_wanted" (v4 photo deleted on Vercel)    → delete its copies on Work and the PC
+ *   - stories the customer erased ([지우기])               → what the site could not finish, then the copies on this Mac, Work and the PC
  *   - v4 videos the customer has not answered for 7 days   → approved (once a minute)
  *   - v4 pictures not answered for 24 hours → approved; fixes not looked at → "고친 그림" text (once a minute)
  *   - v4 성우 narration: the first recording by the Typecast API (with TYPECAST_API_KEY; again only with Tim)
@@ -40,6 +42,9 @@ import { autoNarrationTick } from "../src/lib/narrationAuto";
 const rendering = new Set<string>();
 const cutting = new Map<string, number>(); // project → when its voice cut was last tried (a failed one waits 10 minutes)
 const preparing = new Map<string, number>(); // project → when prepareV4 was last tried here (0: running now)
+const erasing = new Map<string, number>(); // "content:" or "copies:" + project → when the erase was last tried (a failed one waits 30 minutes)
+const ERASE_RETRY_MS = 30 * 60 * 1000;
+const ERASE_GRACE_MS = 5 * 60 * 1000; // the site is still deleting a story erased just now
 const PREP_STALE_MS = 15 * 60 * 1000;
 const seen = new Set<string>();
 const since = new Date(Date.now() - 30 * 60 * 1000); // notes left while the worker was off (30 min)
@@ -120,6 +125,26 @@ async function tick() {
         seen.delete(`photo:${projectId}`);
         log(`사진 사본 지우기 오류 ${projectId}: ${e instanceof Error ? e.message : e}`);
       });
+  }
+
+  // 3b. The customer erased a story: finish what the site could not, then its copies on this Mac, Work and the PC.
+  const due = (key: string) => Date.now() - (erasing.get(key) ?? 0) >= ERASE_RETRY_MS;
+  for (const projectId of await eraseUnfinished(ERASE_GRACE_MS)) {
+    if (!due(`content:${projectId}`)) continue;
+    erasing.set(`content:${projectId}`, Date.now());
+    await eraseContent(projectId)
+      .then((ok) => log(ok ? `지우기 마저 끝 ${projectId}` : `지우기: 파일이 남음 ${projectId} (30분 뒤 다시)`))
+      .catch((e) => log(`지우기 오류 ${projectId}: ${e instanceof Error ? e.message : e} (30분 뒤 다시)`));
+  }
+  const copies = await eraseCopiesWanted();
+  // the rows first: while they are there, the AI jobs could still make new copies
+  const unfinished = copies.length ? new Set(await eraseUnfinished()) : new Set<string>();
+  for (const projectId of copies) {
+    if (unfinished.has(projectId) || !due(`copies:${projectId}`)) continue;
+    erasing.set(`copies:${projectId}`, Date.now());
+    await eraseCopies(projectId)
+      .then(() => log(`지운 이야기 사본 지움 ${projectId} (PC 일 보냄)`))
+      .catch((e) => log(`지운 이야기 사본 지우기 오류 ${projectId}: ${e instanceof Error ? e.message : e} (30분 뒤 다시)`));
   }
 
   // 4. Notes from the site.
