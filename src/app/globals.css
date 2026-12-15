@@ -40,12 +40,26 @@ body {
 .k .k-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .k .k-back { flex: none; border: 2px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; font-size: calc(var(--fs) * .75); font-weight: 800; color: #1c1917; }
 .k .k-who { font-weight: 800; font-size: calc(var(--fs) * .9); }
-/* Tim 2026-12-14: which service this story is, at the top of every story screen — the home card's icon and colour */
-.k .k-svc { --c: #2F5D50; --c-l: #E4EEE9; display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 5px 12px 5px 10px; border-radius: 999px; background: var(--c-l); color: var(--c); font-weight: 800; font-size: calc(var(--fs) * .9); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.k .k-svc .k-i { flex: none; width: 1.15em; height: 1.15em; }
-.k .k-svc.talk { --c: #2D4C73; --c-l: #E5ECF5; }
-.k .k-svc.clips { --c: #7A4B2E; --c-l: #F3EAE3; }
-.k .k-svc.keep { --c: #6B4A7A; --c-l: #EFE8F3; }
+/* Tim 2026-12-14 "각 서비스 진행 화면도 디자인": a story's screens wear the colour of the card it was started from
+   (the home page's .hv-svc colours). Every accent on these screens is var(--teal*), so one family per service recolours
+   the steps, the line beside the open step, the buttons and the titles. The band at the top is the card's head, smaller. */
+.k[data-svc="story"] { --teal: #2F5D50; --teal-d: #22463C; --teal-l: #E4EEE9; }
+.k[data-svc="talk"] { --teal: #2D4C73; --teal-d: #213957; --teal-l: #E5ECF5; }
+.k[data-svc="clips"] { --teal: #7A4B2E; --teal-d: #5D3822; --teal-l: #F3EAE3; }
+.k[data-svc="keep"] { --teal: #6B4A7A; --teal-d: #503860; --teal-l: #EFE8F3; }
+.k .k-band { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 9px 16px 9px 9px; border-radius: 18px; background: var(--teal); color: #fff; box-shadow: 0 10px 22px -18px var(--teal-d); }
+.k .k-band form { display: flex; }
+.k .k-band .k-back { background: rgba(255,255,255,.14); border-color: rgba(255,255,255,.45); color: #fff; }
+.k .k-band .k-back:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.k .k-band-ic { flex: none; width: 1.9em; height: 1.9em; border-radius: 12px; background: rgba(255,255,255,.16); display: grid; place-items: center; }
+.k .k-band-ic .k-i { width: 1.15em; height: 1.15em; }
+.k .k-band-name { min-width: 0; font-weight: 800; font-size: calc(var(--fs) * 1.02); line-height: 1.2; letter-spacing: -.02em; } /* wraps at a space (keep-all) on small phones or big letters, never cut */
+.k[data-svc] .k-wait .k-wait-ic { background: var(--teal-l); }
+/* small phones and 큰 글씨: the name needs the room more than the picture does */
+@media (max-width: 360px) { .k .k-band-ic { display: none; } }
+.k.big .k-band-ic, html.sk-big .k[data-k] .k-band-ic { display: none; }
+.k[data-svc] .k-logo { color: #0f4c45; } /* the brand stays the brand: only the story's own parts change colour */
+.k[data-svc] .k-mic:not(.rec) { box-shadow: 0 10px 24px color-mix(in srgb, var(--teal) 38%, transparent); } /* was a fixed teal glow */
 .k .k-help { border: 2px solid var(--teal); color: var(--teal); background: #fff; border-radius: 999px; padding: 6px 16px; font-size: calc(var(--fs) * .8); font-weight: 800; }
 .k .k-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 10px; }
 .k .k-steps div { text-align: center; font-size: calc(var(--fs) * .75); font-weight: 700; color: #a8a29e; padding-top: 6px; border-top: 5px solid #e7e1d6; border-radius: 2px; }

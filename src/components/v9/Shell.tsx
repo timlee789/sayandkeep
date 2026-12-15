@@ -32,7 +32,7 @@ export async function Shell({
   children,
 }: {
   who: string;
-  /** A story's service: shown at the top instead of `who` (Tim 2026-12-14). */
+  /** A story's service: its coloured band at the top instead of `who`, and its colour on the whole screen (Tim 2026-12-14). */
   service?: ServiceTag | null;
   back?: Back;
   step?: number;
@@ -44,8 +44,19 @@ export async function Shell({
   // DEC-045: a 7-step story shows its steps as rows around the screen instead of the 4-step map
   const acc = map ? await isSteps7(map.token) : false;
   const story = map && !acc && LAYOUT_C ? await storyOf(map.token) : null; // only screen C changes the map
+  const backButton =
+    back === "history" ? (
+      <BackHistory />
+    ) : typeof back === "string" ? (
+      <Link className="k-back" href={back}>‹ 이전</Link>
+    ) : back ? (
+      <form action={back}>
+        <button className="k-back">‹ 이전</button>
+      </form>
+    ) : null;
   return (
-    <div className={`k${acc ? " k7" : ""}`} data-k>
+    // data-svc: the screens of a story wear its service's colour (globals.css, .k[data-svc])
+    <div className={`k${acc ? " k7" : ""}`} data-k data-svc={service?.id}>
       <header>
         {/* Tim 2026-12-11: every screen shows the logo top-left and a way home */}
         <div className="k-brand">
@@ -62,26 +73,23 @@ export async function Shell({
             <HelpButton phone={helpPhone()} email={helpEmail()} later={step >= 0} />
           </span>
         </div>
-        <div className="k-top">
-          <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-            {back === "history" ? (
-              <BackHistory />
-            ) : typeof back === "string" ? (
-              <Link className="k-back" href={back}>‹ 이전</Link>
-            ) : back ? (
-              <form action={back}>
-                <button className="k-back">‹ 이전</button>
-              </form>
-            ) : null}
-            {service ? (
-              <span className={`k-svc ${service.id}`}>
-                <Icon name={service.icon} /> {service.name}
-              </span>
-            ) : (
+        {service ? (
+          // Tim 2026-12-14 "진행 화면도 디자인": the head of the card they picked on the first page, carried through the story
+          <div className="k-band">
+            {backButton}
+            <span className="k-band-ic" aria-hidden>
+              <Icon name={service.icon} />
+            </span>
+            <span className="k-band-name">{service.name}</span>
+          </div>
+        ) : (
+          <div className="k-top">
+            <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+              {backButton}
               <span className="k-who">{who}</span>
-            )}
-          </span>
-        </div>
+            </span>
+          </div>
+        )}
         {acc ? null : map ? (
           <StepMap token={map.token} at={partOf(map.status, map.hasTopic, map.making)} waiting={isWaiting(map.status)} account={map.account} making={map.making} photos={story ? screenC(story) : false} />
         ) : step >= 0 && (

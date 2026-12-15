@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { KEEP, KEPT } from "@/lib/keep/rules";
 import { EditText } from "@/app/p/[token]/v9/EditText";
 import { editKeep } from "../../actions";
+import { serviceTag } from "@/lib/services";
 
 /** 글 고치기: the kept words in the same box as before. Saving makes a new version and a new PDF. */
 async function EditInner({ params }: { params: Promise<{ id: string }> }) {
@@ -17,7 +18,7 @@ async function EditInner({ params }: { params: Promise<{ id: string }> }) {
   const draft = await db.draft.findFirst({ where: { projectId: id, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } });
   if (!draft) notFound();
   return (
-    <Shell who="글 고치기" back="/keep">
+    <Shell who="글 고치기" back="/keep" service={serviceTag({ service: KEEP })}>
       <h1>글 고치기</h1>
       <EditText
         title={draft.title.trim() || "나의 이야기"}

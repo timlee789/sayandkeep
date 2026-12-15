@@ -6,10 +6,11 @@ import { ConfirmButton, Submit } from "@/components/v9/Client";
 import { currentAccountOnce } from "@/lib/customer";
 import { keepList, type KeepItem } from "@/lib/keep/access";
 import { familyLinkFor, familyUrl } from "@/lib/keep/family";
-import { KEPT } from "@/lib/keep/rules";
+import { KEEP, KEPT } from "@/lib/keep/rules";
 import { keepInProgress, keepUsage } from "@/lib/keep/story";
 import { hideKeep, renameKeepForm, renewFamily, setFamilyHidden } from "./actions";
 import { KeepPlayer } from "./KeepPlayer";
+import { serviceTag } from "@/lib/services";
 
 /** 내 이야기 보관함 (설계서 4.5): the owner's kept stories. Login needed. */
 
@@ -30,7 +31,7 @@ async function KeepInner({ full }: { full: boolean }) {
   const link = familyUrl(code);
   const kept = items.filter((x) => x.status === KEPT);
   return (
-    <Shell who="내 이야기 보관함" back="/my">
+    <Shell who="내 이야기 보관함" back="/my" service={serviceTag({ service: KEEP })}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
         <h1 style={{ margin: 0 }}>내 이야기 보관함</h1>
         <span className="k-mute" style={{ whiteSpace: "nowrap" }}>

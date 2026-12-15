@@ -16,6 +16,7 @@ const STEP4_NAME = { pictures: "이야기 그림 영상", talking: "내가 말�
 import { showMinutes } from "@/lib/story";
 import { goCheckout, pilotPay } from "../start/actions";
 import { oneStep } from "@/lib/oneStep";
+import { serviceTag } from "@/lib/services";
 
 /**
  * G3 — payment. DEC-039 (Tim 2026-12-04): a new story is paid first, right after the service and length are
@@ -46,7 +47,7 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
     : null;
   const timGate = project.gatePictures && kind === "pictures";
   return (
-    <Shell who={a.pilotFree ? "시작하기" : "결제"} back={back}>
+    <Shell who={a.pilotFree ? "시작하기" : "결제"} back={back} service={serviceTag(project)}>
       <h1>{atEnd ? "이제 영상을 만들어 드릴게요" : `${a.pilotFree ? "" : "결제하고 "}${kind === "clips" ? "편집을" : "이야기를"} 시작해요`}</h1>
       <div className="k-price">
         <div className="amt">

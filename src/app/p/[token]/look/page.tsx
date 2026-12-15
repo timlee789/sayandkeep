@@ -3,6 +3,7 @@ import Link from "next/link";
 import { resolveToken } from "@/lib/access";
 import { db } from "@/lib/db";
 import { Opening, Shell } from "@/components/v9/Shell";
+import { serviceTag } from "@/lib/services";
 
 /**
  * A done part, looked at again (Tim 2026-12-01: "다른 절차 페이지로도 갈 수 있도록").
@@ -74,7 +75,7 @@ async function Look({ params, searchParams }: PageProps<"/p/[token]/look">) {
     );
   }
   return (
-    <Shell who="다시 보기" back={story} foot={<Link className="k-btn k-primary" href={story}>지금 하던 곳으로</Link>}>
+    <Shell who="다시 보기" back={story} service={serviceTag(project)} foot={<Link className="k-btn k-primary" href={story}>지금 하던 곳으로</Link>}>
       <h1>{TITLE[what]}</h1>
       <p className="k-mute" style={{ margin: 0 }}>보기만 하는 화면이에요. 바꾸고 싶으시면 [도움]을 눌러 주세요.</p>
       {body}
