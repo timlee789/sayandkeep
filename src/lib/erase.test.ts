@@ -1,0 +1,307 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+// Local DB only (same guard as keep/series.test.ts)
+if (/neon|vercel/i.test(process.env.DATABASE_URL ?? "")) {
+  console.error("erase.test: production DATABASE_URL found — refusing to run.");
+  process.exit(1);
+}
+
+import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { db } from "./db";
+import { createStory } from "./customer";
+import { logEvent } from "./flow";
+import { ownVoicePossible } from "./reader";
+import { fileInfo, saveFile } from "./storage";
+import { KEPT } from "./keep/rules";
+import { keepInfo, keepKey, keepPut } from "./keep/store";
+import { keepUsage, registerKeepVoice, startKeep } from "./keep/story";
+import { keepToVideo } from "./keep/toVideo";
+import { eraseContent, eraseStory, eraseUnfinished, removeStored } from "./erase";
+
+// Every file goes to a throw-away folder: no R2, no Blob.
+const dir = mkdtempSync(path.join(os.tmpdir(), "erase-test-"));
+process.env.UPLOAD_DIR = dir;
+process.env.FILE_CACHE_DIR = path.join(dir, "_cache");
+delete process.env.R2_KEEP_ACCESS_KEY_ID;
+delete process.env.R2_KEEP_SECRET_ACCESS_KEY;
+delete process.env.R2_ACCESS_KEY_ID;
+delete process.env.R2_SECRET_ACCESS_KEY;
+delete process.env.BLOB_READ_WRITE_TOKEN;
+delete process.env.VERCEL;
+test.after(() => rm(dir, { recursive: true, force: true }));
+
+const CANNOT = { message: "이 이야기를 지울 수 없어요." };
+
+async function newAccount() {
+  const phone = `+1555019${String(Math.floor(Math.random() * 1e4)).padStart(4, "0")}${String(Date.now() % 1000).padStart(3, "0")}`;
+  return db.account.create({ data: { phone, name: "erase test" } });
+}
+
+const there = async (key: string) => (key.startsWith("keep_") ? (await keepInfo(key)) !== null : (await fileInfo(key)) !== null);
+
+/** A keep part with two recordings, an approved text with a comment, a PDF and some events. `kept: false` = still being told. */
+async function keptPart(o: { kept?: boolean } = {}) {
+  const a = await newAccount();
+  await startKeep(a.id);
+  const p = await db.project.findFirstOrThrow({ where: { accountId: a.id }, include: { participants: true } });
+  const sub = p.participants[0];
+  const keys: string[] = [];
+  const tellings = [];
+  for (const i of [0, 1]) {
+    const key = keepKey(p.id, "audio/mp4");
+    await keepPut(key, new Uint8Array(40).fill(5 + i), "audio/mp4");
+    keys.push(key);
+    tellings.push(
+      await db.telling.create({
+        data: { projectId: p.id, participantId: sub.id, kind: "voice", part: "story", audioPath: key, audioMime: "audio/mp4", durationSec: 60, text: `말씀 ${i}`, transcribed: true },
+      }),
+    );
+  }
+  const pdf = keepKey(p.id, "application/pdf");
+  await keepPut(pdf, new Uint8Array(20).fill(1), "application/pdf");
+  keys.push(pdf);
+  const draft = await db.draft.create({
+    data: {
+      projectId: p.id, version: 1, status: "approved", kind: "own", title: "바닷가 집", createdBy: "ai", checks: [], approvedAt: new Date(),
+      paragraphs: { create: [{ order: 0, text: "어릴 때 우리 집은 바닷가에 있었어요.", sources: tellings.map((t) => t.id), showingIds: [] }] },
+    },
+  });
+  await db.draftComment.create({ data: { draftId: draft.id, text: "엄마 이름은 순자" } });
+  await logEvent(p.id, "telling", { tellingId: tellings[0].id });
+  if (o.kept !== false) {
+    await db.project.update({ where: { id: p.id }, data: { status: KEPT, keptAt: new Date(), topic: "바닷가 집", keepPdfKey: pdf } });
+  } else {
+    await db.project.update({ where: { id: p.id }, data: { topic: "바닷가 집" } });
+  }
+  return { account: a, id: p.id, participantId: sub.id, keys };
+}
+
+test("erases a kept part: no tellings, drafts, participants; topic and keepPdfKey null; status \"erased\"; erasedAt set; story_erased logged", async () => {
+  const { account, id, keys } = await keptPart();
+  for (const k of keys) assert.equal(await there(k), true);
+  assert.deepEqual(await eraseStory(account.id, id, "keep"), { erased: [id] });
+  const p = await db.project.findUniqueOrThrow({ where: { id } });
+  assert.equal(p.status, "erased");
+  assert.ok(p.erasedAt);
+  assert.ok(p.hiddenAt);
+  assert.equal(p.topic, null);
+  assert.equal(p.keepPdfKey, null);
+  assert.equal(p.pilotNote, "");
+  assert.equal(p.accountId, account.id);
+  assert.equal(p.service, "keep");
+  assert.equal(await db.telling.count({ where: { projectId: id } }), 0);
+  assert.equal(await db.draft.count({ where: { projectId: id } }), 0);
+  assert.equal(await db.participant.count({ where: { projectId: id } }), 0);
+  assert.equal(await db.projectGuide.count({ where: { projectId: id } }), 0);
+  for (const k of keys) assert.equal(await there(k), false, "file deleted");
+  const done = await db.event.findMany({ where: { projectId: id, type: "story_erased" } });
+  assert.equal(done.length, 1);
+  assert.deepEqual(done[0].detail, { files: 3 });
+});
+
+test("keepUsage is the same before and after erasing part 1", async () => {
+  const { account, id } = await keptPart();
+  const before = await keepUsage(account.id);
+  assert.equal(before.used, 1);
+  await eraseStory(account.id, id, "keep");
+  assert.deepEqual(await keepUsage(account.id), before);
+  assert.equal(await db.project.count({ where: { id } }), 1);
+});
+
+test("keeps Payment and Job rows; Job.error becomes null", async () => {
+  const { account, id } = await keptPart();
+  const pay = await db.payment.create({ data: { accountId: account.id, projectId: id, amountCents: 900, status: "paid", paidAt: new Date() } });
+  const job = await db.job.create({ data: { projectId: id, type: "stt", key: `erase-test:${id}`, status: "failed", error: "엄마 이름이 들어간 오류" } });
+  await eraseStory(account.id, id, "keep");
+  const pay2 = await db.payment.findUniqueOrThrow({ where: { id: pay.id } });
+  assert.equal(pay2.projectId, id);
+  assert.equal(pay2.amountCents, 900);
+  const job2 = await db.job.findUniqueOrThrow({ where: { id: job.id } });
+  assert.equal(job2.error, null);
+  assert.equal(job2.status, "failed");
+});
+
+test("erases unpaid copies made from the part, leaves a paid copy untouched", async () => {
+  const { account, id } = await keptPart();
+  assert.ok("link" in (await keepToVideo(account.id, id, "story", "f")));
+  const paid = await db.project.findFirstOrThrow({ where: { keepFromId: id, service: "story" } });
+  await db.project.update({ where: { id: paid.id }, data: { paidAt: new Date() } });
+  assert.ok("link" in (await keepToVideo(account.id, id, "talk", null)));
+  const unpaid = await db.project.findFirstOrThrow({ where: { keepFromId: id, service: "talk" } });
+  const unpaidKeys = (await db.telling.findMany({ where: { projectId: unpaid.id } })).map((t) => t.audioPath!);
+  const paidKeys = (await db.telling.findMany({ where: { projectId: paid.id } })).map((t) => t.audioPath!);
+  assert.equal(unpaidKeys.length, 2);
+
+  assert.deepEqual(await eraseStory(account.id, id, "keep"), { erased: [id, unpaid.id] });
+
+  const u = await db.project.findUniqueOrThrow({ where: { id: unpaid.id } });
+  assert.equal(u.status, "erased");
+  assert.ok(u.erasedAt);
+  assert.ok(u.stoppedAt);
+  assert.equal(u.topic, null);
+  assert.equal(await db.telling.count({ where: { projectId: unpaid.id } }), 0);
+  for (const k of unpaidKeys) assert.equal(await there(k), false);
+  assert.equal(await db.event.count({ where: { projectId: unpaid.id, type: "erase_copies_wanted" } }), 1);
+
+  const pc = await db.project.findUniqueOrThrow({ where: { id: paid.id } });
+  assert.equal(pc.erasedAt, null);
+  assert.notEqual(pc.status, "erased");
+  assert.equal(pc.topic, "바닷가 집");
+  assert.equal(await db.telling.count({ where: { projectId: paid.id } }), 2);
+  for (const k of paidKeys) assert.equal(await there(k), true);
+});
+
+test("refuses another account's story", async () => {
+  const { id } = await keptPart();
+  const other = await newAccount();
+  await assert.rejects(eraseStory(other.id, id, "keep"), CANNOT);
+  await assert.rejects(eraseStory(other.id, id, "my"), CANNOT);
+  const p = await db.project.findUniqueOrThrow({ where: { id } });
+  assert.equal(p.erasedAt, null);
+  assert.equal(p.topic, "바닷가 집");
+});
+
+test("refuses a paid, not canceled video story on \"my\"", async () => {
+  const a = await newAccount();
+  const v = await createStory(a.id, { topic: "결혼식", paidAt: new Date() });
+  await assert.rejects(eraseStory(a.id, v.id, "my"), CANNOT);
+  // not a keep story either
+  await assert.rejects(eraseStory(a.id, v.id, "keep"), CANNOT);
+  const p = await db.project.findUniqueOrThrow({ where: { id: v.id } });
+  assert.equal(p.erasedAt, null);
+  assert.equal(p.topic, "결혼식");
+  // canceled: allowed
+  await db.project.update({ where: { id: v.id }, data: { canceledAt: new Date() } });
+  assert.deepEqual(await eraseStory(a.id, v.id, "my"), { erased: [v.id] });
+});
+
+test("second call returns { erased: [] }", async () => {
+  const { account, id } = await keptPart();
+  const [r1, r2] = await Promise.all([eraseStory(account.id, id, "keep"), eraseStory(account.id, id, "keep")]);
+  assert.deepEqual([r1, r2].map((r) => r.erased.length).sort(), [0, 1]);
+  assert.deepEqual(await eraseStory(account.id, id, "keep"), { erased: [] });
+  assert.equal(await db.event.count({ where: { projectId: id, type: "story_erased" } }), 1);
+});
+
+test("a failing file delete leaves status \"erased\", no story_erased, and eraseUnfinished() lists it; a second eraseContent after the file is fixed logs story_erased", async () => {
+  const { id, keys } = await keptPart();
+  // marked as eraseStory does, then the files: one of them cannot be deleted (storage down)
+  await db.project.update({ where: { id }, data: { status: "erased", erasedAt: new Date(), hiddenAt: new Date() } });
+  const bad = keys[0];
+  const failing = (key: string) => (key === bad ? Promise.reject(new Error("storage down")) : removeStored(key));
+  assert.equal(await eraseContent(id, failing), false);
+  const p = await db.project.findUniqueOrThrow({ where: { id } });
+  assert.equal(p.status, "erased");
+  assert.equal(await db.event.count({ where: { projectId: id, type: "story_erased" } }), 0);
+  const failed = await db.event.findMany({ where: { projectId: id, type: "erase_files_failed" } });
+  assert.equal(failed.length, 1);
+  assert.deepEqual(failed[0].detail, { left: 1 });
+  assert.equal(await there(bad), true);
+  assert.equal(await there(keys[1]), false, "what could be deleted is deleted");
+  assert.ok((await eraseUnfinished()).includes(id));
+
+  assert.equal(await eraseContent(id), true);
+  assert.equal(await there(bad), false);
+  assert.equal(await db.event.count({ where: { projectId: id, type: "story_erased" } }), 1);
+  assert.equal(await db.telling.count({ where: { projectId: id } }), 0);
+  assert.ok(!(await eraseUnfinished()).includes(id));
+});
+
+test("Event rows of the story are gone except the erase events", async () => {
+  const { account, id } = await keptPart();
+  await logEvent(id, "keep_kept", { title: "바닷가 집" });
+  assert.ok((await db.event.count({ where: { projectId: id } })) >= 3);
+  await eraseStory(account.id, id, "keep");
+  const types = (await db.event.findMany({ where: { projectId: id } })).map((e) => e.type);
+  assert.deepEqual(types, ["story_erased"]);
+});
+
+test("a recording arriving after the erase is refused", async () => {
+  const { account, id, participantId } = await keptPart({ kept: false });
+  assert.equal((await db.project.findUniqueOrThrow({ where: { id } })).status, "telling");
+  await eraseStory(account.id, id, "keep");
+  const key = `keep_${id}/x.webm`;
+  await keepPut(key, new Uint8Array(30).fill(2), "audio/webm");
+  const r = await registerKeepVoice(id, participantId, key, "audio/webm", 10);
+  assert.ok("status" in r);
+  assert.equal(r.status, 409);
+  assert.equal(await db.telling.count({ where: { projectId: id } }), 0);
+});
+
+test("a paid copy still answers ownVoicePossible after its kept part is erased", async () => {
+  const { account, id } = await keptPart();
+  assert.ok("link" in (await keepToVideo(account.id, id, "talk", null)));
+  const copy = await db.project.findFirstOrThrow({ where: { keepFromId: id } });
+  await db.project.update({ where: { id: copy.id }, data: { paidAt: new Date() } });
+  const before = await ownVoicePossible(copy);
+  assert.equal(before, true);
+  await eraseStory(account.id, id, "keep");
+  assert.equal(await ownVoicePossible(copy), before);
+});
+
+test("a video story: every stored file and row goes; Work-drive paths are left to the worker", async () => {
+  const a = await newAccount();
+  const v = await createStory(a.id, { topic: "결혼식" });
+  const sub = await db.participant.findFirstOrThrow({ where: { projectId: v.id } });
+  const put = (mime: string) => saveFile(v.id, mime, Buffer.from(`${mime}-${Math.random()}`));
+  const k = {
+    telling: await put("audio/webm"),
+    read: await put("audio/mp4"),
+    showing: await put("image/jpeg"),
+    clip: await put("video/mp4"),
+    draft: await put("video/mp4"),
+    final: await put("video/mp4"),
+    thumb: await put("image/jpeg"),
+    asset: await put("image/png"),
+    broll: await put("image/png"),
+    yt: await put("image/png"),
+    auto: await put("video/mp4"),
+    card: await put("image/png"),
+  };
+  const work = "10_Projects/5_SayAndKeep/_ai_runs/C99/S01.png";
+  await db.telling.create({ data: { projectId: v.id, participantId: sub.id, kind: "voice", audioPath: k.telling, text: "말씀" } });
+  await db.scriptRead.create({ data: { projectId: v.id, no: 1, text: "대본", audioPath: k.read, audioMime: "audio/mp4" } });
+  const showing = await db.showing.create({ data: { projectId: v.id, participantId: sub.id, filePath: k.showing, mime: "image/jpeg", originalName: "엄마.jpg", sizeBytes: 10 } });
+  await db.clip.create({ data: { projectId: v.id, key: k.clip, name: "IMG_1.mov", mime: "video/mp4", kind: "video" } });
+  await db.editPlan.create({ data: { projectId: v.id, version: 1, json: {}, draftKey: k.draft, finalKey: k.final, thumbs: [{ chapter: 0, shot: "s1", key: k.thumb }] } });
+  const draft = await db.draft.create({ data: { projectId: v.id, version: 1, status: "approved", createdBy: "ai", checks: [] } });
+  const sc = await db.scenario.create({ data: { projectId: v.id, version: 1, status: "approved", draftId: draft.id, targetSec: 180, createdBy: "ai", checks: [] } });
+  const scene = await db.scene.create({ data: { scenarioId: sc.id, order: 0, durationSec: 10, sound: "narration", visual: "바다", method: "ai_image", showingIds: [], paragraphIds: [] } });
+  await db.sceneAsset.create({ data: { sceneId: scene.id, kind: "visual", source: "ai", filePath: k.asset, mime: "image/png", status: "ok" } });
+  await db.sceneAsset.create({ data: { sceneId: scene.id, kind: "visual", source: "ai", filePath: work, mime: "image/png", status: "replaced" } });
+  await db.scenarioComment.create({ data: { scenarioId: sc.id, text: "좋아요" } });
+  await db.broll.create({ data: { projectId: v.id, scenarioId: sc.id, kind: "ai", by: "ai", filePath: k.broll } });
+  await db.broll.create({ data: { projectId: v.id, scenarioId: sc.id, kind: "photo", by: "ai", showingId: showing.id } });
+  await db.aiJob.create({ data: { projectId: v.id, sceneId: scene.id, provider: "comfyui", kind: "image", step: "done", prompt: "sea", seed: 1, imagePath: work } });
+  await db.youtubePack.create({ data: { projectId: v.id, titles: ["a", "b", "c"], description: "설명", thumbs: [k.yt] } });
+  await db.project.update({ where: { id: v.id }, data: { autoVideoPath: k.auto, talkCardPath: k.card, lookWords: "흰 머리", videoComment: "좋아요", voicePick: "v1", exportedTo: work } });
+  for (const key of Object.values(k)) assert.equal(await there(key), true);
+
+  assert.deepEqual(await eraseStory(a.id, v.id, "my"), { erased: [v.id] });
+
+  for (const [name, key] of Object.entries(k)) assert.equal(await there(key), false, `${name} deleted`);
+  const p = await db.project.findUniqueOrThrow({ where: { id: v.id } });
+  for (const f of ["topic", "lookWords", "videoComment", "voicePick", "autoVideoPath", "talkCardPath", "exportedTo"] as const) assert.equal(p[f], null, f);
+  assert.ok(p.stoppedAt);
+  for (const n of await Promise.all([
+    db.telling.count({ where: { projectId: v.id } }),
+    db.scriptRead.count({ where: { projectId: v.id } }),
+    db.showing.count({ where: { projectId: v.id } }),
+    db.clip.count({ where: { projectId: v.id } }),
+    db.editPlan.count({ where: { projectId: v.id } }),
+    db.scenario.count({ where: { projectId: v.id } }),
+    db.scene.count({ where: { scenarioId: sc.id } }),
+    db.broll.count({ where: { projectId: v.id } }),
+    db.aiJob.count({ where: { projectId: v.id } }),
+    db.youtubePack.count({ where: { projectId: v.id } }),
+    db.draft.count({ where: { projectId: v.id } }),
+  ]))
+    assert.equal(n, 0);
+  const done = await db.event.findFirstOrThrow({ where: { projectId: v.id, type: "story_erased" } });
+  assert.deepEqual(done.detail, { files: 12 });
+  assert.equal(await db.event.count({ where: { projectId: v.id, type: "erase_copies_wanted" } }), 1);
+});

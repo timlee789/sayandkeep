@@ -51,6 +51,16 @@ function checkKey(key: string): string {
   return key;
 }
 
+/** true when `key` has the shape of a stored-file key (checkKey passes); false for anything else, e.g. Work-drive paths. */
+export function isStoredKey(key: string): boolean {
+  try {
+    checkKey(key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function saveFile(projectId: string, mime: string, data: Buffer): Promise<string> {
   const key = newKey(projectId, mime);
   if (usesBlob()) {
