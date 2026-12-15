@@ -17,6 +17,7 @@ import { prepareAgain, stalePreparations } from "../src/lib/makeV4";
 import { claimScenario, generateScenario, staleScenarios } from "../src/lib/scenario";
 import { clipsTick } from "../src/lib/clips/tick";
 import { autoNarrationTick } from "../src/lib/narrationAuto";
+import { opsTick } from "../src/lib/ops/tick";
 
 /**
  * Mac worker (사이트 올리기 계획 v1, 방법 A). The site runs on Vercel; this runs on the Mac
@@ -36,6 +37,7 @@ import { autoNarrationTick } from "../src/lib/narrationAuto";
  *   - v4 성우 narration: the first recording by the Typecast API (with TYPECAST_API_KEY; again only with Tim)
  *   - Tim's to-dos (texts to send, narration, video check) → a macOS notification (every 10 s)
  *   - DEC-050 ③ 영상 편집 (videoKind "clips")            → clipsTick: look, plan, drafts, voices, final, originals after 30 days
+ *   - AI 운영실 (DEC-058)                                 → opsTick: the numbers of the day for the morning report (06:30), and Tim's alert when that report is ready
  * Run with the production settings (DATABASE_URL of Neon, BLOB_READ_WRITE_TOKEN):
  *   npm run worker
  * Do not run it against the development DB while `npm run dev` is doing the same work.
@@ -200,6 +202,10 @@ async function main() {
           if (reminded.length) log(`그림 아직 안 보심 · 다시 알림 문자 차례: ${reminded.join(", ")}`);
         })
         .catch((e) => log(`그림 확인 오류: ${e instanceof Error ? e.message : e}`));
+    if (beat % 30 === 0)
+      await opsTick(new Date())
+        .then((did) => did.length && log(`운영실: ${did.join(", ")}`))
+        .catch((e) => log(`운영실 오류: ${e instanceof Error ? e.message : e}`));
     if (beat % 300 === 0)
       await draftsTick()
         .then(({ reminded, expired }) => {
