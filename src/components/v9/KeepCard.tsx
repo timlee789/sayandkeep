@@ -56,18 +56,15 @@ export function KeepCard({ openForAll, variant, children }: { openForAll: boolea
         </span>
         <div>
           <h2>{KEEP_NAME}</h2>
-          <p>목소리와 글을 간직해 드려요</p>
         </div>
       </div>
       <div className="hv-body">
         <KeepArt />
-        <p className="hv-need-h">가져오실 것</p>
-        <ul className="hv-needs">
-          <li>
-            <Icon name="mic" />내 이야기
-          </li>
-        </ul>
-        <p className="hv-need-h">무료 · 한 달에 이야기 10개까지</p>
+        {/* Tim 2026-12-15: what it does, under the icons (the line under the name, 가져오실 것 and the free line went; free is in the price box) */}
+        <ol className="hv-what">
+          <li>내 이야기를 소리로 저장</li>
+          <li>음성을 글로 바꿔 저장</li>
+        </ol>
         <a className="hv-start" href="/api/keep/start">
           시작하기
         </a>

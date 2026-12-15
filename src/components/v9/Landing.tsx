@@ -23,7 +23,7 @@ import { FIX_RULE } from "@/lib/extras";
  * Tim 2026-12-11: the main page is the service menu (three services), picked here and started at once.
  * Then: no [시작하기] in the top bar (each card has one), nothing under the cards but the footer.
  * Tim 2026-12-13: the page of Home 시안 v10 (Work _design/HomeAlbum_20261213) — title "말하고, 간직하세요", three
- * coloured service panels with the sample as a video card, the price once in "세 가지 모두 같아요", a big [내 영상].
+ * coloured service panels with the sample as a video card, the price once in "영상 세 가지는 모두 같아요", a big [내 영상].
  */
 
 

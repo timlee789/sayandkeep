@@ -836,7 +836,11 @@ html.sk-big .H[data-k] { font-size: 24px; }
 /* Tim 2026-12-15: no big picture on the home cards — two drawn icons (HvArt.tsx), the same size on both cards */
 .H .hv-art { display: flex; justify-content: center; align-items: center; gap: 1.4em; padding: 1.1em 0; border-radius: 14px; background: var(--c-l); color: var(--c); }
 .H .hv-art svg { width: 3.6em; height: 3.6em; flex: none; }
-.H .hv-head { display: grid; grid-template-columns: 2.67em 1fr; gap: 14px; align-items: start; background: var(--c); color: #fff; padding: 16px 18px; }
+/* Tim 2026-12-15: what the service does, numbered, under the icons */
+.H .hv-what { margin: 14px 0 0; padding: 0; list-style: none; counter-reset: hv-what; display: grid; gap: 6px; font-size: .95em; line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; }
+.H .hv-what li { counter-increment: hv-what; display: grid; grid-template-columns: 1.6em 1fr; align-items: baseline; }
+.H .hv-what li::before { content: counter(hv-what) "."; font-weight: 800; color: var(--c); }
+.H .hv-head { display: grid; grid-template-columns: 2.67em 1fr; gap: 14px; align-items: center; background: var(--c); color: #fff; padding: 16px 18px; }
 .H .hv-ic { width: 2.67em; height: 2.67em; border-radius: 16px; background: rgba(255,255,255,.16); display: grid; place-items: center; }
 .H .hv-ic svg { width: 1.5em; height: 1.5em; }
 .H .hv-head h2 { font-size: 1.24em; line-height: 1.25; margin: 0; letter-spacing: -.02em; font-weight: 800; }
@@ -878,6 +882,8 @@ html.sk-big .H[data-k] { font-size: 24px; }
 .H .hv-facts dl { margin: 0; padding: 0 20px; }
 .H .hv-facts dl > div { display: grid; grid-template-columns: 2.1em 1fr; column-gap: 14px; align-items: center; padding: 12px 0; border-top: 1px solid #E2E6DF; font-size: .9em; }
 .H .hv-facts dl > div:first-child { border-top: 0; }
+.H .hv-facts dl.hv-keepfree { margin-top: 8px; border-bottom: 1px solid #E2E6DF; }
+.H .hv-keepfree .hv-fi { background: #EFE8F3; color: #6B4A7A; }
 .H .hv-fi { grid-row: span 2; width: 2.1em; height: 2.1em; border-radius: 50%; background: #E4EEE9; color: #2F5D50; display: grid; place-items: center; }
 .H .hv-fi svg { width: 1.15em; height: 1.15em; }
 .H .hv-facts dt { font-weight: 700; line-height: 1.3; }

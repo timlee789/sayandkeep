@@ -7,7 +7,7 @@ import { SamplePop } from "./SamplePop";
 import { Icon } from "./Icons";
 import { KeepCard } from "./KeepCard";
 import { ClipsArt } from "./HvArt";
-import { keepOpenForAll } from "@/lib/keep/rules";
+import { KEEP_NAME, keepOpenForAll } from "@/lib/keep/rules";
 
 /**
  * Tim 2026-12-11: the main page shows the three services at once and starts the one picked.
@@ -108,11 +108,16 @@ export function ServiceMenu({ id = "services" }: { id?: string }) {
               </span>
               <div>
                 <h2>{s.name}</h2>
-                <p>{s.makeup}</p>
               </div>
             </div>
             <div className="hv-body">
               <ClipsArt />
+              {/* Tim 2026-12-15: the line under the name, said a little more fully under the icons */}
+              <ol className="hv-what">
+                <li>찍어 두신 영상에서 좋은 장면만 고르기</li>
+                <li>배경 음악 넣기</li>
+                <li>영상 설명 넣기 (원하시면 내 목소리로)</li>
+              </ol>
               <p className="hv-need-h">준비하실 것</p>
               <ul className="hv-needs">
                 {s.brings.map((c) => (
@@ -156,7 +161,21 @@ export function SameForAll({ pilot = false }: { pilot?: boolean }) {
         <i />
         <i />
       </div>
-      <h2 id="hv-facts-h">{pilot ? "시범 고객이세요" : "세 가지 모두 같아요"}</h2>
+      {/* Tim 2026-12-15: 이야기 저장하기's free line lives here, not on its card; above the three videos' common terms */}
+      {keepOpenForAll() && (
+        <dl className="hv-keepfree">
+          <div>
+            <span className="hv-fi">
+              <Svg>
+                <path d="M9 3h6v10a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" />
+              </Svg>
+            </span>
+            <dt>{KEEP_NAME}</dt>
+            <dd>한 달에 이야기 10개까지 무료</dd>
+          </div>
+        </dl>
+      )}
+      <h2 id="hv-facts-h">{pilot ? "시범 고객이세요" : "영상 세 가지는 모두 같아요"}</h2>
       <dl>
         {rows.map(([icon, k, v]) => (
           <div key={k}>
