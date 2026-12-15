@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { startsWithKeep } from "./choose";
+import { asVideoChoice, startsWithKeep } from "./choose";
 
 test("old story and talk links go to the keep start", () => {
   assert.equal(startsWithKeep("story", null), true);
@@ -22,4 +22,16 @@ test("stop-and-start / old login choice: story and talk go to keep, clips do not
   assert.equal(startsWithKeep("talk", null), true);
   assert.equal(startsWithKeep("clips", null), false);
   assert.equal(startsWithKeep(null, "talking"), true);
+});
+
+test("asVideoChoice: which of the two videos a link, a login choice or a wish cookie means", () => {
+  assert.equal(asVideoChoice("story"), "story");
+  assert.equal(asVideoChoice("talk"), "talk");
+  assert.equal(asVideoChoice(null, "pictures"), "story");
+  assert.equal(asVideoChoice(null, "talking"), "talk");
+  // "1" is the wish cookie of a plain 이야기 저장하기 start
+  for (const x of ["clips", "keep", "1", "", "STORY", null, undefined, ["story", "talk"]]) assert.equal(asVideoChoice(x), null, String(x));
+  assert.equal(asVideoChoice("clips", "pictures"), null); // the service says it, not the kind
+  assert.equal(asVideoChoice(null, "clips"), null);
+  assert.equal(asVideoChoice(null, null), null);
 });

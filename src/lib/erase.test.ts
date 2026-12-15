@@ -54,7 +54,7 @@ const there = async (key: string) => (key.startsWith("keep_") ? (await keepInfo(
 /** A keep part with two recordings, an approved text with a comment, a PDF and some events. `kept: false` = still being told. */
 async function keptPart(o: { kept?: boolean } = {}) {
   const a = await newAccount();
-  await startKeep(a.id);
+  await startKeep(a.id, undefined, "story");
   const p = await db.project.findFirstOrThrow({ where: { accountId: a.id }, include: { participants: true } });
   const sub = p.participants[0];
   const keys: string[] = [];
@@ -91,6 +91,7 @@ async function keptPart(o: { kept?: boolean } = {}) {
 test("erases a kept part: no tellings, drafts, participants; topic and keepPdfKey null; status \"erased\"; erasedAt set; story_erased logged", async () => {
   const { account, id, keys } = await keptPart();
   for (const k of keys) assert.equal(await there(k), true);
+  assert.equal((await db.project.findUniqueOrThrow({ where: { id } })).wantVideo, "story");
   assert.deepEqual(await eraseStory(account.id, id, "keep"), { erased: [id] });
   const p = await db.project.findUniqueOrThrow({ where: { id } });
   assert.equal(p.status, "erased");
@@ -98,6 +99,7 @@ test("erases a kept part: no tellings, drafts, participants; topic and keepPdfKe
   assert.ok(p.hiddenAt);
   assert.equal(p.topic, null);
   assert.equal(p.keepPdfKey, null);
+  assert.equal(p.wantVideo, null);
   assert.equal(p.pilotNote, "");
   assert.equal(p.accountId, account.id);
   assert.equal(p.service, "keep");

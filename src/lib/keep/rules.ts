@@ -51,6 +51,15 @@ export function monthStartNY(now: Date): Date {
   return new Date(t);
 }
 
+/** The day a story was kept, as the customer reads it: "12월 14일" (New York). */
+export function showDay(d: Date): string {
+  const p = new Intl.DateTimeFormat("en-US", { timeZone: NY, month: "numeric", day: "numeric" }).formatToParts(d);
+  return `${p.find((x) => x.type === "month")?.value}월 ${p.find((x) => x.type === "day")?.value}일`;
+}
+
+/** Under a kept story's title: "12월 14일 · 2분" (the length alone when the day is not known). */
+export const keptMeta = (x: { keptAt: Date | null; seconds: number }): string => `${x.keptAt ? `${showDay(x.keptAt)} · ` : ""}${Math.max(1, Math.round(x.seconds / 60))}분`;
+
 /** Where-fragment that leaves keep stories out. A bare `not: "keep"` would also drop rows whose service is NULL. */
 export const notKeep: Prisma.ProjectWhereInput = { OR: [{ service: null }, { service: { not: KEEP } }] };
 

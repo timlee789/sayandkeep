@@ -167,7 +167,7 @@ async function deleteRows(projectId: string, tx: Prisma.TransactionClient) {
     where: { id: projectId },
     data: {
       topic: null, lookWords: null, character: null, characterMeta: Prisma.DbNull, videoComment: null, clipAsk: Prisma.DbNull,
-      youtubeUrl: null, exportedTo: null, autoVideoPath: null, talkCardPath: null, keepPdfKey: null, lookPhotoId: null, voicePick: null,
+      youtubeUrl: null, exportedTo: null, autoVideoPath: null, talkCardPath: null, keepPdfKey: null, lookPhotoId: null, voicePick: null, wantVideo: null,
       pilotNote: "",
     },
   });

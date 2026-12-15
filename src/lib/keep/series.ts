@@ -48,10 +48,11 @@ export async function nextPartNo(accountId: string, rootId: string): Promise<num
  * [다음 편 말씀하기]: a new keep story that is part 2 or 3 of the same title. `projectId` is any part of it.
  * Parts do not use the month (keepUsage counts part 1 only). This title's next part already being told is returned instead;
  * any other story being told refuses ({ error: BUSY }): the customer finishes it first.
+ * The video wanted (wantVideo) goes on to the new part.
  * Two taps at once: the unique (keepSeriesId, keepPart) lets one create win; the other gets the winner's link.
  */
 export async function startNextPart(accountId: string, projectId: string): Promise<{ link: string } | { error: string }> {
-  const from = await db.project.findFirst({ where: { id: projectId, accountId, service: KEEP, hiddenAt: null }, select: { id: true, keepSeriesId: true } });
+  const from = await db.project.findFirst({ where: { id: projectId, accountId, service: KEEP, hiddenAt: null }, select: { id: true, keepSeriesId: true, wantVideo: true } });
   if (!from) return { error: "이 이야기를 찾을 수 없어요." };
   const root = seriesRoot(from);
   const openWhere = { accountId, service: KEEP, status: { not: KEPT }, hiddenAt: null, canceledAt: null };
@@ -69,7 +70,7 @@ export async function startNextPart(accountId: string, projectId: string): Promi
   if (!no) return { error: "앞 편을 간직한 뒤에 이어서 말씀하실 수 있어요." };
   const topic = await seriesTitle(root);
   try {
-    const p = await createStory(accountId, { service: KEEP, steps7: true, status: "telling", paidAt: new Date(), look: null, layoutC: false, keepSeriesId: root, keepPart: no, topic });
+    const p = await createStory(accountId, { service: KEEP, steps7: true, status: "telling", paidAt: new Date(), look: null, layoutC: false, keepSeriesId: root, keepPart: no, topic, wantVideo: from.wantVideo });
     await logEvent(p.id, "keep_part_started", { root, part: no });
     return { link: await linkFor(accountId, p.id) };
   } catch (e) {

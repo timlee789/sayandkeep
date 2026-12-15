@@ -894,6 +894,8 @@ html.sk-big .H[data-k] { font-size: 24px; }
 
 /* 간직했어요 화면의 영상 만들기 (buttons wear the 이야기 그림 / 내가 말하는 card colours) */
 .k .k-vid { margin-top: 22px; padding-top: 16px; border-top: 2px solid var(--line); }
+.k .k-vid-pick { margin: 14px 0 16px; padding-top: 0; border-top: 0; } /* /video: one button under a story */
+.k .k-vid-pick .k-btn { width: 100%; }
 .k .k-vid h2 { font-size: calc(var(--fs) * .95); font-weight: 800; margin: 0 0 10px; word-break: keep-all; }
 .k .k-vid-row { display: flex; flex-wrap: wrap; gap: 10px; }
 .k .k-vid-row > * { flex: 1 1 140px; min-width: 0; display: flex; }

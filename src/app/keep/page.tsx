@@ -6,7 +6,7 @@ import { ConfirmButton, Submit } from "@/components/v9/Client";
 import { currentAccountOnce } from "@/lib/customer";
 import { keepTitles, type KeepItem, type KeepTitle } from "@/lib/keep/access";
 import { familyLinkFor, familyUrl } from "@/lib/keep/family";
-import { KEEP, KEPT } from "@/lib/keep/rules";
+import { KEEP, KEPT, keptMeta } from "@/lib/keep/rules";
 import { keepInProgress, keepUsage } from "@/lib/keep/story";
 import { nextPartNo } from "@/lib/keep/series";
 import { keepVideoState } from "@/lib/keep/toVideo";
@@ -16,12 +16,6 @@ import { KeepVideoButtons, KeepVideoLinks } from "./KeepVideoButtons";
 import { serviceTag } from "@/lib/services";
 
 /** 내 이야기 보관함 (설계서 4.5): the owner's kept stories. Login needed. */
-
-const day = (d: Date) => {
-  const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "numeric", day: "numeric" }).formatToParts(d);
-  return `${p.find((x) => x.type === "month")?.value}월 ${p.find((x) => x.type === "day")?.value}일`;
-};
-const minutes = (sec: number) => `${Math.max(1, Math.round(sec / 60))}분`;
 
 async function KeepInner({ full }: { full: boolean }) {
   const a = await currentAccountOnce();
@@ -83,7 +77,6 @@ function GoOn() {
   );
 }
 
-const metaOf = (x: KeepItem) => `${x.keptAt ? `${day(x.keptAt)} · ` : ""}${minutes(x.seconds)}`;
 const flagOf = (x: KeepItem) => (x.familyHidden ? "가족에게 안 보여요" : undefined);
 const keptOf = (x: KeepItem) => ({ pieces: x.tellings.map((t) => `/api/keep/file/voice/${t.id}`), pdf: `/api/keep/file/pdf/${x.id}`, paragraphs: x.paragraphs });
 
@@ -106,7 +99,7 @@ async function Title({ t, accountId, busy }: { t: KeepTitle; accountId: string; 
   if (t.parts.length === 1) {
     const x = t.parts[0];
     return (
-      <KeepStoryCard title={x.title} meta={metaOf(x)} flag={flagOf(x)} {...keptOf(x)}>
+      <KeepStoryCard title={x.title} meta={keptMeta(x)} flag={flagOf(x)} {...keptOf(x)}>
         <PartRows x={x} video={videoOf.get(x.id)} />
         <KeepFold title="바꾸기·지우기">
           <Rename id={x.id} title={x.title} />
@@ -120,7 +113,7 @@ async function Title({ t, accountId, busy }: { t: KeepTitle; accountId: string; 
     <KeepTitleCard title={t.title}>
       {t.parts.map((x) =>
         x.status === KEPT ? (
-          <KeepPartSection key={x.id} no={x.part} meta={metaOf(x)} flag={flagOf(x)} kept={keptOf(x)}>
+          <KeepPartSection key={x.id} no={x.part} meta={keptMeta(x)} flag={flagOf(x)} kept={keptOf(x)}>
             <PartRows x={x} video={videoOf.get(x.id)} />
             <KeepFold title="바꾸기·지우기">
               <PartChanges x={x} one={false} />

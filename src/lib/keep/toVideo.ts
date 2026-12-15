@@ -29,6 +29,9 @@ const keptText = (keptId: string) =>
   db.draft.findFirst({ where: { projectId: keptId, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } });
 const textSeconds = (d: { paragraphs: { text: string }[] }) => readSeconds(d.paragraphs.map((p) => p.text).join(" "));
 
+/** Short enough for a video: its recordings in total and its text (pick.ts asks it for a whole shelf at once). */
+export const fitsVideo = (recordedSec: number, paragraphs: string[]): boolean => !tooLong(recordedSec) && !textTooLong(readSeconds(paragraphs.join(" ")));
+
 /** The account's kept part (not removed), or null. */
 const keptOf = (accountId: string, keptId: string) =>
   db.project.findFirst({ where: { id: keptId, accountId, service: KEEP, hiddenAt: null }, select: { id: true, status: true, topic: true } });
@@ -45,9 +48,8 @@ export async function keepVideoState(
   const kept = await keptOf(accountId, keptId);
   if (!kept) return { ok: false, reason: "missing" };
   if (kept.status !== KEPT) return { ok: false, reason: "not_kept" };
-  if (tooLong(await storySeconds(keptId))) return { ok: false, reason: "long" };
-  const text = await keptText(keptId);
-  if (text && textTooLong(textSeconds(text))) return { ok: false, reason: "long" };
+  const [recorded, text] = await Promise.all([storySeconds(keptId), keptText(keptId)]);
+  if (!fitsVideo(recorded, text?.paragraphs.map((p) => p.text) ?? [])) return { ok: false, reason: "long" };
   const videos = (await copiesOf(keptId)).map((v) => ({ id: v.id, service: v.service ?? "", paid: v.paidAt !== null, delivered: v.status === "delivered" }));
   return { ok: true, videos };
 }

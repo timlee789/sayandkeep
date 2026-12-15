@@ -64,6 +64,19 @@ test("part 2 links to part 1", async () => {
   assert.equal(await db.project.count({ where: { accountId: a.id } }), 2);
 });
 
+test("the next part carries the video wanted from the part before it; without one it has none", async () => {
+  const a = await newAccount();
+  const p1 = await part(a.id, { title: "제목" });
+  await db.project.update({ where: { id: p1.id }, data: { wantVideo: "talk" } });
+  assert.ok("link" in (await startNextPart(a.id, p1.id)));
+  const p2 = await db.project.findFirstOrThrow({ where: { accountId: a.id, keepPart: 2 } });
+  assert.equal(p2.wantVideo, "talk");
+  const b = await newAccount();
+  const q1 = await part(b.id, { title: "제목" });
+  assert.ok("link" in (await startNextPart(b.id, q1.id)));
+  assert.equal((await db.project.findFirstOrThrow({ where: { accountId: b.id, keepPart: 2 } })).wantVideo, null);
+});
+
 test("part 3 starts from part 2 (any kept part of the title), then no fourth part", async () => {
   const a = await newAccount();
   const p1 = await part(a.id, { title: "제목" });

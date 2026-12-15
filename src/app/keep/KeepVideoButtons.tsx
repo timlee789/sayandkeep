@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Submit } from "@/components/v9/Client";
-import type { keepVideoState } from "@/lib/keep/toVideo";
+import type { keepVideoState, VideoChoice } from "@/lib/keep/toVideo";
 import { keepMakeVideo } from "./videoActions";
 
 /** 간직했어요 화면: make a video from the kept part. Client only for the 남자/여자 choice of 이야기 그림 영상. */
@@ -29,22 +29,44 @@ export function KeepVideoButtons({ keptId, state, inFold = false }: { keptId: st
           <Submit className="k-btn k-vbtn talk">내가 말하는 영상</Submit>
         </form>
       </div>
-      {ask && (
-        <div className="k-vid-ask">
-          <p className="k-vid-q">말씀하신 분</p>
-          <div className="k-vid-row">
-            {([["m", "남자"], ["f", "여자"]] as const).map(([v, label]) => (
-              <form key={v} action={keepMakeVideo.bind(null, keptId, "story")}>
-                <input type="hidden" name="gender" value={v} />
-                <Submit className="k-btn k-vbtn story">{label}</Submit>
-              </form>
-            ))}
-          </div>
-        </div>
-      )}
+      {ask && <WhoSpoke keptId={keptId} />}
       <p className="k-mute k-small">마지막에 값을 확인하고 결제해요.</p>
       {!inFold && <KeepVideoLinks videos={state.videos} />}
     </section>
+  );
+}
+
+/** 말씀하신 분 남자 / 여자: the answer makes the 이야기 그림 영상. */
+function WhoSpoke({ keptId }: { keptId: string }) {
+  return (
+    <div className="k-vid-ask">
+      <p className="k-vid-q">말씀하신 분</p>
+      <div className="k-vid-row">
+        {([["m", "남자"], ["f", "여자"]] as const).map(([v, label]) => (
+          <form key={v} action={keepMakeVideo.bind(null, keptId, "story")}>
+            <input type="hidden" name="gender" value={v} />
+            <Submit className="k-btn k-vbtn story">{label}</Submit>
+          </form>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** /video, where the video is already picked: [이 이야기로] makes the talking video at once; the picture video asks who spoke first. */
+export function KeepVideoPick({ keptId, service, label }: { keptId: string; service: VideoChoice; label: string }) {
+  const [ask, setAsk] = useState(false);
+  return (
+    <div className="k-vid k-vid-pick">
+      {service === "talk" ? (
+        <form action={keepMakeVideo.bind(null, keptId, "talk")}>
+          <Submit className="k-btn k-vbtn talk">{label}</Submit>
+        </form>
+      ) : (
+        <button type="button" className="k-btn k-vbtn story" aria-expanded={ask} onClick={() => setAsk((v) => !v)}>{label}</button>
+      )}
+      {ask && <WhoSpoke keptId={keptId} />}
+    </div>
   );
 }
 

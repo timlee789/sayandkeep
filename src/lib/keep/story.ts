@@ -5,8 +5,9 @@ import { storySeconds } from "../story";
 import { KEEP, KEPT, KEEP_STORY_MAX_SEC, keepMonthlyLimit, monthStartNY, real } from "./rules";
 import { seriesTitle } from "./series";
 import { KEEP_PREFIX, keepInfo, keepPut } from "./store";
+import type { VideoChoice } from "./toVideo";
 
-/** Cookie that remembers "start a keep story" through the login (a day). */
+/** Cookie that remembers "start a keep story" through the login (20 minutes): "1", or the video it is for (story | talk). */
 export const KEEP_COOKIE = "sk_keep_start";
 
 /** Keep stories this account started this month (America/New_York), hidden and finished ones included. */
@@ -27,14 +28,19 @@ export async function keepInProgress(accountId: string): Promise<{ id: string } 
 /**
  * [시작하기] on the fourth card: the story being told, or a new one, or { full } when the month's stories are used.
  * paidAt is filled at the start, so "the story still being written" (paidAt: null) never sees a keep story.
+ * `want`: the video the customer picked first (Tim 2026-12-15), remembered on the story. Without one, a story in progress
+ * keeps the wish it has and a new story has none.
  */
-export async function startKeep(accountId: string, now: Date = new Date()): Promise<{ link: string } | { full: true }> {
+export async function startKeep(accountId: string, now: Date = new Date(), want: VideoChoice | null = null): Promise<{ link: string } | { full: true }> {
   const open = await keepInProgress(accountId);
-  if (open) return { link: await linkFor(accountId, open.id) };
+  if (open) {
+    if (want) await db.project.update({ where: { id: open.id }, data: { wantVideo: want } });
+    return { link: await linkFor(accountId, open.id) };
+  }
   const { used, limit } = await keepUsage(accountId, now);
   if (used >= limit) return { full: true };
   const p = await createStory(accountId);
-  await db.project.update({ where: { id: p.id }, data: { service: KEEP, steps7: true, status: "telling", paidAt: now, look: null, layoutC: false } });
+  await db.project.update({ where: { id: p.id }, data: { service: KEEP, steps7: true, status: "telling", paidAt: now, look: null, layoutC: false, wantVideo: want } });
   await logEvent(p.id, "keep_started");
   return { link: await linkFor(accountId, p.id) };
 }
