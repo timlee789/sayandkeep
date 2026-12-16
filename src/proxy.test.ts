@@ -12,3 +12,8 @@ test("the family link and the other secret links open without the pilot cookie",
 test("the site's own pages need the pilot cookie", () => {
   for (const path of ["/", "/keep", "/new", "/start", "/family"]) assert.equal(gated(path), true, path);
 });
+
+test("a story opened without the pilot cookie still has its sample pictures and voices", () => {
+  for (const path of ["/looks/watercolor-1.jpg", "/moods/2093.jpg", "/samples/talking.mp4", "/voices/f01.mp3", "/icon-192.png"]) assert.equal(gated(path), false, path);
+  for (const path of ["/looks", "/voices", "/samples"]) assert.equal(gated(path), true, path);
+});
