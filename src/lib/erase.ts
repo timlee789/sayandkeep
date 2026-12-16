@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "./db";
-import { canHide, lockKeepVideos, type DbClient } from "./customer";
+import { canHide, lockKeepVideos, NO_REFUND, type DbClient } from "./customer";
 import { logEvent } from "./flow";
 import { isStoredKey, removeCachedCopy, removeFile } from "./storage";
 import { KEEP } from "./keep/rules";
@@ -40,7 +40,7 @@ export async function removeStored(key: string): Promise<void> {
 function allowed(accountId: string, projectId: string, where: "keep" | "my"): Prisma.ProjectWhereInput {
   const base = { id: projectId, accountId, erasedAt: null };
   if (where === "keep") return { ...base, service: KEEP };
-  if (where === "my") return { ...base, OR: [{ paidAt: null }, { canceledAt: { not: null } }] };
+  if (where === "my") return { ...base, OR: [{ paidAt: null }, { canceledAt: { not: null } }, { status: { in: NO_REFUND } }] };
   throw new Error(CANNOT);
 }
 
@@ -84,7 +84,7 @@ async function closeCheckouts(ids: string[]) {
  */
 export async function eraseStory(accountId: string, projectId: string, where: "keep" | "my"): Promise<{ erased: string[] }> {
   const now = new Date();
-  const p = await db.project.findFirst({ where: { id: projectId, accountId }, select: { erasedAt: true, paidAt: true, canceledAt: true, service: true } });
+  const p = await db.project.findFirst({ where: { id: projectId, accountId }, select: { erasedAt: true, paidAt: true, canceledAt: true, service: true, status: true } });
   if (!p) throw new Error(CANNOT);
   if (p.erasedAt) return { erased: [] };
   if (where === "my" ? !canHide(p) : p.service !== KEEP) throw new Error(CANNOT);

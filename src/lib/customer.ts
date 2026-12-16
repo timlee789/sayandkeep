@@ -1,3 +1,4 @@
+import { notKeep } from "./keep/rules";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { randomInt } from "node:crypto";
@@ -499,15 +500,30 @@ export async function emptyDraft(projectId: string, client: DbClient = db) {
   return tellings + showings + clips + drafts === 0;
 }
 
-/** Tim 2026-12-12: [지우기] on 내 영상 is only for a story not paid for, or canceled (refunded). Paid or finished: never. */
-export const canHide = (p: { paidAt: Date | null; canceledAt: Date | null }) => !p.paidAt || Boolean(p.canceledAt);
+/**
+ * Tim 2026-12-16 "지우는 버튼이 필요할것 같아요": every story on 내 영상 can be erased (before: only unpaid or canceled ones).
+ * What happens to the money: "none" — nothing was paid (or it was given back already); "refund" — nothing is being made yet,
+ * so it is canceled and given back in full first (canCancel, the same promise as /promise); "kept" — being made or finished.
+ */
+export type EraseMoney = "none" | "refund" | "kept";
+export const eraseMoney = (p: { paidAt: Date | null; canceledAt: Date | null; status: string }): EraseMoney =>
+  !p.paidAt || p.canceledAt ? "none" : canCancel(p) ? "refund" : "kept";
+/** What eraseStory may erase: a story that can still be refunded is canceled first (hideStory). */
+export const canHide = (p: { paidAt: Date | null; canceledAt: Date | null; status: string }) => eraseMoney(p) !== "refund";
+/** Being made or finished: no refund any more. */
+export const NO_REFUND = [...MAKING];
 
 /**
  * [지우기] on 내 영상 (Tim 2026-12-15): really deletes the story (recordings, words, pictures, files), see erase.ts.
- * Only what canHide allows; anything else throws. Pressed twice: the second call does nothing.
+ * `asked`: what the customer was told about the money. When a refund was promised or nothing was said of money, and that
+ * is no longer so (the making began, or it was paid meanwhile), nothing is erased. Pressed twice: the second call does nothing.
  * erase.ts imports canHide from here, so it is loaded lazily (no import cycle).
  */
-export async function hideStory(accountId: string, projectId: string) {
+export async function hideStory(accountId: string, projectId: string, asked: EraseMoney = "none") {
+  const p = await db.project.findFirst({ where: { id: projectId, accountId, erasedAt: null, ...notKeep }, select: { paidAt: true, canceledAt: true, status: true } });
+  const money = p ? eraseMoney(p) : "none";
+  if (money === "kept" && asked !== "kept") throw new Error("그사이에 만들기가 시작됐어요. 다시 눌러 주세요.");
+  if (money === "refund" && !(await cancelStory(accountId, projectId))) throw new Error("그사이에 만들기가 시작됐어요. 다시 눌러 주세요.");
   const { eraseStory } = await import("./erase");
   await eraseStory(accountId, projectId, "my");
 }

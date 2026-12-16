@@ -12,7 +12,7 @@ import { rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { db } from "./db";
-import { hideStory, unhideStory } from "./customer";
+import { eraseMoney, hideStory, unhideStory } from "./customer";
 
 const dir = mkdtempSync(path.join(os.tmpdir(), "customer-erase-test-"));
 process.env.UPLOAD_DIR = dir;
@@ -62,4 +62,59 @@ test("unhideStory shows a hidden story that is not erased", async () => {
   await db.project.update({ where: { id: p.id }, data: { hiddenAt: new Date() } });
   assert.equal(await unhideStory(p.id), true);
   assert.equal((await db.project.findUniqueOrThrow({ where: { id: p.id } })).hiddenAt, null);
+});
+
+/* Tim 2026-12-16 "지우는 버튼이 필요할것 같아요": paid stories too — given back first while nothing is being made, gone for good after. */
+async function paidStory(status: string, cents = 2500) {
+  const { a, p } = await story();
+  await db.project.update({ where: { id: p.id }, data: { status, paidAt: new Date(), topic: "바다" } });
+  const pay = await db.payment.create({ data: { accountId: a.id, projectId: p.id, amountCents: cents, status: "paid", provider: "fake", paidAt: new Date() } });
+  return { a, p, pay };
+}
+const at = (id: string) => db.project.findUniqueOrThrow({ where: { id } });
+
+for (const status of ["delivered", "done", "video_rendering", "video_customer_review"]) {
+  test(`a paid story that is ${status} can be erased; the payment stays as it was`, async () => {
+    const { a, p, pay } = await paidStory(status);
+    assert.equal(eraseMoney(await at(p.id)), "kept");
+    await hideStory(a.id, p.id, "kept");
+    const after = await at(p.id);
+    assert.notEqual(after.erasedAt, null);
+    assert.equal(after.topic, null);
+    assert.equal((await db.payment.findUniqueOrThrow({ where: { id: pay.id } })).status, "paid");
+  });
+}
+
+test("a paid story before the pictures start is refunded, then erased", async () => {
+  const { a, p, pay } = await paidStory("scenario_generating");
+  assert.equal(eraseMoney(await at(p.id)), "refund");
+  await hideStory(a.id, p.id, "refund");
+  const after = await at(p.id);
+  assert.notEqual(after.erasedAt, null);
+  assert.notEqual(after.canceledAt, null);
+  assert.equal((await db.payment.findUniqueOrThrow({ where: { id: pay.id } })).status, "refunded");
+});
+
+test("a refund was promised but the pictures have started meanwhile: nothing is erased", async () => {
+  const { a, p, pay } = await paidStory("pictures_review");
+  await assert.rejects(hideStory(a.id, p.id, "refund"));
+  assert.equal((await at(p.id)).erasedAt, null);
+  assert.equal((await db.payment.findUniqueOrThrow({ where: { id: pay.id } })).status, "paid");
+});
+
+test("another account cannot erase or refund a paid story", async () => {
+  const { p, pay } = await paidStory("scenario_generating");
+  const other = await story();
+  await assert.rejects(hideStory(other.a.id, p.id, "refund"));
+  assert.equal((await at(p.id)).canceledAt, null);
+  assert.equal((await db.payment.findUniqueOrThrow({ where: { id: pay.id } })).status, "paid");
+});
+
+test("a kept recording is never canceled or erased through 내 영상", async () => {
+  const { a, p } = await paidStory("telling", 0);
+  await db.project.update({ where: { id: p.id }, data: { service: "keep" } });
+  await assert.rejects(hideStory(a.id, p.id, "refund"));
+  const after = await at(p.id);
+  assert.equal(after.erasedAt, null);
+  assert.equal(after.canceledAt, null);
 });

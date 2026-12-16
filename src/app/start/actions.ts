@@ -13,7 +13,7 @@ import { KEEP_COOKIE, startKeep } from "@/lib/keep/story";
 import { keepWins } from "@/lib/keep/rules";
 import { asVideoChoice } from "@/lib/keep/choose";
 import { videoPath } from "@/lib/keep/pick";
-import { applyAddon, clearCustomerCookie, currentAccount, linkFor, markPaid, normalizePhone, openPayment, paymentByChildToken, paymentErased, homeFor, startDraft, stopDraft, hideStory, sendLoginCode, smsTestMode, verifyLoginCode } from "@/lib/customer";
+import { applyAddon, clearCustomerCookie, currentAccount, linkFor, markPaid, normalizePhone, openPayment, paymentByChildToken, paymentErased, homeFor, startDraft, stopDraft, hideStory, type EraseMoney, sendLoginCode, smsTestMode, verifyLoginCode } from "@/lib/customer";
 
 const PHONE = "sk_phone"; // the number being logged in (not secret)
 const TESTCODE = "sk_testcode"; // test mode only: shown on the code page until an SMS service is connected
@@ -172,10 +172,10 @@ export async function continueStory(projectId: string) {
   redirect(await linkFor(a.id, p.id));
 }
 
-/** Tim 2026-12-12: 내 영상 [지우기] — an unpaid or canceled story, really deleted. */
-export async function hideMine(projectId: string) {
+/** 내 영상 [지우기] — any story, really deleted (Tim 2026-12-16). `asked`: what the confirm sheet said about the money. */
+export async function hideMine(projectId: string, asked: EraseMoney) {
   const a = await needAccount();
-  await hideStory(a.id, projectId);
+  await hideStory(a.id, projectId, asked);
   refresh();
 }
 

@@ -182,7 +182,7 @@ test("refuses another account's story", async () => {
   assert.equal(p.topic, "바닷가 집");
 });
 
-test("refuses a paid, not canceled video story on \"my\"", async () => {
+test("refuses a paid video story on \"my\" while its money can still be given back (hideStory cancels it first)", async () => {
   const a = await newAccount();
   const v = await createStory(a.id, { topic: "결혼식", paidAt: new Date() });
   await assert.rejects(eraseStory(a.id, v.id, "my"), CANNOT);

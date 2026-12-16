@@ -4,7 +4,7 @@ import { Opening, Shell } from "@/components/v9/Shell";
 import { ConfirmButton, Submit } from "@/components/v9/Client";
 import { Icon } from "@/components/v9/Icons";
 import { db } from "@/lib/db";
-import { canHide, currentAccountOnce, emptyDraft } from "@/lib/customer";
+import { currentAccountOnce, dollars, emptyDraft, eraseMoney, type EraseMoney } from "@/lib/customer";
 import { placeOf, type Place } from "@/lib/myList";
 import { screenC } from "@/lib/talking";
 import { serviceTag } from "@/lib/services";
@@ -15,7 +15,8 @@ import { continueStory, hideMine, logout, newStory } from "../start/actions";
  * 내 영상 — the account's one list (DEC-045).
  * Tim 2026-12-16 "너무 어수선하고 복잡합니다 … 심플하고 직관적인 UI": one thing to do at the top (if there is one), what we
  * are making, then the finished videos as pictures — the whole picture is the button. Saving the video and the YouTube words are on
- * the video's own page. Put-aside and canceled stories, and every [지우기], are in one fold at the bottom (lib/myList.ts places them).
+ * the video's own page. Put-aside and canceled stories are in one fold at the bottom (lib/myList.ts places them).
+ * Every story has its own [지우기] (Tim 2026-12-16 "지우는 버튼이 필요할것 같아요").
  */
 async function MyInner({ searchParams }: PageProps<"/my">) {
   const a = await currentAccountOnce();
@@ -44,8 +45,8 @@ async function MyInner({ searchParams }: PageProps<"/my">) {
   const making = of("making");
   const done = of("done").sort((x, y) => +(y.p.deliveredAt ?? y.p.updatedAt) - +(x.p.deliveredAt ?? x.p.updatedAt));
   const rest = of("rest");
-  const erasable = items.filter((x) => x.at.group !== "rest" && x.at.group !== "done" && canHide(x.p));
-  const pictures = await picturesOf(done.map((x) => x.p.id));
+  const [pictures, paid] = await Promise.all([picturesOf(done.map((x) => x.p.id)), paidFor(items.filter((x) => x.p.paidAt).map((x) => x.p.id))]);
+  const erase = ({ p, at }: (typeof items)[number]) => <Erase id={p.id} title={p.topic} finished={at.group === "done"} money={eraseMoney(p)} cents={paid.get(p.id) ?? 0} />;
 
   const [first, ...more] = you;
   const keptN = keeps.filter((k) => k.status === KEPT).length;
@@ -71,6 +72,7 @@ async function MyInner({ searchParams }: PageProps<"/my">) {
           <form action={continueStory.bind(null, first.p.id)}>
             <Submit>{first.at.label}</Submit>
           </form>
+          {erase(first)}
         </section>
       )}
 
@@ -89,6 +91,7 @@ async function MyInner({ searchParams }: PageProps<"/my">) {
                     <Icon name="chev" />
                   </Submit>
                 </form>
+                {erase({ p, at })}
               </li>
             ))}
           </ul>
@@ -99,7 +102,7 @@ async function MyInner({ searchParams }: PageProps<"/my">) {
         <section className="mv-sec">
           <h2>완성된 영상</h2>
           <ul className="mv-album">
-            {done.map(({ p }) => (
+            {done.map(({ p, at }) => (
               <li key={p.id}>
                 <form action={continueStory.bind(null, p.id)}>
                   <Submit className="mv-film">
@@ -107,6 +110,7 @@ async function MyInner({ searchParams }: PageProps<"/my">) {
                     <b>{p.topic ?? "내 영상"}</b>
                   </Submit>
                 </form>
+                {erase({ p, at })}
               </li>
             ))}
           </ul>
@@ -124,22 +128,22 @@ async function MyInner({ searchParams }: PageProps<"/my">) {
         </a>
       )}
 
-      {rest.length + erasable.length > 0 && (
+      {rest.length > 0 && (
         <details className="mv-rest">
-          <summary>{rest.length ? "쉬는 이야기 · 지우기" : "이야기 지우기"}</summary>
+          <summary>쉬는 이야기 {rest.length}개</summary>
           <ul>
-            {[...rest, ...erasable].map(({ p, at }) => (
+            {rest.map(({ p, at }) => (
               <li key={p.id}>
                 <span>
                   <b>{p.topic ?? "새 이야기"}</b>
                   <span>{at.line}</span>
                 </span>
-                {at.group === "rest" && !p.canceledAt && (
+                {!p.canceledAt && (
                   <form action={continueStory.bind(null, p.id)}>
                     <button className="k-tlink">열기</button>
                   </form>
                 )}
-                {canHide(p) && <Erase id={p.id} />}
+                {erase({ p, at })}
               </li>
             ))}
           </ul>
@@ -191,17 +195,43 @@ function Picture({ src, svc }: { src?: string; svc?: string }): ReactNode {
   );
 }
 
-/** Tim 2026-12-12: [지우기] — only a story not paid for, or canceled. Asks once; then the story is really deleted (erase.ts). */
-function Erase({ id }: { id: string }) {
+/** What was really paid for each story (a pilot story: nothing), with its add-ons. */
+async function paidFor(ids: string[]) {
+  const out = new Map<string, number>();
+  if (!ids.length) return out;
+  const pays = await db.payment.findMany({ where: { status: "paid", OR: [{ projectId: { in: ids } }, { addonFor: { in: ids } }] }, select: { projectId: true, addonFor: true, amountCents: true } });
+  for (const x of pays) {
+    const id = x.projectId ?? x.addonFor!;
+    out.set(id, (out.get(id) ?? 0) + x.amountCents);
+  }
+  return out;
+}
+
+/** [지우기]: asks once, says what goes and what happens to the money; then the story is really deleted (lib/erase.ts). */
+function Erase({ id, title, finished, money, cents }: { id: string; title: string | null; finished: boolean; money: EraseMoney; cents: number }) {
   return (
     <ConfirmButton
-      className="k-tlink"
+      className="mv-del"
       label="지우기"
-      title="이 이야기를 지울까요?"
-      body="녹음과 글이 모두 지워져요. 지우면 되살릴 수 없어요."
+      title={finished ? "이 영상을 지울까요?" : "이 이야기를 지울까요?"}
+      body={
+        <>
+          {title && (
+            <>
+              <b>{title}</b>
+              <br />
+            </>
+          )}
+          {finished ? "영상과 녹음, 글이 모두 지워져요. 간직하고 싶으시면 먼저 휴대폰에 저장해 주세요." : "영상과 녹음, 글이 모두 지워지고, 더 만들지 않아요."}
+          {money === "refund" && cents > 0 && <> 내신 {dollars(cents)}은 모두 돌려 드려요.</>}
+          {money === "kept" && !finished && cents > 0 && <> 이미 만들기 시작해서 내신 돈은 돌려 드리지 못해요.</>}
+          <br />
+          지우면 되살릴 수 없어요.
+        </>
+      }
       yes="네, 지울게요"
       no="그대로 둘게요"
-      action={hideMine.bind(null, id)}
+      action={hideMine.bind(null, id, money)}
     />
   );
 }

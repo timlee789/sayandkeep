@@ -127,7 +127,7 @@ body {
 .k .k-kcard-rename > div { display: flex; gap: 10px; }
 .k .k-kcard-rename .k-input { flex: 1 1 auto; min-width: 0; margin: 0; border-width: 2px; border-radius: 14px; padding: 10px 14px; font-size: calc(var(--fs) * .9); }
 .k .k-kcard-rename .k-btn { flex: none; width: auto; min-height: 52px; margin: 0; border-radius: 14px; padding: 8px 18px; font-size: calc(var(--fs) * .85); }
-.k .k-kcard-del { display: block; margin: 16px auto 0; padding: 8px 4px; background: none; border: 0; color: var(--red); font-weight: 800; font-size: calc(var(--fs) * .8); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.k .k-kcard-del { display: block; min-height: 48px; margin: 6px auto -6px; padding: 8px 4px; background: none; border: 0; color: var(--red); font-weight: 800; font-size: calc(var(--fs) * .8); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .k .k-kfold > summary::after { transition: none; } }
 /* a title told in parts (1편, 2편…): each part its own block inside the one card */
 .k .k-kpart { border-top: 2px solid #e7e5e4; margin-top: 14px; padding-top: 14px; }
@@ -962,3 +962,11 @@ html.sk-big .H[data-k] { font-size: 24px; }
 .k .mv-rest li > span { flex: 1; }
 .k .mv-rest .k-tlink { flex: none; min-height: 44px; white-space: nowrap; }
 .k .mv-out { margin-top: 10px; text-align: center; }
+.k .mv-del { flex: none; min-height: 48px; padding: 0 4px; white-space: nowrap; color: var(--mute); font-size: calc(var(--fs) * .78); font-weight: 700; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.k .mv-del:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; border-radius: 8px; }
+.k .mv-now .mv-del { display: block; margin: 8px auto -8px; color: #44403c; }
+.k .mv-rows li { display: flex; align-items: center; gap: 12px; }
+.k .mv-rows form { flex: 1; min-width: 0; }
+.k .mv-album li { position: relative; }
+.k .mv-film b { padding-right: calc(var(--fs) * 3.4); }
+.k .mv-album .mv-del { position: absolute; right: 0; bottom: -9px; }

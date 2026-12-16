@@ -37,7 +37,7 @@ async function KeepInner({ full }: { full: boolean }) {
         </span>
       </div>
       {full && <p className="k-warn">이번 달은 {usage.limit}개를 다 쓰셨어요. 다음 달 1일에 다시 하실 수 있어요.</p>}
-      {open && !openInTitle && <GoOn />}
+      {open && !openInTitle && <GoOn id={open.id} counted />}
       {shown.map((t) => (
         <Title key={t.rootId} t={t} accountId={a.id} busy={!!open} />
       ))}
@@ -68,12 +68,23 @@ async function KeepInner({ full }: { full: boolean }) {
   );
 }
 
-/** The story being told: back to its recording screen. */
-function GoOn() {
+/** The story being told: back to its recording screen, or erase it. `counted`: a story of its own (a later part is not counted in the month). */
+function GoOn({ id, counted = false }: { id: string; counted?: boolean }) {
   return (
-    <a className="k-btn k-primary" href="/api/keep/start" style={{ marginTop: 12 }}>
-      이어서 하기
-    </a>
+    <>
+      <a className="k-btn k-primary" href="/api/keep/start" style={{ marginTop: 12 }}>
+        이어서 하기
+      </a>
+      <ConfirmButton
+        className="k-kcard-del"
+        label="하던 녹음 지우기"
+        title="하던 녹음을 지울까요?"
+        body={`지금까지 하신 말씀이 모두 지워져요. 지우면 되살릴 수 없어요.${counted ? " 이번 달 이야기 수에는 그대로 세어요." : ""}`}
+        yes="네, 지울게요"
+        no="그대로 둘게요"
+        action={hideKeep.bind(null, id)}
+      />
+    </>
   );
 }
 
@@ -101,11 +112,12 @@ async function Title({ t, accountId, busy }: { t: KeepTitle; accountId: string; 
     return (
       <KeepStoryCard title={x.title} meta={keptMeta(x)} flag={flagOf(x)} {...keptOf(x)}>
         <PartRows x={x} video={videoOf.get(x.id)} />
-        <KeepFold title="바꾸기·지우기">
+        <KeepFold title="바꾸기">
           <Rename id={x.id} title={x.title} />
-          <PartChanges x={x} one accountId={accountId} />
+          <PartChanges x={x} />
         </KeepFold>
         {nextForm}
+        <PartErase x={x} one accountId={accountId} />
       </KeepStoryCard>
     );
   }
@@ -115,13 +127,14 @@ async function Title({ t, accountId, busy }: { t: KeepTitle; accountId: string; 
         x.status === KEPT ? (
           <KeepPartSection key={x.id} no={x.part} meta={keptMeta(x)} flag={flagOf(x)} kept={keptOf(x)}>
             <PartRows x={x} video={videoOf.get(x.id)} />
-            <KeepFold title="바꾸기·지우기">
-              <PartChanges x={x} one={false} accountId={accountId} />
+            <KeepFold title="바꾸기">
+              <PartChanges x={x} />
             </KeepFold>
+            <PartErase x={x} one={false} accountId={accountId} />
           </KeepPartSection>
         ) : (
           <KeepPartSection key={x.id} no={x.part}>
-            <GoOn />
+            <GoOn id={x.id} />
           </KeepPartSection>
         ),
       )}
@@ -180,29 +193,36 @@ function Rename({ id, title }: { id: string; title: string }) {
   );
 }
 
-/** 글 고치기, 가족에게 보이기/안 보이기, 지우기 of one part. `one`: the title has this part only (worded as a whole story). */
-async function PartChanges({ x, one, accountId }: { x: KeepItem; one: boolean; accountId: string }) {
+/** 글 고치기, 가족에게 보이기/안 보이기 of one part. */
+function PartChanges({ x }: { x: KeepItem }) {
+  return (
+    <div className="k-kcard-grid">
+      <a className="k-btn k-white" href={`/keep/${x.id}/edit`}>
+        글 고치기
+      </a>
+      <form action={setFamilyHidden.bind(null, x.id, !x.familyHidden)}>
+        <button className="k-btn k-white">{x.familyHidden ? "가족에게 보이기" : "가족에게 안 보이기"}</button>
+      </form>
+    </div>
+  );
+}
+
+/**
+ * [지우기] of one part, in sight at the end of its card (Tim 2026-12-16: it was inside a fold and nobody found it).
+ * `one`: the title has this part only (worded as a whole story).
+ */
+async function PartErase({ x, one, accountId }: { x: KeepItem; one: boolean; accountId: string }) {
   const made = await videosMadeFrom(accountId, x.id);
   return (
-    <>
-      <div className="k-kcard-grid">
-        <a className="k-btn k-white" href={`/keep/${x.id}/edit`}>
-          글 고치기
-        </a>
-        <form action={setFamilyHidden.bind(null, x.id, !x.familyHidden)}>
-          <button className="k-btn k-white">{x.familyHidden ? "가족에게 보이기" : "가족에게 안 보이기"}</button>
-        </form>
-      </div>
-      <ConfirmButton
-        className="k-kcard-del"
-        label={one ? "이 이야기 지우기" : `${x.part}편 지우기`}
-        title={one ? "이 이야기를 지울까요?" : `${x.part}편을 지울까요?`}
-        body={`녹음과 글이 모두 지워져요. 지우면 되살릴 수 없어요.${one || x.part === 1 ? " 이번 달 이야기 수에는 그대로 세어요." : ""}${made.unpaid ? " 결제하지 않은 영상도 함께 지워져요." : ""}${made.paid ? " 결제하신 영상은 그대로 남아요." : ""}`}
-        yes="네, 지울게요"
-        no="그대로 둘게요"
-        action={hideKeep.bind(null, x.id)}
-      />
-    </>
+    <ConfirmButton
+      className="k-kcard-del"
+      label={one ? "이 이야기 지우기" : `${x.part}편 지우기`}
+      title={one ? "이 이야기를 지울까요?" : `${x.part}편을 지울까요?`}
+      body={`녹음과 글이 모두 지워져요. 지우면 되살릴 수 없어요.${one || x.part === 1 ? " 이번 달 이야기 수에는 그대로 세어요." : ""}${made.unpaid ? " 결제하지 않은 영상도 함께 지워져요." : ""}${made.paid ? " 결제하신 영상은 그대로 남아요." : ""}`}
+      yes="네, 지울게요"
+      no="그대로 둘게요"
+      action={hideKeep.bind(null, x.id)}
+    />
   );
 }
 

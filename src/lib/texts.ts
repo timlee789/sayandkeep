@@ -91,6 +91,7 @@ export function textBody(kind: string, link: string, until?: Date | null, cents?
 
 /** A new text to send. Older picture texts still waiting are not needed any more. */
 export async function addText(projectId: string, kind: TextKind) {
+  if (await db.project.count({ where: { id: projectId, erasedAt: { not: null } } })) return null; // the customer erased it
   if (NO_CLOCK.includes(kind)) {
     // no clock: the pictures' hours start when the pictures are in (a reminder does not move them)
   } else if (!READY.includes(kind)) {

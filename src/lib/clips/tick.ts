@@ -1,6 +1,7 @@
 import { db } from "../db";
 import { logEvent } from "../flow";
 import { addText } from "../texts";
+import { stopIfErased } from "../erased";
 import { removeFile } from "../storage";
 import { CLIP_KEEP_DAYS, CLIP_WARN_DAYS, EDIT_HOURS, latestPlan, type Plan } from "./common";
 import { dropWorkFiles, lookAll } from "./look";
@@ -29,8 +30,9 @@ const busy = new Set<string>();
 const msg = (e: unknown) => (e instanceof Error ? e.message.slice(0, 300) : String(e));
 
 async function fail(projectId: string, step: string, e: unknown, log: (m: string) => void) {
+  if (await db.project.count({ where: { id: projectId, erasedAt: { not: null } } })) return log(`③ 지운 이야기라 멈춤 ${projectId}`);
   log(`③ 실패 ${step}: ${msg(e)}`);
-  await db.project.update({ where: { id: projectId }, data: { status: "clips_failed" } });
+  await db.project.update({ where: { id: projectId, erasedAt: null }, data: { status: "clips_failed" } });
   await logEvent(projectId, "clips_failed", { step, error: msg(e) });
 }
 
@@ -48,10 +50,11 @@ function job(projectId: string, name: string, log: (m: string) => void, fn: () =
 async function renderDraft(projectId: string, log: (m: string) => void) {
   const row = await db.editPlan.findFirstOrThrow({ where: { projectId, status: "draft" }, orderBy: { version: "desc" } });
   const r = await renderPlan(projectId, row.id, "draft", undefined, log);
+  await stopIfErased(projectId, [r.key, ...r.thumbs.map((t) => t.key)]);
   await db.$transaction([
     db.editPlan.updateMany({ where: { projectId, status: "shown" }, data: { status: "replaced" } }),
     db.editPlan.update({ where: { id: row.id }, data: { status: "shown", draftKey: r.key, thumbs: r.thumbs, error: null } }),
-    db.project.update({ where: { id: projectId }, data: { status: "edit_review", editAt: new Date() } }),
+    db.project.update({ where: { id: projectId, erasedAt: null }, data: { status: "edit_review", editAt: new Date() } }),
   ]);
   // D3 (Tim 2026-12-13): a remade edit gets the same text as the first one (it is approved by itself 48 h after it
   // too); an older one Tim has not sent yet is not needed any more
@@ -68,7 +71,7 @@ export async function clipsTick(log: (m: string) => void = console.log) {
       const failed = await lookAll(p.id, log);
       const ready = await db.clip.count({ where: { projectId: p.id, status: "ready" } });
       if (!ready) throw new Error(`no file could be looked at (${failed} failed)`);
-      await db.project.update({ where: { id: p.id }, data: { status: "edit_making" } });
+      await db.project.update({ where: { id: p.id, erasedAt: null }, data: { status: "edit_making" } });
       await logEvent(p.id, "clips_looked", { ready, failed });
     });
   }
@@ -108,7 +111,7 @@ export async function clipsTick(log: (m: string) => void = console.log) {
     if (!row) continue;
     const missing = await voicesMissing(p.id, row.json as Plan);
     if (!missing.length) {
-      await db.project.update({ where: { id: p.id }, data: { status: "final_making" } });
+      await db.project.update({ where: { id: p.id, erasedAt: null }, data: { status: "final_making" } });
       continue;
     }
     if (process.env.TYPECAST_API_KEY) job(p.id, "성우", log, async () => void (await typecastAll(p.id, p.voicePick)));
@@ -126,8 +129,9 @@ export async function clipsTick(log: (m: string) => void = console.log) {
       const row = await db.editPlan.findFirstOrThrow({ where: { projectId: p.id, status: "approved" }, orderBy: { version: "desc" } });
       const voices = await chapterVoices(p.id, row.json as Plan);
       const r = await renderPlan(p.id, row.id, "final", voices, log);
+      await stopIfErased(p.id, [r.key, ...r.thumbs.map((t) => t.key)]);
       await db.editPlan.update({ where: { id: row.id }, data: { finalKey: r.key } });
-      await db.project.update({ where: { id: p.id }, data: { status: "clips_final_review", autoVideoPath: r.key } });
+      await db.project.update({ where: { id: p.id, erasedAt: null }, data: { status: "clips_final_review", autoVideoPath: r.key } });
       await logEvent(p.id, "clips_final_ready", { sec: Math.round(r.seconds), voices: voices.size, notes: r.notes });
       await db.textTodo.updateMany({ where: { projectId: p.id, kind: { in: ["video_check", "clips_video_check"] }, status: "due" }, data: { status: "skipped" } });
       await addText(p.id, "clips_video_check"); // D15: ③'s own words
@@ -152,7 +156,7 @@ export async function clipsTick(log: (m: string) => void = console.log) {
       await db.clip.update({ where: { id: c.id }, data: { status: "gone" } });
     }
     await dropWorkFiles(p.id).catch(() => {});
-    await db.project.update({ where: { id: p.id }, data: { clipsGoneAt: new Date() } });
+    await db.project.update({ where: { id: p.id, erasedAt: null }, data: { clipsGoneAt: new Date() } });
     await logEvent(p.id, "clips_originals_deleted", { files: clips.length });
     log(`③ 원본 ${clips.length}개 지움 ${p.id}`);
   }

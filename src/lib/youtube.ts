@@ -1,3 +1,4 @@
+import { stopIfErased } from "./erased";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { Resvg } from "@resvg/resvg-js";
@@ -112,6 +113,7 @@ export async function makeYoutubePack(projectId: string) {
       }
       thumbs.push(await saveFile(projectId, "image/png", Buffer.from(thumbnail(image, topic || titles[0]))));
     }
+    await stopIfErased(projectId, thumbs);
     await db.youtubePack.upsert({
       where: { projectId },
       update: { titles, description, thumbs, title: titles[0], thumb: 0, approvedAt: null },
@@ -120,7 +122,7 @@ export async function makeYoutubePack(projectId: string) {
     // Tim 2026-12-04: v4 ends here — the pack goes out with the video by text, nothing more to choose
     if (project.making === "v4" && project.picturesOkAt) {
       await db.youtubePack.update({ where: { projectId }, data: { approvedAt: new Date() } });
-      await db.project.update({ where: { id: projectId }, data: { status: "delivered" } });
+      await db.project.update({ where: { id: projectId, erasedAt: null }, data: { status: "delivered" } });
       await logEvent(projectId, "youtube_pack_ready");
       const { addText } = await import("./texts");
       await addText(projectId, "video_ready");
@@ -130,10 +132,10 @@ export async function makeYoutubePack(projectId: string) {
       await deleteCustomerPhotos(projectId, "video_approved");
       return;
     }
-    await db.project.update({ where: { id: projectId }, data: { status: "youtube_review" } });
+    await db.project.update({ where: { id: projectId, erasedAt: null }, data: { status: "youtube_review" } });
     await logEvent(projectId, "youtube_pack_ready");
   } catch (error) {
-    await db.project.update({ where: { id: projectId }, data: { status: "youtube_failed" } });
+    await db.project.update({ where: { id: projectId, erasedAt: null }, data: { status: "youtube_failed" } });
     await logEvent(projectId, "youtube_pack_failed", { error: describeError(error) });
   }
 }

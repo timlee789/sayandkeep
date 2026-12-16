@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { Resvg } from "@resvg/resvg-js";
 import { db } from "./db";
 import { collectProgress } from "./collect";
+import { stopIfErased } from "./erased";
 import { localPath, saveFile } from "./storage";
 import { onVercel } from "./where";
 import { cutAudio } from "./ownVoice";
@@ -472,11 +473,11 @@ export async function renderAutoVideo(projectId: string) {
   if (!p) {
     // No approved scenario, so nothing to edit. Fail once (Tim sees it) instead of waiting
     // in "video_rendering", where the worker would pick it up again every 2 seconds.
-    await db.project.update({ where: { id: projectId }, data: { status: "video_failed", renderClaimAt: null } });
+    await db.project.update({ where: { id: projectId, erasedAt: null }, data: { status: "video_failed", renderClaimAt: null } });
     await db.event.create({ data: { projectId, type: "video_failed", detail: { error: "확정된 장면(시나리오)이 없어요" } } });
     return;
   }
-  await db.project.update({ where: { id: projectId }, data: { status: "video_rendering" } });
+  await db.project.update({ where: { id: projectId, erasedAt: null }, data: { status: "video_rendering" } });
   // On Vercel: no ffmpeg and only a few minutes per call. "video_rendering" is the request;
   // the Mac worker (scripts/worker.ts) renders it.
   if (onVercel()) {
@@ -696,8 +697,9 @@ export async function renderAutoVideo(projectId: string) {
     // Tim 2026-12-06: 7-step stories — the video goes to the customer's 6 영상 확인 at once, without Tim's check.
     // "video_sent" starts the 7-day clock (lib/autoApprove.ts); Tim gets the "영상 확인 부탁" text to send.
     const direct = p.project.making === "v4" && p.project.steps7;
+    await stopIfErased(projectId, [rel]);
     await db.project.update({
-      where: { id: projectId },
+      where: { id: projectId, erasedAt: null },
       data: { autoVideoPath: rel, status: direct ? "video_customer_review" : "video_tim_review", videoComment: null, renderClaimAt: null },
     });
     await db.event.create({ data: { projectId, type: "video_rendered", detail: { seconds, scenes: segments.length } } });
@@ -708,7 +710,7 @@ export async function renderAutoVideo(projectId: string) {
     }
     return { rel, seconds };
   } catch (error) {
-    await db.project.update({ where: { id: projectId }, data: { status: "video_failed", renderClaimAt: null } });
+    await db.project.update({ where: { id: projectId, erasedAt: null }, data: { status: "video_failed", renderClaimAt: null } });
     await db.event.create({
       data: { projectId, type: "video_failed", detail: { error: error instanceof Error ? error.message.slice(0, 500) : "unknown" } },
     });
