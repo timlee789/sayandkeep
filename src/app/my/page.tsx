@@ -13,6 +13,7 @@ import { continueStory, hideMine, logout, newStory } from "../start/actions";
 
 /**
  * 내 영상 — the account's one list (DEC-045).
+ * The way to 내 이야기 보관함 is the first row (Tim 2026-12-16).
  * Tim 2026-12-16 "너무 어수선하고 복잡합니다 … 심플하고 직관적인 UI": one thing to do at the top (if there is one), what we
  * are making, then the finished videos as pictures — the whole picture is the button. Saving the video and the YouTube words are on
  * the video's own page. Put-aside and canceled stories are in one fold at the bottom (lib/myList.ts places them).
@@ -61,6 +62,15 @@ async function MyInner({ searchParams }: PageProps<"/my">) {
         </form>
       }
     >
+      {keeps.length > 0 && (
+        <a className="mv-row mv-keep" href="/keep">
+          <span>
+            <b>내 이야기 보관함</b>
+            <span>{keptN ? `말로 남긴 이야기 ${keptN}개` : "하시던 이야기가 있어요"}</span>
+          </span>
+          <Icon name="chev" />
+        </a>
+      )}
       {refund && <p className="k-note">지우신 이야기의 결제가 들어왔어요. 영상은 만들지 않아요. 저희가 확인하고 돌려 드릴게요.</p>}
       {waiting && <p className="k-note">자녀분께 결제를 부탁하셨어요. 자녀분이 내시면 여기에 이야기가 생겨요.</p>}
       {!items.length && <p className="mv-none">아직 만든 영상이 없어요.</p>}
@@ -119,16 +129,6 @@ async function MyInner({ searchParams }: PageProps<"/my">) {
           </ul>
           <p className="k-mute">완성한 날부터 1년 동안 보관해요.</p>
         </section>
-      )}
-
-      {keeps.length > 0 && (
-        <a className="mv-row mv-keep" href="/keep">
-          <span>
-            <b>내 이야기 보관함</b>
-            <span>{keptN ? `말로 남긴 이야기 ${keptN}개` : "하시던 이야기가 있어요"}</span>
-          </span>
-          <Icon name="chev" />
-        </a>
       )}
 
       {rest.length > 0 && (

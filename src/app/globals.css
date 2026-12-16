@@ -936,7 +936,7 @@ html.sk-big .H[data-k] { font-size: 24px; }
 .k .mv-row b, .k .mv-rest li b { display: block; font-size: calc(var(--fs) * .95); font-weight: 800; }
 .k .mv-row .mv-line, .k .mv-keep span span, .k .mv-rest li span span { display: block; margin-top: 2px; font-size: calc(var(--fs) * .8); color: var(--mute); }
 .k .mv-row > svg { flex: none; width: 24px; height: 24px; color: var(--mute); }
-.k .mv-keep { margin-top: 30px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.k .mv-keep { margin: 6px 0 20px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .k .mv-album { display: grid; gap: 22px; }
 .k .mv-film { display: block; width: 100%; text-align: left; cursor: pointer; }
 .k .mv-film b { display: block; margin-top: 8px; font-size: var(--fs); font-weight: 800; line-height: 1.35; word-break: keep-all; overflow-wrap: anywhere; }
