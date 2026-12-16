@@ -1,5 +1,6 @@
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { redirect } from "next/navigation";
+import { Icon } from "@/components/v9/Icons";
 import { Opening, Shell } from "@/components/v9/Shell";
 import { KeepVideoPick } from "@/app/keep/KeepVideoButtons";
 import { currentAccountOnce } from "@/lib/customer";
@@ -30,46 +31,63 @@ async function PickInner({ searchParams }: { searchParams: Search }) {
   return (
     <Shell who={serviceOf(service)!.name} back="/?home=1" service={serviceTag({ service })}>
       <h1>어떤 이야기로 만들까요?</h1>
-      {canNew ? (
-        <a className="k-btn k-primary" href={recordPath(service)} style={{ marginTop: 12 }}>
-          새 이야기 녹음하기
-        </a>
-      ) : (
-        <p className="k-warn">
-          이번 달 이야기 {keepMonthlyLimit()}개를 다 쓰셨어요. {list.length ? "저장한 이야기로 만드실 수 있어요." : "다음 달 1일에 다시 하실 수 있어요."}
-        </p>
-      )}
+      <Part at="new" icon="mic" title="새 이야기">
+        {canNew ? (
+          <div className="pk-item">
+            <p className="pk-say">지금 새로 말씀해 주세요.</p>
+            <a className="k-btn k-primary" href={recordPath(service)}>
+              녹음하기
+            </a>
+          </div>
+        ) : (
+          <p className="pk-item pk-say">
+            이번 달 이야기 {keepMonthlyLimit()}개를 다 쓰셨어요. {list.length ? "저장한 이야기로 만드실 수 있어요." : "다음 달 1일에 다시 하실 수 있어요."}
+          </p>
+        )}
+      </Part>
       {doing.length > 0 && (
-        <>
-          <h2 className="k-vsub">하던 이야기</h2>
+        <Part at="doing" icon="clock" title="하던 이야기" count={doing.length}>
           {doing.map((x) => (
-            <article key={x.id} className="k-kcard">
-              <h3 className="k-kcard-title">{doingName(x)}</h3>
-              <p className="k-kcard-meta">{keptMeta({ keptAt: x.begun, seconds: x.seconds })}</p>
-              <a className="k-btn k-white" href={`/api/keep/start?for=${service}&id=${x.id}`} style={{ margin: "14px 0 16px" }}>
+            <article key={x.id} className="pk-item">
+              <h3>{doingName(x)}</h3>
+              <p>{keptMeta({ keptAt: x.begun, seconds: x.seconds })}</p>
+              <a className="k-btn k-primary" href={`/api/keep/start?for=${service}&id=${x.id}`}>
                 이어서 하기
               </a>
             </article>
           ))}
-        </>
+        </Part>
       )}
       {list.length > 0 && (
-        <>
-          <h2 className="k-vsub">저장한 이야기</h2>
+        <Part at="kept" icon="book" title="저장한 이야기" count={list.length}>
           {list.map((x) => (
-            <article key={x.id} className="k-kcard">
-              <h3 className="k-kcard-title">
+            <article key={x.id} className="pk-item">
+              <h3>
                 {x.title}
                 {x.part && ` ${x.part}편`}
               </h3>
-              <p className="k-kcard-meta">{keptMeta(x)}</p>
-              <KeepVideoPick keptId={x.id} service={service} label="이 이야기로" />
+              <p>{keptMeta(x)}</p>
+              <KeepVideoPick keptId={x.id} service={service} label="이 이야기로 만들기" />
             </article>
           ))}
-        </>
+        </Part>
       )}
       <p className="k-mute" style={{ textAlign: "center", marginTop: 18 }}>마지막에 값을 확인하고 결제해요.</p>
     </Shell>
+  );
+}
+
+/** One of the three kinds of story, each a card in its own colour with an icon, as on the first page (Tim 2026-12-16). */
+function Part({ at, icon, title, count, children }: { at: "new" | "doing" | "kept"; icon: string; title: string; count?: number; children: ReactNode }) {
+  return (
+    <section className="pk" data-at={at} aria-labelledby={`pk-${at}`}>
+      <h2 id={`pk-${at}`}>
+        <Icon name={icon} />
+        <span>{title}</span>
+        {count && count > 1 ? <small>{count}개</small> : null}
+      </h2>
+      {children}
+    </section>
   );
 }
 
