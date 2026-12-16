@@ -29,6 +29,12 @@ const P: Record<string, ReactNode> = {
   stop: <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />,
   phone: <path d="M5 4h3l2 5-2.5 1.5a11 11 0 0 0 6 6L15 14l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" strokeWidth="2.4" />,
+  bell: (
+    <>
+      <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z" />
+      <path d="M10 21h4" />
+    </>
+  ),
   chev: <path d="M9.5 5.5L16 12l-6.5 6.5" />,
   clock: (
     <>

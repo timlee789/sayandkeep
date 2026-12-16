@@ -66,7 +66,8 @@ async function MyInner({ searchParams }: PageProps<"/my">) {
       {!items.length && <p className="mv-none">아직 만든 영상이 없어요.</p>}
 
       {first && (
-        <section className="mv-now" data-svc={serviceTag(first.p)?.id}>
+        <section className="mv-now">
+          <Sign at={first.at} />
           <p>{first.at.line}</p>
           <h2>{first.p.topic ?? "새 이야기"}</h2>
           <form action={continueStory.bind(null, first.p.id)}>
@@ -81,12 +82,13 @@ async function MyInner({ searchParams }: PageProps<"/my">) {
           <h2>만드는 영상</h2>
           <ul className="mv-rows">
             {[...more, ...making].map(({ p, at }) => (
-              <li key={p.id}>
+              <li key={p.id} data-at={at.group}>
                 <form action={continueStory.bind(null, p.id)}>
                   <Submit className="mv-row">
                     <span>
+                      <Sign at={at} />
                       <b>{p.topic ?? "새 이야기"}</b>
-                      <span className={at.group === "you" ? "mv-yours" : undefined}>{at.line}</span>
+                      <span className="mv-line">{at.line}</span>
                     </span>
                     <Icon name="chev" />
                   </Submit>
@@ -107,6 +109,7 @@ async function MyInner({ searchParams }: PageProps<"/my">) {
                 <form action={continueStory.bind(null, p.id)}>
                   <Submit className="mv-film">
                     <Picture src={pictures.get(p.id)} svc={serviceTag(p)?.id} />
+                    <Sign at={at} />
                     <b>{p.topic ?? "내 영상"}</b>
                   </Submit>
                 </form>
@@ -179,6 +182,20 @@ async function picturesOf(ids: string[]) {
   }
   for (const y of packs) if (Array.isArray(y.thumbs) && y.thumbs.length) out.set(y.projectId, `/api/file/thumb/${y.projectId}-0`);
   return out;
+}
+
+/**
+ * Tim 2026-12-16 "눈으로 구분하기 쉽도록": the same sign for the same state everywhere — orange with a bell: the customer's
+ * turn; blue with a clock: we are making it; green with a check: finished. Colour, picture and word, never colour alone.
+ */
+function Sign({ at }: { at: Place }) {
+  const [icon, word] = at.group === "you" ? (["bell", at.ok ? "확인해 주세요" : "하실 일"] as const) : at.group === "making" ? (["clock", "만드는 중"] as const) : (["check", "완성"] as const);
+  return (
+    <span className="mv-sign" data-at={at.group}>
+      <Icon name={icon} />
+      {word}
+    </span>
+  );
 }
 
 function Picture({ src, svc }: { src?: string; svc?: string }): ReactNode {

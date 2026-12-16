@@ -922,11 +922,8 @@ html.sk-big .H[data-k] { font-size: 24px; }
 /* 내 영상 (Tim 2026-12-16): one thing to do, what is being made, and the finished videos as pictures. */
 .k .mv-h { margin: 0; font-size: calc(var(--fs) * 1.2); }
 .k .mv-none { margin: 64px 0; text-align: center; color: var(--mute); }
-.k .mv-now { margin-top: 10px; padding: 20px 18px 18px; border-radius: 22px; background: var(--teal-l); word-break: keep-all; }
-.k .mv-now[data-svc="story"] { --teal: #2F5D50; --teal-d: #22463C; --teal-l: #E4EEE9; }
-.k .mv-now[data-svc="talk"] { --teal: #2D4C73; --teal-d: #213957; --teal-l: #E5ECF5; }
-.k .mv-now[data-svc="clips"] { --teal: #7A4B2E; --teal-d: #5D3822; --teal-l: #F3EAE3; }
-.k .mv-now p { margin: 0; font-weight: 800; color: var(--teal); }
+.k .mv-now { --teal: #A85400; --teal-d: #874300; margin-top: 10px; padding: 18px; border: 2px solid #F9A825; border-radius: 22px; background: #FFF3DC; word-break: keep-all; }
+.k .mv-now p { margin: 10px 0 0; font-weight: 700; color: #44403c; }
 .k .mv-now h2 { margin: 2px 0 16px; font-family: var(--serif); font-size: calc(var(--fs) * 1.35); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 .k .mv-sec { margin-top: 30px; }
 .k .mv-sec > h2 { margin: 0 0 8px; font-size: var(--fs); font-weight: 800; }
@@ -937,8 +934,7 @@ html.sk-big .H[data-k] { font-size: 24px; }
 .k .mv-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 72px; padding: 10px 2px; text-align: left; color: #1c1917; text-decoration: none; cursor: pointer; }
 .k .mv-row > span, .k .mv-rest li > span { min-width: 0; line-height: 1.35; word-break: keep-all; overflow-wrap: anywhere; }
 .k .mv-row b, .k .mv-rest li b { display: block; font-size: calc(var(--fs) * .95); font-weight: 800; }
-.k .mv-row span span, .k .mv-rest li span span { display: block; margin-top: 2px; font-size: calc(var(--fs) * .8); color: var(--mute); }
-.k .mv-row .mv-yours { color: var(--teal); font-weight: 800; }
+.k .mv-row .mv-line, .k .mv-keep span span, .k .mv-rest li span span { display: block; margin-top: 2px; font-size: calc(var(--fs) * .8); color: var(--mute); }
 .k .mv-row > svg { flex: none; width: 24px; height: 24px; color: var(--mute); }
 .k .mv-keep { margin-top: 30px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .k .mv-album { display: grid; gap: 22px; }
@@ -970,3 +966,12 @@ html.sk-big .H[data-k] { font-size: 24px; }
 .k .mv-album li { position: relative; }
 .k .mv-film b { padding-right: calc(var(--fs) * 3.4); }
 .k .mv-album .mv-del { position: absolute; right: 0; bottom: -9px; }
+/* the three states, the same sign everywhere: the customer's turn (orange), being made (blue), finished (green) */
+.k .mv-sign { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px 4px 9px; border-radius: 999px; background: #F9A825; color: #3A1F00; font-size: calc(var(--fs) * .78); font-weight: 800; line-height: 1.35; white-space: nowrap; }
+.k .mv-sign svg { flex: none; width: 1.15em; height: 1.15em; }
+.k .mv-sign[data-at="making"] { background: #DCE8F6; color: #1B4A80; }
+.k .mv-sign[data-at="done"] { background: #1B6B3C; color: #fff; }
+.k .mv-film .mv-sign { margin-top: 10px; }
+.k .mv-film .mv-sign + b { margin-top: 4px; }
+.k .mv-row .mv-sign { margin-bottom: 6px; }
+.k .mv-rows li[data-at="you"] { margin: 8px -10px; padding: 2px 10px; background: #FFF3DC; border: 0; border-radius: 14px; }

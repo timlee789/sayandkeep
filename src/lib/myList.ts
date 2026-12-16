@@ -17,7 +17,8 @@ export type MyItem = {
   canceledAt: Date | null;
   stoppedAt: Date | null;
 };
-export type Place = { group: "you" | "making" | "done" | "rest"; line: string; label?: string };
+/** `ok`: something we made waits for the customer's yes (the sign says 확인해 주세요); the other things to do are theirs to add. */
+export type Place = { group: "you" | "making" | "done" | "rest"; line: string; label?: string; ok?: boolean };
 
 const YOURS: Record<string, [line: string, label: string]> = {
   video_customer_review: ["영상이 나왔어요", "영상 보러 가기"],
@@ -39,9 +40,9 @@ export function placeOf(p: MyItem, { chosen = false, photos = false }: { chosen?
   if (p.stoppedAt && !p.paidAt) return { group: "rest", line: "쉬는 이야기" };
   if (p.status === "pictures_review" && photos) return { group: "you", line: "넣고 싶은 사진이 있으세요?", label: "사진 고르러 가기" };
   const yours = YOURS[p.status];
-  if (yours) return { group: "you", line: yours[0], label: yours[1] };
+  if (yours) return { group: "you", line: yours[0], label: yours[1], ok: /_(review|script)$/.test(p.status) };
   if (!p.paidAt && chosen && !p.steps7) return { group: "you", line: "결제하시면 시작해요", label: "결제하기" };
   // a failed hearing is told again by the customer; every other failure is ours to mend
-  if (p.status !== "hearing_failed" && (isWaiting(p.status) || /^(pictures|final|edit)_(making|tim_review)/.test(p.status))) return { group: "making", line: "만들고 있어요" };
+  if (p.status !== "hearing_failed" && (isWaiting(p.status) || /^(pictures|final|edit)_(making|tim_review)/.test(p.status))) return { group: "making", line: "다 되면 알려 드려요" };
   return { group: "you", line: "하시던 이야기예요", label: "이어서 하기" };
 }

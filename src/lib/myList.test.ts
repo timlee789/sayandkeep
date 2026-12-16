@@ -10,11 +10,17 @@ test("a finished video is done, whichever way it was made", () => {
 });
 
 test("what waits for the customer says so and names its button", () => {
-  assert.deepEqual(placeOf(item({ status: "video_customer_review" })), { group: "you", line: "영상이 나왔어요", label: "영상 보러 가기" });
+  assert.deepEqual(placeOf(item({ status: "video_customer_review" })), { group: "you", line: "영상이 나왔어요", label: "영상 보러 가기", ok: true });
   assert.equal(placeOf(item({ status: "reading" })).group, "you");
   assert.equal(placeOf(item({ status: "edit_review", videoKind: "clips" })).label, "편집한 영상 보기");
   assert.equal(placeOf(item({ status: "clips_upload", videoKind: "clips" })).group, "you");
   assert.equal(placeOf(item({ status: "pictures_review" })).label, "그림 보러 가기");
+});
+
+test("확인해 주세요 only where something we made waits for a yes", () => {
+  for (const status of ["video_customer_review", "clips_final_review", "edit_review", "pictures_review", "voice_script"]) assert.equal(placeOf(item({ status })).ok, true, status);
+  for (const status of ["clips_questions", "clips_upload", "reading", "telling"]) assert.ok(!placeOf(item({ status })).ok, status);
+  assert.ok(!placeOf(item({ status: "pictures_review" }), { photos: true }).ok);
 });
 
 test("a story still being told goes on; a failed hearing needs the customer too", () => {
