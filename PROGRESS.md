@@ -22,7 +22,7 @@ Tim은 이 프로젝트를 두 곳에서 Claude와 함께 작업한다.
 
 ## 지금 열려 있는 일
 
-- **AI 운영실 (2026-12-15, 1~4단계 만듦, 배포는 Tim 승인 대기):** 브랜치 `claude/ops-room`(Mac 로컬만, 작업 폴더 `~/Documents/projects/sayandkeep-ops`). 베타(2027-01-02)는 **초대받은 분만**(DEC-058). **주의: 이 브랜치를 배포하기 전에는 Vercel에 `PILOT_CODE`를 다시 넣지 말 것**(지금 main은 가족 링크 `/f/<코드>`도 막힘). 들어 있는 것: 가족 링크·관리 화면 "멈춤" 고침, `/promise`·`/privacy` 문구, `Account.isTest`·`firstLoginAt`(마이그레이션 2개), 매일 숫자 파일과 보고 알림(`src/lib/ops/`), `/api/cron/ops-check`. vault `02_기획/PLAN-AI운영실-v1-2026-12-15.md` Task 5부터.
+- **AI 운영실 (2026-12-15, 1~4단계 배포함):** 베타(2027-01-02)는 **초대받은 분만**(DEC-058). 배포된 것: 시범 코드가 가족 링크 `/f/<코드>`를 막지 않음, 관리 화면 "멈춤" 고침, `/promise`·`/privacy` 문구, `Account.isTest`·`firstLoginAt`, 매일 숫자 파일과 보고 알림(`src/lib/ops/`, 일꾼이 06:30에 Work `_ops/daily/`에 씀), `/api/cron/ops-check`. **다음: Tim이 Vercel에 `PILOT_CODE`를 넣고 다시 배포**, 그다음 vault `02_기획/PLAN-AI운영실-v1-2026-12-15.md` Task 6.
 - **진짜 지우기 + 영상 먼저 고르기 + 이야기 → 영상 연결 (사이트 배포됨 2026-12-15):** main 5cf442d, 마이그레이션 4개 적용됨. Mac 워커도 새 코드로 다시 켬(2026-12-15, 정상). 남은 일: 시험 이야기 하나를 운영에서 실제로 지워 Work·백업·PC 사본까지 없어지는지 보기(Tim이 고름).
 - **네 번째 서비스 "이야기 저장하기"(코드 이름 keep, 설계 이름 "말씀만 하세요") — 모두에게 열림 (2026-12-14):** main a067a9f, Vercel Production `KEEP_OPEN=all`. 첫 화면과 `/new`의 첫 카드(보라색). 운영 DB에 Project 칸 3개(familyHidden·keepPdfKey·keptAt)·FamilyLink 표(c1d6c5f 때). R2 버킷 `sayandkeep-keep`(열쇠 `R2_KEEP_*`는 Vercel Production과 로컬 .env, Preview에는 없음). 다음: Tim 아이폰 시험(첫 화면 [시작하기] → 끝까지 한 편 → 보관함·PDF → 가족 링크를 다른 휴대폰에서). **되돌리기:** 옛 main으로 되돌리지 말 것 — 숨기려면 Vercel `KEEP_OPEN`을 지우고 다시 배포, 아니면 앞으로 고치기. **CSS 모듈(.module.css)은 이 프로젝트에서 동작하지 않음**(next.config의 `*.css` turbopack 규칙) — 색은 globals.css에. Mac 일꾼은 12/13부터 돌던 프로세스 그대로(이 폴더는 a067a9f, 패키지 변경 없음 — 다시 켜져도 괜찮음). 작업 폴더 `~/Documents/projects/sayandkeep-keep`은 다음 고침용으로 남겨 둠. 자세한 것: vault `01_작업기록/2026-12-14_말씀만하세요_만들기.md`.
 - **손님 흐름 문제 목록 (2026-12-13):** 세 서비스 시뮬레이션에서 문제 46개를 찾음. Tim과 하나씩 고치는 중 — 고치기 전에 vault `01_작업기록/2026-12-13_손님흐름_시뮬레이션_문제목록.md`의 번호(A1, B2 …)를 볼 것. 시범 기간이라 고장 고치기 위주, 디자인이 바뀌는 것은 Tim에게 먼저.
@@ -37,6 +37,10 @@ Tim은 이 프로젝트를 두 곳에서 Claude와 함께 작업한다.
 - **브랜치 (2026-12-13 정리):** Mac·GitHub 모두 `main` 하나만 남음. 옛 브랜치는 모두 main에 들어가 있어 지움. 새 작업은 새 브랜치로.
 
 ## 작업 기록 (최신이 위)
+
+### 2026-12-15 · Mac AI 운영실 1~4단계 배포 (Tim 승인)
+- main `ce528ac` 배포, 마이그레이션 2개 적용, 일꾼 다시 켬(19:10). 사이트 주소·문구 확인, 첫 숫자 파일이 운영 DB와 맞음. 되돌릴 지점 `20f2eef`.
+- 내일 확인: 06:30 숫자 파일, Vercel이 `/api/cron/ops-check`를 부르는지(14:15 UTC).
 
 ### 2026-12-15 · Mac AI 운영실 1~4단계 (브랜치 claude/ops-room, 배포 전)
 - 시험 303/303, 빌드 통과, 다른 AI 검토 뒤 4가지 고침. main 코드는 그대로. 남은 일: Tim 배포 승인 → 계획 Task 5.
