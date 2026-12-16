@@ -3,18 +3,17 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { isAdmin, type resolveToken } from "@/lib/access";
 import { Shell } from "@/components/v9/Shell";
-import { ChannelAsk, ConfirmButton, Submit } from "@/components/v9/Client";
+import { ConfirmButton, Submit } from "@/components/v9/Client";
 import { AutoRefresh } from "@/components/v9/Recorder";
 import { collectProgress, MAX_AI_REDOS } from "@/lib/collect";
 import { MAX_FIXING, MAX_PICTURE_FIXES, PICTURE_FIX_CENTS, pictureFixes } from "@/lib/extras";
 import { ExtraBar } from "@/components/v9/ExtraBar";
 import { dollars } from "@/lib/customer";
-import { channelOk } from "@/lib/channel";
 import { customerVoice } from "@/lib/reader";
 import { PART_SCENES, partsOk, pictureParts, picturesUnseen, picturesViewed } from "@/lib/pictures";
 import { fixRunning } from "@/lib/sceneFix";
 import { DIFFERENT_DAYS, KEEP_FILES_DAYS, koWhen as when, PICTURE_HOURS, stillBefore, UNSEEN_FREE_SCENES } from "@/lib/texts";
-import { answerChannel, changeStock, nextStock, okPictures, okPicturesPart, redoPicture, reportDifferent } from "../v9actions";
+import { changeStock, nextStock, okPictures, okPicturesPart, redoPicture, reportDifferent } from "../v9actions";
 import { BackgroundPhoto, WordsSheet } from "./Parts";
 import { SceneFix } from "./SceneFix";
 import { serviceTag } from "@/lib/services";
@@ -305,17 +304,16 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
 
 /**
  * Tim 2026-12-04: the end. The text brings the customer here.
- * Tim 2026-12-16: the video, [휴대폰에 저장하기] and one question — may SayAndKeep use it on its channel. The YouTube words
+ * Tim 2026-12-16: the video and [휴대폰에 저장하기]. (A yes to use it on our own channel is asked by email, not here.) The YouTube words
  * are on their own page (YoutubePage.tsx), made when asked for on 내 영상.
  * "다르게 나왔어요" for 3 days; the video file can be saved here for KEEP_FILES_DAYS.
  */
 export async function DeliveredStage({ token, found, who, exit }: { token: string; found: Found; who: string; exit: string }) {
   const { project } = found;
-  const [pictured, unseen, channel] = await Promise.all([
+  const [pictured, unseen] = await Promise.all([
     db.youtubePack.count({ where: { projectId: project.id } }),
     // DEC-042 D5: the pictures were used by the clock and never opened → up to 3 scenes are fixed free
     picturesUnseen(project.id),
-    channelOk(project.id),
   ]);
   const t = encodeURIComponent(token);
   const sent = project.deliveredAt ?? new Date();
@@ -337,7 +335,6 @@ export async function DeliveredStage({ token, found, who, exit }: { token: strin
       <p className="k-mute" style={{ textAlign: "center", margin: "8px 0 0" }}>
         {date(keepUntil)}까지 저장하실 수 있어요.
       </p>
-      <ChannelAsk on={channel} action={answerChannel.bind(null, token)} />
 
       {stillBefore(differentUntil) && (
         <div className="k-pickd" style={{ marginTop: 22, borderTop: "1px solid #ebe3d4" }}>

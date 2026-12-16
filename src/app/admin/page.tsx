@@ -9,7 +9,6 @@ import TextTodos from "@/components/TextTodos";
 import { CreateProjectForm } from "@/components/AdminForms";
 import { adminBoard, agoText, NEXT_LABEL, PHASES, type BoardRow, type Next } from "@/lib/adminBoard";
 import { dueTexts } from "@/lib/texts";
-import { channelVideos } from "@/lib/channel";
 import { createProject } from "./actions";
 
 /**
@@ -66,12 +65,11 @@ function Customer({ r }: { r: BoardRow }) {
 
 async function Board() {
   after(checkMacAlive); // Tim 2026-12-12: alert Tim's phone when the Mac worker has stopped
-  const [{ rows, timTodo }, texts, templates, newcomers, channel] = await Promise.all([
+  const [{ rows, timTodo }, texts, templates, newcomers] = await Promise.all([
     adminBoard(),
     dueTexts(),
     db.guideTemplate.findMany({ where: { status: "active" }, orderBy: { name: "asc" } }),
     newCustomers(),
-    channelVideos(),
   ]);
   const now = rows.filter((r) => r.kind === "now");
   const old = rows.filter((r) => r.kind === "old");
@@ -122,24 +120,6 @@ async function Board() {
       </section>
 
       <NewCustomers list={newcomers} />
-
-      {/* Tim 2026-12-16: the customers said yes on the finished video's page */}
-      {channel.length > 0 && (
-        <section>
-          <h2 className="mb-1 text-xl font-bold">채널에 올려도 되는 영상 {channel.length}개</h2>
-          <p className="mb-3 text-sm text-stone-500">고객이 SayAndKeep YouTube 채널에 올려도 된다고 허락했어요. 허락을 거두면 여기서 빠지고 알림이 와요.</p>
-          <ul className="space-y-2">
-            {channel.map((v) => (
-              <li key={v.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl bg-white p-4 ring-1 ring-stone-200">
-                <Link href={`/admin/projects/${v.id}`} className="font-mono font-bold underline">{v.code}</Link>
-                <span className="flex-1 font-semibold">{v.topic ?? "영상"}</span>
-                <span className="text-sm text-stone-500">{v.at.toLocaleDateString("ko-KR", { timeZone: "America/New_York", month: "long", day: "numeric" })} 허락</span>
-                <a href={`/api/file/video/${v.id}?dl=1`} className="rounded-lg bg-teal-700 px-3 py-1 text-sm font-semibold text-white">영상 받기</a>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
 
       {ended.length > 0 && (
         <details className="rounded-2xl bg-white p-4 ring-1 ring-stone-200">

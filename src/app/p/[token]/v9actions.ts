@@ -36,7 +36,6 @@ import { runAiJobs } from "@/lib/aiGen";
 import { isLook, lockAndStart, writeCharacter } from "@/lib/look";
 import { isReader, ownVoicePossible, readerOf } from "@/lib/reader";
 import { youtubeLink } from "@/lib/youtubeLink";
-import { setChannelOk } from "@/lib/channel";
 import { VOICES, voiceOf } from "@/lib/voices";
 import { NARRATOR, ONE_STEP_MAX_SEC, oneStep } from "@/lib/oneStep";
 import { scriptReadDone } from "@/lib/scriptRead";
@@ -370,13 +369,6 @@ export async function saveYoutubeLink(token: string, formData: FormData) {
 export async function clearYoutubeLink(token: string) {
   const { project } = await ctx(token, "delivered", "done", "video_comment");
   await db.project.update({ where: { id: project.id }, data: { youtubeUrl: null, youtubeAt: null } });
-  refresh();
-}
-
-/** The tick on the finished page: may SayAndKeep put this video on its own YouTube channel (lib/channel.ts). */
-export async function answerChannel(token: string, value: boolean) {
-  const { project, participant } = await ctx(token, "delivered", "done");
-  await setChannelOk(project.id, participant.id, value === true);
   refresh();
 }
 

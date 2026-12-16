@@ -176,11 +176,6 @@ body {
 .k .k-sum { border: 1px solid var(--line); border-radius: 18px; padding: 12px 14px; margin-top: 10px; background: #fff; }
 
 .k .k-checkrow { display: flex; gap: 12px; align-items: flex-start; border: 2px solid var(--line); border-radius: 18px; padding: 14px; margin-top: 14px; background: #fff; font-weight: 700; font-size: calc(var(--fs) * .82); }
-.k .k-checkrow small { display: block; margin-top: 4px; font-size: calc(var(--fs) * .78); font-weight: 400; color: var(--mute); }
-.k .k-channel { margin-top: 22px; }
-.k .k-channel .k-checkrow { margin-top: 0; cursor: pointer; }
-.k .k-channel .k-checkrow:has(input:checked) { border-color: var(--teal); }
-.k .k-channel > p { margin: 8px 4px 0; }
 .k .k-checkrow input { width: 28px; height: 28px; flex: none; margin-top: 2px; accent-color: var(--teal); }
 .k .k-scene { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 12px 0; border-bottom: 1px solid #e7e5e4; }
 .k .k-scene b { font-size: calc(var(--fs) * .75); color: var(--teal); }
