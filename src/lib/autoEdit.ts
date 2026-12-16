@@ -14,14 +14,16 @@ import sharp from "sharp";
 import { CARD_BOX, CARD_PX, LAYOUT_C, cardMaskPng, cardShadowPng, subtitlePng, subtitleScreens, talkOf, talkTimeline } from "./talking";
 import { MOOD_CHANGE_SEC, moodClip, type MoodClip } from "./mood";
 import { scenarioMood } from "./moodPick";
+import { loudness, speechEdges } from "./pauses";
+import { captionScreens, sceneSeconds, zoompan } from "./pictureVideo";
 
 /**
  * DEC-008: by default the site edits the video itself ("AI 자동 편집"); editing
  * in DaVinci Resolve is an option (then only the production package is used).
  *
- * Each scene becomes a 1920×1080 clip: the picture (slow zoom) or video clip,
+ * Each scene becomes a 1920×1080 clip: the picture (always moving, pictureVideo.ts) or video clip,
  * the narration (Typecast / the customer's own voice / a real voice clip),
- * a caption, and a short fade. Title cards are drawn from the scene text.
+ * captions, and a short fade. Title cards are drawn from the scene text.
  * The clips are joined into one MP4. Needs ffmpeg on the server.
  */
 
@@ -70,8 +72,7 @@ function titleCard(text: string) {
   );
 }
 
-function caption(text: string) {
-  const lines = wrap(text, 26).slice(0, 3);
+function caption(lines: string[]) {
   const size = 54;
   const lh = size * 1.4;
   const boxH = lines.length * lh + 40;
@@ -133,6 +134,27 @@ async function joinScenes(segments: string[], durs: number[], out: string) {
     "-r", String(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
     "-c:a", "aac", "-ac", "2", "-ar", "48000", "-movflags", "+faststart", out,
   ], { maxBuffer: 1 << 24 });
+}
+
+/**
+ * A clip for a scene longer than itself: a little slower (at most 1.25 times), then again from its start with a soft
+ * join — before, it jumped back to its first picture.
+ */
+async function longerClip(file: string, sec: number, out: string) {
+  const own = await duration(file);
+  if (!own || own >= sec) return file;
+  const slow = Math.min(1.25, (sec + 0.1) / own);
+  const L = own * slow;
+  const F = Math.min(CROSSFADE_SEC, L / 4);
+  const n = Math.max(1, Math.ceil((sec - F) / (L - F)));
+  const parts = [`[0:v]setpts=PTS*${slow.toFixed(4)},fps=${FPS},scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,split=${n}${Array.from({ length: n }, (_, k) => `[c${k}]`).join("")}`];
+  let v = "c0";
+  for (let k = 1; k < n; k++) {
+    parts.push(`[${v}][c${k}]xfade=transition=fade:duration=${F.toFixed(3)}:offset=${(k * (L - F) - 1 / FPS).toFixed(3)}[j${k}]`);
+    v = `j${k}`;
+  }
+  await run(FFMPEG, ["-y", "-v", "error", "-i", file, "-filter_complex", parts.join(";"), "-map", `[${v}]`, "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", out], { maxBuffer: 1 << 24 });
+  return out;
 }
 
 /** Tim 2026-12-04: after each lip-sync piece the face eases back to the card photo (every piece starts from it). */
@@ -573,10 +595,14 @@ export async function renderAutoVideo(projectId: string) {
         }
       }
       const audioSec = audio ? await duration(audio) : 0;
+      // 이야기 그림 영상 (Tim 2026-12-16): the silence around the words is left out, so the next cut follows at once
+      const edges = audio && !talking ? (speechEdges(await loudness(audio)) ?? { start: 0, end: audioSec }) : null;
       // ② the scene lasts as long as the customer's reading (else the talking face freezes on its last frame)
       const dur = takeMode
         ? tl!.scenes[i].dur
-        : talkKit && audio && s.choice !== "title_card" ? Math.max(audioSec + 0.8, 2.5) : Math.max(s.durationSec, audioSec + 0.8, 2.5);
+        : !talking
+          ? sceneSeconds({ planned: s.durationSec, voice: edges ? edges.end - edges.start : 0, card: s.choice === "title_card" })
+          : audio && s.choice !== "title_card" ? Math.max(audioSec + 0.8, 2.5) : Math.max(s.durationSec, audioSec + 0.8, 2.5);
       const first = i === 0;
       const lastScene = i === p.rows.length - 1;
       const len = dur + (lastScene ? 0 : CROSSFADE_SEC); // the tail the next scene fades in over
@@ -592,7 +618,7 @@ export async function renderAutoVideo(projectId: string) {
         .find(Boolean);
       if (s.choice === "title_card") {
         visual = path.join(dir, `title${i}.png`);
-        await writeFile(visual, titleCard(cardText(s.visual, i === 0 ? title || project.topic || "" : "")));
+        await writeFile(visual, titleCard(cardText(s.visual, i === 0 || !talking ? title || project.topic || "" : "")));
         still = true;
       } else if (s.choice === "customer_media" && media) {
         visual = await localPath(media.filePath);
@@ -604,6 +630,9 @@ export async function renderAutoVideo(projectId: string) {
       } else if (r.latestVisual && r.latestVisual.status === "ok") {
         visual = await localPath(r.latestVisual.filePath);
         isVideo = r.latestVisual.mime.startsWith("video/");
+      } else if (!mood) {
+        // never a video without one of its pictures (Tim 2026-12-16): it stops and Tim is told (timAlert)
+        throw new Error(`장면 ${i + 1}: 그림이 없어요`);
       } else {
         visual = path.join(dir, `missing${i}.png`);
         await writeFile(visual, titleCard(`장면 ${i + 1}`));
@@ -640,25 +669,32 @@ export async function renderAutoVideo(projectId: string) {
         segments.push(seg);
         continue;
       }
-      const cap = path.join(dir, `cap${i}.png`);
-      await writeFile(cap, words ? caption(words) : png(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"></svg>`));
+      const caps: { file: string; from: number; to: number }[] = [];
+      for (const [k, sc] of captionScreens(words, dur).entries()) {
+        const file = path.join(dir, `cap${i}_${k}.png`);
+        await writeFile(file, caption(sc.lines));
+        caps.push({ file, from: sc.from, to: sc.to });
+      }
+      if (isVideo) visual = await longerClip(visual, len, path.join(dir, `long${i}.mp4`));
 
       const frames = Math.ceil(len * FPS);
       const cover = `scale=${W * 2}:${H * 2}:force_original_aspect_ratio=increase,crop=${W * 2}:${H * 2}`;
       const base = isVideo
-        ? `[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS},setsar=1[bg]`
+        ? `[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS},setsar=1[c0]`
         : still
-          ? `[0:v]scale=${W}:${H},fps=${FPS},setsar=1[bg]`
-          : `[0:v]${cover},zoompan=z='min(zoom+0.0007,1.12)':d=${frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${W}x${H}:fps=${FPS},setsar=1[bg]`;
+          ? `[0:v]scale=${W}:${H},fps=${FPS},setsar=1[c0]`
+          : `[0:v]${cover},${zoompan(i, len, frames, W, H, FPS)},setsar=1[c0]`;
       const filter = [
         base,
-        `[bg][1:v]overlay=0:0,${blackFades(len, first, lastScene)}format=yuv420p[v]`,
-        `[2:a]aresample=48000,apad,atrim=0:${len.toFixed(2)}[a]`,
+        // the last caption stays while the next scene fades in over it
+        ...caps.map((c, k) => `[c${k}][${2 + k}:v]overlay=0:0:enable='gte(t,${c.from})${k < caps.length - 1 ? `*lt(t,${c.to})` : ""}'[c${k + 1}]`),
+        `[c${caps.length}]${blackFades(len, first, lastScene)}format=yuv420p[v]`,
+        `[1:a]${edges ? `atrim=${edges.start.toFixed(3)}:${edges.end.toFixed(3)},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.02,` : ""}aresample=48000,apad,atrim=0:${len.toFixed(2)}[a]`,
       ].join(";");
       const inputs = [
         ...(isVideo ? ["-stream_loop", "-1", "-i", visual] : still ? ["-loop", "1", "-i", visual] : ["-i", visual]),
-        "-loop", "1", "-i", cap,
         ...(audio ? ["-i", audio] : ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]),
+        ...caps.flatMap((c) => ["-loop", "1", "-i", c.file]),
       ];
       await run(FFMPEG, [
         "-y", "-v", "error", ...inputs,

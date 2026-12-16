@@ -105,6 +105,15 @@ test("a real voice with its place is still cut and played", async () => {
   assert.ok((done.detail as { seconds: number }).seconds < 8, JSON.stringify(done.detail));
 });
 
+test("a scene without its picture stops the video: never a card with its number instead", async () => {
+  const s = await story("video_rendering", { clip: [2, 5] });
+  await db.scene.update({ where: { id: s.scene }, data: { method: "ai_image", choice: "ai_image" } });
+  await autoEdit.renderAutoVideo(s.id);
+  assert.equal(await statusOf(s.id), "video_failed");
+  const e = await db.event.findFirstOrThrow({ where: { projectId: s.id, type: "video_failed" } });
+  assert.match(JSON.stringify(e.detail), /장면 1: 그림이 없어요/);
+});
+
 test("realVoice: the part, none, or a stop", () => {
   const s = { order: 2, sound: "original", originalTellingId: "t", originalQuote: "말", clipTellingId: "t", clipStartSec: 1, clipEndSec: 2 } as Parameters<typeof autoEdit.realVoice>[0];
   const t = [{ id: "t", audioPath: "a/b.m4a" }];

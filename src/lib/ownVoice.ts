@@ -12,6 +12,7 @@ import { blockInfo } from "./readBlocks";
 import { customerVoice } from "./reader";
 import { addAsset, maybeReady } from "./collect";
 import { norm } from "./draft";
+import { loudness, snapCut, snapEnd, snapStart } from "./pauses";
 
 /**
  * DEC-042 D2: the customer's own voice, cut per scene (Mac worker: ffmpeg).
@@ -106,24 +107,28 @@ export function findText(text: string, heard: Ch[]): { from: number; to: number;
   return { from, to, score: found / n };
 }
 
-/** Where one scene's words are in a whole recording, with a little room before and after (not into the next words). */
-export function clipOf(text: string, heard: Ch[], dur: number) {
+/**
+ * Where one scene's words are in a whole recording, with a little room before and after (not into the next words).
+ * With the recording's loudness (pauses.ts) the cuts go into the real pauses: the word times come up to 0.4 s late.
+ */
+export function clipOf(text: string, heard: Ch[], dur: number, levels: number[] = []) {
   const f = findText(text, heard);
   if (!f) return null;
   const s0 = heard[f.from].t0;
   const e0 = heard[f.to].t1;
   const before = f.from > 0 ? heard[f.from - 1].t1 : 0;
   const after = f.to < heard.length - 1 ? heard[f.to + 1].t0 : dur;
-  const s = Math.max(0, s0 - Math.min(0.25, Math.max(0, s0 - before) / 2));
-  const e = Math.min(dur || e0 + 0.4, e0 + Math.min(0.4, Math.max(0, after - e0) / 2));
-  return { s, e, score: f.score };
+  const s = snapStart(levels, s0) ?? Math.max(0, s0 - Math.min(0.25, Math.max(0, s0 - before) / 2));
+  const e = snapEnd(levels, e0) ?? Math.min(dur || e0 + 0.4, e0 + Math.min(0.4, Math.max(0, after - e0) / 2));
+  // a very short piece whose two ends fell into one pause: as the word times say
+  return e - s >= Math.min(0.3, (e0 - s0) / 2) ? { s, e, score: f.score } : { s: s0, e: e0, score: f.score };
 }
 
 /**
  * The borders of the scenes in one block recording. Every piece follows the last, so nothing is lost.
  * By word times when every scene is found in order; otherwise by the length of each scene's words.
  */
-export function splitBlock(texts: string[], words: Word[] | null, dur: number): { s: number; e: number; score: number | null }[] {
+export function splitBlock(texts: string[], words: Word[] | null, dur: number, levels: number[] = []): { s: number; e: number; score: number | null }[] {
   const first = words?.length ? Math.max(0, words[0].s - 0.3) : 0;
   const last = words?.length ? Math.min(dur || Infinity, words[words.length - 1].e + 0.6) : dur;
   const start = Math.min(first, Math.max(0, last - 0.5));
@@ -138,7 +143,8 @@ export function splitBlock(texts: string[], words: Word[] | null, dur: number): 
     for (let k = 1; k < texts.length; k++) {
       const a = heard[found[k - 1]!.to].t1;
       const b = heard[found[k]!.from].t0;
-      cuts.push(a <= b ? (a + b) / 2 : b);
+      const c = snapCut(levels, b);
+      cuts.push(c !== null && c > (cuts[k - 2] ?? start) + 0.3 ? c : a <= b ? (a + b) / 2 : b);
     }
   } else {
     const sizes = texts.map((t) => Math.max(1, letters(t).length));
@@ -248,7 +254,7 @@ export async function cutVoice(projectId: string, hear: typeof wordTimes = wordT
       const src = await localPath(b.filePath);
       const dur = await seconds(src);
       const words = info.words?.length ? info.words : ((await wordTimesLogged(projectId, await readFile(src), b.mime, dur, hear))?.words ?? null);
-      const parts = splitBlock(scenes.map((s) => readLine(s!)), words, dur);
+      const parts = splitBlock(scenes.map((s) => readLine(s!)), words, dur, await loudness(src));
       for (const [k, s] of scenes.entries()) {
         const out = path.join(dir, `b${b.blockNo}_${k}.m4a`);
         await cutAudio(src, parts[k].s, parts[k].e, out);
@@ -273,12 +279,12 @@ export async function cutVoice(projectId: string, hear: typeof wordTimes = wordT
         (((own || reads.length > 0) && readLine(s)) || (s.sound === "original" && s.originalTellingId && s.originalQuote?.trim() && s.clipTellingId !== s.originalTellingId)),
     );
     if (want.length) {
-      const heard = new Map<string, { ch: Ch[]; dur: number; src: string }>();
+      const heard = new Map<string, { ch: Ch[]; dur: number; src: string; levels: number[] }>();
       for (const r of reads) {
         const src = await localPath(r.audioPath);
         const dur = await seconds(src);
         const wt = await wordTimesLogged(projectId, await readFile(src), r.audioMime, dur, hear);
-        if (wt?.words.length) heard.set(`read:${r.id}`, { ch: heardChars(wt.words), dur, src });
+        if (wt?.words.length) heard.set(`read:${r.id}`, { ch: heardChars(wt.words), dur, src, levels: await loudness(src) });
       }
       const tellings = await db.telling.findMany({ where: { projectId, audioPath: { not: null } }, orderBy: { createdAt: "asc" } });
       for (const t of tellings) {
@@ -286,7 +292,7 @@ export async function cutVoice(projectId: string, hear: typeof wordTimes = wordT
         const src = await localPath(t.audioPath!);
         const dur = await seconds(src);
         const wt = await wordTimesLogged(projectId, await readFile(src), t.audioMime ?? "audio/webm", dur, hear);
-        if (wt?.words.length) heard.set(t.id, { ch: heardChars(wt.words), dur, src });
+        if (wt?.words.length) heard.set(t.id, { ch: heardChars(wt.words), dur, src, levels: await loudness(src) });
       }
       let unheard = 0;
       for (const s of want) {
@@ -300,7 +306,7 @@ export async function cutVoice(projectId: string, hear: typeof wordTimes = wordT
         let best: { id: string; s: number; e: number; score: number } | null = null;
         for (const id of pool) {
           const h = heard.get(id);
-          const c = h && clipOf(quote, h.ch, h.dur);
+          const c = h && clipOf(quote, h.ch, h.dur, h.levels);
           if (c && (!best || c.score > best.score)) best = { id, ...c };
         }
         if (!best || best.score < OWN_MIN) {
