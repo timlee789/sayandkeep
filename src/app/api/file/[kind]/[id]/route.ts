@@ -65,7 +65,8 @@ export async function GET(request: Request, ctx: RouteContext<"/api/file/[kind]/
     if (allowed && found?.participant.role !== "subject") allowed = false;
   }
   // Tim 2026-12-11: 내 영상 — the logged-in customer plays and downloads their own finished video from the list
-  if (!allowed && kind === "video") {
+  // Tim 2026-12-16: and sees its picture there (thumb, or editthumb for ③ 영상 편집)
+  if (!allowed && (kind === "video" || kind === "thumb" || kind === "editthumb")) {
     const a = await currentAccount();
     if (a) allowed = (await db.project.findUnique({ where: { id: file.projectId }, select: { accountId: true } }))?.accountId === a.id;
   }

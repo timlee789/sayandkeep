@@ -29,6 +29,7 @@ export async function Shell({
   foot,
   map,
   service,
+  mine = false,
   children,
 }: {
   who: string;
@@ -39,6 +40,8 @@ export async function Shell({
   map?: MapInfo;
   banner?: ReactNode;
   foot?: ReactNode;
+  /** This is 내 영상 itself: no link to it at the top, and its name is the page's heading (Tim 2026-12-16). */
+  mine?: boolean;
   children: ReactNode;
 }) {
   // DEC-045: a 7-step story shows its steps as rows around the screen instead of the 4-step map
@@ -67,9 +70,11 @@ export async function Shell({
             <Link className="k-home" href="/?home=1">
               <Icon name="home" /> 홈
             </Link>
-            <Suspense fallback={null}>
-              <MyVideosLink />
-            </Suspense>
+            {!mine && (
+              <Suspense fallback={null}>
+                <MyVideosLink />
+              </Suspense>
+            )}
             <HelpButton phone={helpPhone()} email={helpEmail()} later={step >= 0} />
           </span>
         </div>
@@ -86,7 +91,7 @@ export async function Shell({
           <div className="k-top">
             <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
               {backButton}
-              <span className="k-who">{who}</span>
+              {mine ? <h1 className="k-who mv-h">{who}</h1> : <span className="k-who">{who}</span>}
             </span>
           </div>
         )}
