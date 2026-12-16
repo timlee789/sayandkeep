@@ -841,10 +841,19 @@ html.sk-big .H[data-k] { font-size: 24px; }
 /* Tim 2026-12-15: no big picture on the home cards — two drawn icons (HvArt.tsx), the same size on both cards */
 .H .hv-art { display: flex; justify-content: center; align-items: center; gap: 1.4em; padding: 1.1em 0; border-radius: 14px; background: var(--c-l); color: var(--c); }
 .H .hv-art svg { width: 3.6em; height: 3.6em; flex: none; }
-/* Tim 2026-12-15: what the service does, numbered, under the icons */
-.H .hv-what { margin: 14px 0 0; padding: 0; list-style: none; counter-reset: hv-what; display: grid; gap: 6px; font-size: .95em; line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; }
-.H .hv-what li { counter-increment: hv-what; display: grid; grid-template-columns: 1.6em 1fr; align-items: baseline; }
-.H .hv-what li::before { content: counter(hv-what) "."; font-weight: 800; color: var(--c); }
+.H .hv-say { margin: 14px 0 0; font-size: 1.05em; line-height: 1.5; }
+/* 이야기를 영상으로 (Tim 2026-12-16): one card, the three videos inside, each on its own light colour */
+.H .hv-svc.video { --c: #0F4C45; --c-d: #0A3832; }
+.H .hv-mk { list-style: none; margin: 0; display: grid; gap: 14px; }
+.H .hv-mk .hv-svc { background: var(--c-l); border-radius: 16px; padding: 14px; box-shadow: none; }
+.H .hv-mk h3 { margin: 0 0 10px; font-size: 1.08em; font-weight: 800; line-height: 1.35; color: var(--c-d); }
+.H .hv-mk-row { display: grid; grid-template-columns: minmax(0, 46%) minmax(0, 1fr); gap: 12px; align-items: start; }
+.H .hv-mk-row p { margin: 0; font-size: .86em; line-height: 1.5; overflow-wrap: anywhere; }
+.H .hv-mk .hv-vimg { padding-top: 56.25%; }
+.H .hv-mk .hv-art { gap: 14%; padding: 0; aspect-ratio: 16 / 9; border-radius: 10px; background: rgba(255,255,255,.7); }
+.H .hv-mk .hv-art svg { width: 32%; height: auto; }
+.H .hv-mk .hv-vlen { font-size: max(16px, .74em); }
+.H .hv-mk .hv-start { margin-top: 12px; min-height: 56px; }
 .H .hv-head { display: grid; grid-template-columns: 2.67em 1fr; gap: 14px; align-items: center; background: var(--c); color: #fff; padding: 16px 18px; }
 .H .hv-ic { width: 2.67em; height: 2.67em; border-radius: 16px; background: rgba(255,255,255,.16); display: grid; place-items: center; }
 .H .hv-ic svg { width: 1.5em; height: 1.5em; }

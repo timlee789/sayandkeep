@@ -50,7 +50,7 @@ function Svg({ children, className }: { children: ReactNode; className?: string 
   );
 }
 
-/** Under 이야기 저장하기 (home and /new): the two videos a kept story can become. The sample opens by its picture; [만들기] picks the video first (/api/choose → /video). */
+/** Under 이야기 저장하기 on /new: the two videos a kept story can become. The sample opens by its picture; [만들기] picks the video first (/api/choose → /video). */
 export function KeepVideos() {
   return (
     <section className="hv-vids" aria-labelledby="hv-vids-h">
@@ -93,41 +93,63 @@ export function KeepVideos() {
   );
 }
 
+/** The names on the home card, where they differ from the service's own name (Tim 2026-12-16). */
+const HOME_NAME: Partial<Record<ServiceId, string>> = { clips: "내가 찍은 영상 편집하기" };
+
+/**
+ * Tim 2026-12-16: two cards — 이야기 저장하기 (the recording kept as sound and writing) and 이야기를 영상으로 (the three
+ * videos, each the same: name, sample picture, what it is made of, [만들기]).
+ */
 export function ServiceMenu({ id = "services" }: { id?: string }) {
   return (
-    <ol id={id} className="hv-menu" aria-label="영상 고르기">
-      {/* Tim 2026-12-14: 말씀만 하세요 is the first card (still behind its switch until KEEP_OPEN=all) */}
-      <KeepCard openForAll={keepOpenForAll()} variant="home">
-        <KeepVideos />
-      </KeepCard>
-      {/* Tim 2026-12-14: the picture video and the talking video are made from a kept story: they sit under 이야기 저장하기 */}
-      {SERVICES.filter((s) => s.id === "clips").map((s) => {
-        const look = LOOK[s.id];
-        return (
-          <li key={s.id} className={`hv-svc ${s.id}`}>
-            <div className="hv-head">
-              <span className="hv-ic">
-                <Svg>{look.icon}</Svg>
-              </span>
-              <div>
-                <h2>{s.name}</h2>
-              </div>
-            </div>
-            <div className="hv-body">
-              <ClipsArt />
-              {/* Tim 2026-12-15: the line under the name, said a little more fully under the icons */}
-              <ol className="hv-what">
-                <li>찍어 두신 영상에서 좋은 장면만 고르기</li>
-                <li>배경 음악 넣기</li>
-                <li>영상 설명 넣기 (원하시면 내 목소리로)</li>
-              </ol>
-              <a className="hv-start" href={`/api/choose?service=${s.id}`}>
-                시작하기
-              </a>
-            </div>
-          </li>
-        );
-      })}
+    <ol id={id} className="hv-menu" aria-label="서비스 고르기">
+      {/* still behind its switch until KEEP_OPEN=all */}
+      <KeepCard openForAll={keepOpenForAll()} variant="home" />
+      <li className="hv-svc video">
+        <div className="hv-head">
+          <span className="hv-ic">
+            <Svg>
+              <rect x="3" y="6" width="13" height="12" rx="2" />
+              <path d="M16 10l5-3v10l-5-3" />
+            </Svg>
+          </span>
+          <div>
+            <h2>이야기를 영상으로</h2>
+          </div>
+        </div>
+        <ul className="hv-body hv-mk">
+          {SERVICES.map((s) => {
+            const look = LOOK[s.id];
+            const name = HOME_NAME[s.id] ?? s.name;
+            const yt = sampleYoutube(s.id);
+            return (
+              <li key={s.id} className={`hv-svc ${s.id}`}>
+                <h3>{name}</h3>
+                <div className="hv-mk-row">
+                  {s.sample || yt ? (
+                    <SamplePop name={name} youtube={yt} video={s.sample?.video ?? null} poster={s.sample?.img} className="hv-vthumb" label={`${name} 견본 보기`}>
+                      <span className="hv-vimg" aria-hidden>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        {s.sample?.img && <img src={s.sample.img} alt="" />}
+                        <svg viewBox="0 0 24 24">
+                          <path d="M7 5l12 7-12 7z" />
+                        </svg>
+                      </span>
+                      <span className="hv-vlen">견본 · {look.length}</span>
+                    </SamplePop>
+                  ) : (
+                    <ClipsArt />
+                  )}
+                  <p>{s.makeup}</p>
+                </div>
+                <a className="hv-start" href={`/api/choose?service=${s.id}`} aria-label={`${name} 만들기`}>
+                  만들기
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+      </li>
     </ol>
   );
 }

@@ -20,20 +20,17 @@ function Svg({ children }: { children: ReactNode }) {
   );
 }
 
-/** 이야기 저장하기: a microphone and a tape recorder. */
+/** 이야기 저장하기: a microphone and a written page (Tim 2026-12-16: kept as sound and as writing). */
 export function KeepArt() {
   return (
-    <Art label="마이크와 녹음기. 말씀하신 목소리를 그대로 간직하고, 이야기를 글로 받아 적어 드려요.">
+    <Art label="마이크와 글이 적힌 종이">
       <Svg>
         <rect x="18" y="5" width="12" height="23" rx="6" />
         <path d="M11 22a13 13 0 0 0 26 0M24 35v7M17 42h14" />
       </Svg>
       <Svg>
-        <path d="M17 13V8h14v5" />
-        <rect x="5" y="13" width="38" height="27" rx="4" />
-        <circle cx="16" cy="25" r="5" />
-        <circle cx="32" cy="25" r="5" />
-        <path d="M16 30h16M21 35.5h6" />
+        <path d="M10 5h20l9 9v29H10z" />
+        <path d="M30 5v9h9M17 22h15M17 29h15M17 36h9" />
       </Svg>
     </Art>
   );

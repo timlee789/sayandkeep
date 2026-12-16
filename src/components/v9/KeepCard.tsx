@@ -60,11 +60,12 @@ export function KeepCard({ openForAll, variant, children }: { openForAll: boolea
       </div>
       <div className="hv-body">
         <KeepArt />
-        {/* Tim 2026-12-15: what it does, under the icons (the line under the name, 가져오실 것 and the free line went; free is in the price box) */}
-        <ol className="hv-what">
-          <li>내 이야기를 소리로 저장</li>
-          <li>음성을 글로 바꿔 저장</li>
-        </ol>
+        {/* Tim 2026-12-16: one plain sentence — the recording is kept as sound and as writing */}
+        <p className="hv-say">
+          녹음한 이야기를
+          <br />
+          음성과 글로 저장해 드려요.
+        </p>
         <a className="hv-start" href="/api/keep/start">
           시작하기
         </a>
