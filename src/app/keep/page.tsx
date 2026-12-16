@@ -7,7 +7,7 @@ import { currentAccountOnce } from "@/lib/customer";
 import { keepTitles, type KeepItem, type KeepTitle } from "@/lib/keep/access";
 import { familyLinkFor, familyUrl } from "@/lib/keep/family";
 import { KEEP, KEPT, keptMeta } from "@/lib/keep/rules";
-import { keepInProgress, keepUsage } from "@/lib/keep/story";
+import { keepOpen, keepUsage } from "@/lib/keep/story";
 import { nextPartNo } from "@/lib/keep/series";
 import { keepVideoState, videosMadeFrom } from "@/lib/keep/toVideo";
 import { hideKeep, keepNextPartById, renameKeepForm, renewFamily, setFamilyHidden } from "./actions";
@@ -21,13 +21,16 @@ async function KeepInner({ full }: { full: boolean }) {
   const a = await currentAccountOnce();
   if (!a) redirect("/start");
   // the family address is made while the page is drawn: the share sheet must open inside the tap, with no waiting before it
-  const [titles, usage, open, code] = await Promise.all([keepTitles(a.id, { forFamily: false }), keepUsage(a.id), keepInProgress(a.id), familyLinkFor(a.id)]);
+  const [titles, usage, all, code] = await Promise.all([keepTitles(a.id, { forFamily: false }), keepUsage(a.id), keepOpen(a.id), familyLinkFor(a.id)]);
   const link = familyUrl(code);
+  // a story begun with nothing recorded is not one in progress (Tim 2026-12-16); an empty 2편/3편 still shows in its title
+  const open = all.filter((x) => !x.empty || x.part);
+  const isOpen = (id: string) => open.some((o) => o.id === id);
   // a title is on the shelf once a part of it is kept; the part being told shows inside its title
   const shown = titles
-    .map((t) => ({ ...t, parts: t.parts.filter((x) => x.status === KEPT || x.id === open?.id) }))
+    .map((t) => ({ ...t, parts: t.parts.filter((x) => x.status === KEPT || isOpen(x.id)) }))
     .filter((t) => t.parts.some((x) => x.status === KEPT));
-  const openInTitle = shown.some((t) => t.parts.some((x) => x.id === open?.id));
+  const alone = open.filter((o) => !shown.some((t) => t.parts.some((x) => x.id === o.id)));
   return (
     <Shell who="내 이야기 보관함" back="/my" service={serviceTag({ service: KEEP })}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
@@ -37,11 +40,13 @@ async function KeepInner({ full }: { full: boolean }) {
         </span>
       </div>
       {full && <p className="k-warn">이번 달은 {usage.limit}개를 다 쓰셨어요. 다음 달 1일에 다시 하실 수 있어요.</p>}
-      {open && !openInTitle && <GoOn id={open.id} counted />}
-      {shown.map((t) => (
-        <Title key={t.rootId} t={t} accountId={a.id} busy={!!open} />
+      {alone.map((o) => (
+        <GoOn key={o.id} id={o.id} counted note={alone.length > 1 ? keptMeta({ keptAt: o.begun, seconds: o.seconds }) : undefined} />
       ))}
-      {!shown.length && !open && <p className="k-mute" style={{ marginTop: 12 }}>아직 간직한 이야기가 없어요.</p>}
+      {shown.map((t) => (
+        <Title key={t.rootId} t={t} accountId={a.id} busy={open.some((o) => !o.empty)} />
+      ))}
+      {!shown.length && !open.length && <p className="k-mute" style={{ marginTop: 12 }}>아직 간직한 이야기가 없어요.</p>}
       {shown.length > 0 && (
         <a className="k-btn k-white" href="/api/keep/book" style={{ marginTop: 16 }}>
           모든 이야기를 한 권으로 받기 (PDF)
@@ -69,11 +74,11 @@ async function KeepInner({ full }: { full: boolean }) {
 }
 
 /** The story being told: back to its recording screen, or erase it. `counted`: a story of its own (a later part is not counted in the month). */
-function GoOn({ id, counted = false }: { id: string; counted?: boolean }) {
+function GoOn({ id, counted = false, note }: { id: string; counted?: boolean; note?: string }) {
   return (
     <>
-      <a className="k-btn k-primary" href="/api/keep/start" style={{ marginTop: 12 }}>
-        이어서 하기
+      <a className="k-btn k-primary" href={`/api/keep/start?id=${id}`} style={{ marginTop: 12 }}>
+        이어서 하기{note && ` (${note})`}
       </a>
       <ConfirmButton
         className="k-kcard-del"

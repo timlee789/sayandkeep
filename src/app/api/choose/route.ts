@@ -3,7 +3,7 @@ import { currentAccount, startDraft } from "@/lib/customer";
 import { asKind, CHOICE_COOKIE } from "@/lib/price";
 import { serviceOf, voiceFor } from "@/lib/services";
 import { asVideoChoice } from "@/lib/keep/choose";
-import { videoPath } from "@/lib/keep/pick";
+import { videoEntry } from "@/lib/keep/pick";
 import { KEEP_COOKIE } from "@/lib/keep/story";
 
 /**
@@ -20,9 +20,9 @@ export async function GET(req: NextRequest) {
   const sec = 180;
   // DEC-045: a new story opens at 1 대본 작성 (no payment first); one is still being written → /new asks first
   const account = await currentAccount();
-  // Tim 2026-12-15: the picture video and the talking video are made from a kept story → that video's list of stories
+  // Tim 2026-12-15: the picture video and the talking video are made from a kept story → the recording, or that video's list of stories
   const video = asVideoChoice(req.nextUrl.searchParams.get("service"), req.nextUrl.searchParams.get("kind"));
-  if (account && video) return NextResponse.redirect(new URL(videoPath(video), req.url), 303);
+  if (account && video) return NextResponse.redirect(new URL(await videoEntry(account.id, video), req.url), 303);
   if (account) return NextResponse.redirect(new URL((await startDraft(account.id, kind, service?.id)) ?? (service ? `/new?service=${service.id}` : "/new"), req.url), 303);
   const res = NextResponse.redirect(new URL("/start", req.url), 303);
   res.cookies.set(CHOICE_COOKIE, [kind, sec, service?.id ?? "", voice ?? ""].join(":"), { httpOnly: true, sameSite: "lax", path: "/", maxAge: 24 * 3600 });

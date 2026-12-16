@@ -8,13 +8,14 @@ import { readingText, storySeconds } from "@/lib/story";
 import { familyLinkFor, familyUrl } from "@/lib/keep/family";
 import { nextPartNo, seriesRoot } from "@/lib/keep/series";
 import { KEEP_STORY_MAX_SEC, KEEP_TAKE_MAX_SEC, KEPT } from "@/lib/keep/rules";
-import { keepInProgress } from "@/lib/keep/story";
+import { keepOpen } from "@/lib/keep/story";
 import { backTelling, backUnclear, dropLastStory, tryAgain } from "../v9actions";
 import { keepDoneTelling, keepNextPart, keepSaveText } from "../keepActions";
 import { TextStage } from "./TextReview";
 import { EditText } from "./EditText";
 import { serviceOf, serviceTag } from "@/lib/services";
 import { asVideoChoice } from "@/lib/keep/choose";
+import { videoEntry, videoPath } from "@/lib/keep/pick";
 import { keepVideoState } from "@/lib/keep/toVideo";
 import { KeepVideoButtons, KeepVideoPick } from "@/app/keep/KeepVideoButtons";
 
@@ -36,9 +37,12 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
   const who = `${participant.name && participant.name !== "고객" ? `${participant.name}님의` : "나의"} 이야기`;
 
   const status = project.status;
+  // told for a video picked first: until it is kept, the screens carry that video's name and colour (Tim 2026-12-16)
+  const want = asVideoChoice(project.wantVideo);
+  const tag = serviceTag(want && status !== KEPT ? { service: want } : project);
   if (status !== "telling") {
     const frame = (children: React.ReactNode, back: Back = "/keep") => (
-      <Shell who={who} service={serviceTag(found.project)} back={back}>
+      <Shell who={who} service={tag} back={back}>
         {children}
       </Shell>
     );
@@ -88,7 +92,7 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
       const partNo = project.keepPart ?? 1;
       const root = seriesRoot(project);
       // another story being told: no 이어서 말하기 (startNextPart would refuse; that story is finished first)
-      const next = project.accountId && !(await keepInProgress(project.accountId)) ? await nextPartNo(project.accountId, root) : null;
+      const next = project.accountId && !(await keepOpen(project.accountId)).some((x) => !x.empty) ? await nextPartNo(project.accountId, root) : null;
       const videoState = project.accountId ? await keepVideoState(project.accountId, project.id) : null;
       // the video the customer picked first (/video): its button comes first, unless that video was already made from this part
       const wanted = asVideoChoice(project.wantVideo);
@@ -135,10 +139,14 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
   const left = KEEP_STORY_MAX_SEC - used;
   const perTake = Math.min(KEEP_TAKE_MAX_SEC, left);
 
+  // come from [만들기] of a video: back to its list, or to the first page when there is no list (it would only lead here again)
+  const entry = want && project.accountId ? await videoEntry(project.accountId, want) : null;
+  const back = !want || !entry ? "/keep" : entry === videoPath(want) ? entry : "/?home=1";
+
   return (
-    <Shell who={who} service={serviceTag(found.project)} back="/keep">
+    <Shell who={who} service={tag} back={back}>
       <h1>말씀해 주세요</h1>
-      <p>어떤 이야기든 좋아요. 편하게 말씀하세요.</p>
+      <p>{want ? "이 이야기로 영상을 만들어요." : "어떤 이야기든 좋아요. 편하게 말씀하세요."}</p>
       {heardNothing && <p className="k-warn">소리가 들리지 않았어요. 다시 말씀해 주세요.</p>}
       {left > 0 ? (
         <div className="k-say">

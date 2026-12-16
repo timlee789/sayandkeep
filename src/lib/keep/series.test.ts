@@ -8,7 +8,7 @@ if (/neon|vercel/i.test(process.env.DATABASE_URL ?? "")) {
 }
 
 import { db } from "../db";
-import { keepUsage, keepApprove } from "./story";
+import { keepUsage, keepApprove, startKeep } from "./story";
 import { BUSY, startNextPart, seriesRoot, nextPartNo, seriesTitle } from "./series";
 import { KEPT } from "./rules";
 
@@ -177,7 +177,12 @@ test("a removed unkept part does not block the title", async () => {
 test("startNextPart refuses while another story is being told", async () => {
   const a = await newAccount();
   const p1 = await part(a.id, { title: "부산 피난길" });
+  const record = async (id: string) => {
+    const who = await db.participant.findFirst({ where: { projectId: id } }) ?? (await db.participant.create({ data: { projectId: id, role: "subject", name: "x" } }));
+    await db.telling.create({ data: { projectId: id, participantId: who.id, kind: "voice", part: "story", audioPath: `keep_${id}/a.m4a`, durationSec: 30 } });
+  };
   const other = await part(a.id, { status: "telling" }); // a new story, untitled, being told
+  await record(other.id);
   assert.deepEqual(await startNextPart(a.id, p1.id), { error: BUSY });
   assert.equal(await db.project.count({ where: { accountId: a.id, keepSeriesId: p1.id } }), 0);
   // once that story is kept, part 2 starts; asked again while part 2 is told: part 2's own link, no second part
@@ -188,7 +193,15 @@ test("startNextPart refuses while another story is being told", async () => {
   assert.ok("link" in again);
   assert.equal(await db.project.count({ where: { accountId: a.id, keepSeriesId: p1.id } }), 1);
   // and part 2 being told blocks another title's next part
+  await record((await db.project.findFirstOrThrow({ where: { accountId: a.id, keepSeriesId: p1.id } })).id);
   assert.deepEqual(await startNextPart(a.id, other.id), { error: BUSY });
+});
+
+test("startNextPart: a story begun with nothing recorded does not stand in the way", async () => {
+  const a = await newAccount();
+  const p1 = await part(a.id, { title: "부산 피난길" });
+  await startKeep(a.id);
+  assert.ok("link" in (await startNextPart(a.id, p1.id)));
 });
 
 test("seriesTitle keeps the title after part 1 is erased", async () => {

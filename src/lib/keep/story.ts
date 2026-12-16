@@ -16,33 +16,85 @@ export async function keepUsage(accountId: string, now: Date = new Date()): Prom
   return { used, limit: keepMonthlyLimit() };
 }
 
-/** The keep story still being told: not kept, not hidden, not canceled. */
-export async function keepInProgress(accountId: string): Promise<{ id: string } | null> {
-  return db.project.findFirst({
+/** A keep story still being told (not kept, not hidden, not canceled). `empty`: nothing recorded in it (rules.ts emptyKeep). */
+export type OpenKeep = { id: string; empty: boolean; part: number | null; title: string | null; words: string | null; seconds: number; begun: Date };
+
+/** All of the account's stories still being told, the last touched first. */
+export async function keepOpen(accountId: string): Promise<OpenKeep[]> {
+  const rows = await db.project.findMany({
     where: { accountId, service: KEEP, status: { not: KEPT }, hiddenAt: null, canceledAt: null },
     orderBy: { updatedAt: "desc" },
-    select: { id: true },
+    select: {
+      id: true, status: true, topic: true, keepPart: true, createdAt: true,
+      tellings: { where: { part: "story", excluded: false }, orderBy: { createdAt: "asc" }, select: { text: true, durationSec: true } },
+    },
   });
+  return rows.map((p) => ({
+    id: p.id,
+    empty: p.status === "telling" && !p.tellings.length,
+    part: p.keepPart,
+    title: p.topic?.trim() || null,
+    words: p.tellings.find((t) => t.text?.trim())?.text?.trim() ?? null,
+    seconds: p.tellings.reduce((n, t) => n + (t.durationSec ?? 0), 0),
+    begun: p.createdAt,
+  }));
+}
+
+/** The story a plain [시작하기] goes on with: one with recordings, else one begun and left empty, else none. */
+export async function keepInProgress(accountId: string): Promise<{ id: string } | null> {
+  const open = await keepOpen(accountId);
+  return open.find((x) => !x.empty) ?? open[0] ?? null;
+}
+
+/** May a new story be started: the month is not used up, or one begun and left empty (already counted) can be used. */
+export async function canStartNew(accountId: string, open: OpenKeep[], now: Date = new Date()): Promise<boolean> {
+  if (open.some((x) => x.empty && !x.part)) return true;
+  const { used, limit } = await keepUsage(accountId, now);
+  return used < limit;
+}
+
+/** [새 이야기 녹음하기] for a video: always a new story, beside any in progress. One begun and left empty is used again. */
+export async function startNewKeep(accountId: string, want: VideoChoice | null): Promise<{ link: string } | { full: true }> {
+  const open = await keepOpen(accountId);
+  const empty = open.find((x) => x.empty && !x.part); // an empty 2편/3편 belongs to its title
+  if (empty) {
+    await db.project.update({ where: { id: empty.id }, data: { wantVideo: want } });
+    return { link: await linkFor(accountId, empty.id) };
+  }
+  return (await canStartNew(accountId, open)) ? createKeep(accountId, new Date(), want) : { full: true };
+}
+
+/** [이어서 하기] on one story of the list: its link, or null when it is not this account's story in progress. */
+export async function resumeKeep(accountId: string, id: string, want: VideoChoice | null): Promise<string | null> {
+  if (!(await keepOpen(accountId)).some((x) => x.id === id)) return null;
+  if (want) await db.project.update({ where: { id }, data: { wantVideo: want } });
+  return linkFor(accountId, id);
+}
+
+async function createKeep(accountId: string, now: Date, want: VideoChoice | null): Promise<{ link: string }> {
+  const p = await createStory(accountId);
+  await db.project.update({ where: { id: p.id }, data: { service: KEEP, steps7: true, status: "telling", paidAt: now, look: null, layoutC: false, wantVideo: want } });
+  await logEvent(p.id, "keep_started");
+  return { link: await linkFor(accountId, p.id) };
 }
 
 /**
  * [시작하기] on the fourth card: the story being told, or a new one, or { full } when the month's stories are used.
  * paidAt is filled at the start, so "the story still being written" (paidAt: null) never sees a keep story.
  * `want`: the video the customer picked first (Tim 2026-12-15), remembered on the story. Without one, a story in progress
- * keeps the wish it has and a new story has none.
+ * keeps the wish it has and a new story (or one left empty) has none.
  */
 export async function startKeep(accountId: string, now: Date = new Date(), want: VideoChoice | null = null): Promise<{ link: string } | { full: true }> {
-  const open = await keepInProgress(accountId);
+  const all = await keepOpen(accountId);
+  const open = all.find((x) => !x.empty) ?? all[0];
   if (open) {
-    if (want) await db.project.update({ where: { id: open.id }, data: { wantVideo: want } });
+    // one left empty is begun anew: an earlier video wish on it is over (an empty 2편/3편 keeps its title's)
+    if (want || (open.empty && !open.part)) await db.project.update({ where: { id: open.id }, data: { wantVideo: want } });
     return { link: await linkFor(accountId, open.id) };
   }
   const { used, limit } = await keepUsage(accountId, now);
   if (used >= limit) return { full: true };
-  const p = await createStory(accountId);
-  await db.project.update({ where: { id: p.id }, data: { service: KEEP, steps7: true, status: "telling", paidAt: now, look: null, layoutC: false, wantVideo: want } });
-  await logEvent(p.id, "keep_started");
-  return { link: await linkFor(accountId, p.id) };
+  return createKeep(accountId, now, want);
 }
 
 /**

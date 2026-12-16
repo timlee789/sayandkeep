@@ -1,5 +1,6 @@
 import { keepList } from "./access";
 import { KEPT } from "./rules";
+import { canStartNew, keepOpen } from "./story";
 import { fitsVideo, type VideoChoice } from "./toVideo";
 
 /** The page where the customer picks the story for a video (Tim 2026-12-15: the video first, then the story). */
@@ -20,4 +21,17 @@ export async function pickList(accountId: string): Promise<PickItem[]> {
   return all
     .filter((x) => x.status === KEPT && x.hasText && fitsVideo(x.seconds, x.paragraphs))
     .map((x) => ({ id: x.id, title: x.title, part: parts.get(x.rootId)! > 1 ? x.part : null, keptAt: x.keptAt, seconds: x.seconds }));
+}
+
+/** [새 이야기 녹음하기] of that video (a route: it makes the story and opens the recording screen). */
+export const recordPath = (service: VideoChoice): string => `/api/keep/start?for=${service}&new=1`;
+
+/**
+ * Where [만들기] goes (Tim 2026-12-16): no story yet → straight to the recording; a kept one or one in progress → the list.
+ * The month used up → the list too, which says so.
+ */
+export async function videoEntry(accountId: string, service: VideoChoice): Promise<string> {
+  const [list, open] = await Promise.all([pickList(accountId), keepOpen(accountId)]);
+  if (list.length || open.some((x) => !x.empty)) return videoPath(service);
+  return (await canStartNew(accountId, open)) ? recordPath(service) : videoPath(service);
 }

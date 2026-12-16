@@ -1,7 +1,7 @@
 import { db } from "../db";
 import { createStory, linkFor } from "../customer";
 import { logEvent } from "../flow";
-import { KEEP, KEPT, KEEP_MAX_PARTS } from "./rules";
+import { KEEP, KEPT, KEEP_MAX_PARTS, emptyKeep } from "./rules";
 
 /** Shown when another story is still being told. */
 export const BUSY = "말씀하시던 이야기가 있어요. 그 이야기를 먼저 마치고 이어서 말해 주세요.";
@@ -59,10 +59,10 @@ export async function startNextPart(accountId: string, projectId: string): Promi
   // this title's next part already being told (a second tap, or asked again): its link
   const mineOpen = await db.project.findFirst({ where: { ...openWhere, keepSeriesId: root, id: { not: from.id } }, orderBy: { updatedAt: "desc" }, select: { id: true } });
   if (mineOpen) return { link: await linkFor(accountId, mineOpen.id) };
-  // another story being told: it is finished first (opening it here would let the customer think they tell this title's next part).
+  // another story being told (something is recorded in it): it is finished first (opening it here would let the customer think they tell this title's next part).
   // The given story itself being told is not "next": it falls through to the error below.
   // (no NOT on keepSeriesId: a standalone story has NULL there and would be lost; this title's open part returned above)
-  const other = await db.project.findFirst({ where: { ...openWhere, id: { not: from.id } }, select: { id: true } });
+  const other = await db.project.findFirst({ where: { ...openWhere, id: { not: from.id }, NOT: emptyKeep }, select: { id: true } });
   if (other) return { error: BUSY };
   const parts = await partsOf(accountId, root);
   if (highest(parts) >= KEEP_MAX_PARTS) return { error: "한 제목에 3편까지 말씀하실 수 있어요." };

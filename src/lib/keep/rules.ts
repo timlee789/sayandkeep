@@ -63,6 +63,12 @@ export const keptMeta = (x: { keptAt: Date | null; seconds: number }): string =>
 /** Where-fragment that leaves keep stories out. A bare `not: "keep"` would also drop rows whose service is NULL. */
 export const notKeep: Prisma.ProjectWhereInput = { OR: [{ service: null }, { service: { not: KEEP } }] };
 
+/**
+ * A story begun ([시작하기], [만들기]) with nothing recorded in it, or every recording taken back. It is not "하던 이야기"
+ * (Tim 2026-12-16): no screen offers to go on with it, and the next new story uses it again.
+ */
+export const emptyKeep: Prisma.ProjectWhereInput = { status: "telling", tellings: { none: { part: "story", excluded: false } } };
+
 /** A real name, or null: empty and the placeholder "고객" (what a phone login gets) count as none. */
 export const real = (n?: string | null): string | null => (n && n.trim() && n.trim() !== "고객" ? n.trim() : null);
 

@@ -12,7 +12,7 @@ import { serviceOf } from "@/lib/services";
 import { KEEP_COOKIE, startKeep } from "@/lib/keep/story";
 import { keepWins } from "@/lib/keep/rules";
 import { asVideoChoice } from "@/lib/keep/choose";
-import { videoPath } from "@/lib/keep/pick";
+import { videoEntry, videoPath } from "@/lib/keep/pick";
 import { applyAddon, clearCustomerCookie, currentAccount, linkFor, markPaid, normalizePhone, openPayment, paymentByChildToken, paymentErased, homeFor, startDraft, stopDraft, hideStory, type EraseMoney, sendLoginCode, smsTestMode, verifyLoginCode } from "@/lib/customer";
 
 const PHONE = "sk_phone"; // the number being logged in (not secret)
@@ -71,7 +71,7 @@ async function afterLogin(phone: string, back: boolean) {
     const [kind, , svc] = choice.split(":"); // kind:sec[:service:voice] (Tim 2026-12-11: the main page's menu)
     // Tim 2026-12-15: story/talk → that video's list of kept stories, never an empty video draft
     const video = asVideoChoice(svc, svc ? null : kind);
-    if (video) return videoPath(video);
+    if (video) return videoEntry(account.id, video);
     return (await startDraft(account.id, asKind(kind), serviceOf(svc)?.id)) ?? "/new";
   }
   // DEC-045: the first [시작하기] (or 🎤) → straight into a new story; coming back → where they have something to do

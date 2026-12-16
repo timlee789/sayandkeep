@@ -13,9 +13,9 @@ import os from "node:os";
 import path from "node:path";
 import { db } from "../db";
 import { eraseStory } from "../erase";
-import { pickList, videoPath } from "./pick";
+import { pickList, videoEntry, videoPath } from "./pick";
 import { KEPT } from "./rules";
-import { keepInProgress, startKeep } from "./story";
+import { keepInProgress, keepOpen, resumeKeep, startKeep, startNewKeep } from "./story";
 import { keepVideoState } from "./toVideo";
 
 // eraseStory deletes files: only ever in a throw-away folder, no R2 or Blob keys here.
@@ -134,6 +134,7 @@ test("startKeep: a new story remembers the video wanted; a plain one has none", 
 
 test("startKeep: a plain start does not lose the wish of the story in progress; a new wish replaces it", async () => {
   const a = await newAccount();
+  await part(a.id, { status: "telling" });
   await startKeep(a.id, undefined, "story");
   await startKeep(a.id);
   assert.equal(await wantOf(a.id), "story");
@@ -161,4 +162,74 @@ test("startKeep with the month used up: a story in progress still takes the wish
   } finally {
     delete process.env.KEEP_MONTHLY_STORIES;
   }
+});
+
+// Tim 2026-12-16: [만들기] offered "하던 이야기 이어서 하기" when nothing was ever recorded, and no way to a new one
+const RECORD = (v: string) => `/api/keep/start?for=${v}&new=1`;
+
+test("a story begun with nothing recorded is not a story in progress", async () => {
+  const a = await newAccount();
+  await startKeep(a.id, undefined, "story");
+  assert.deepEqual((await keepOpen(a.id)).map((x) => x.empty), [true]);
+  assert.equal(await videoEntry(a.id, "story"), RECORD("story"));
+  // a recording taken back leaves it empty again
+  const one = await part(a.id, { status: "telling" });
+  await db.telling.updateMany({ where: { projectId: one.id }, data: { excluded: true } });
+  assert.deepEqual((await keepOpen(a.id)).map((x) => x.empty), [true, true]);
+});
+
+test("videoEntry: straight to the recording with no story, else the list", async () => {
+  const none = await newAccount();
+  assert.equal(await videoEntry(none.id, "talk"), RECORD("talk"));
+  const telling = await newAccount();
+  await part(telling.id, { status: "telling" });
+  assert.equal(await videoEntry(telling.id, "talk"), videoPath("talk"));
+  const kept = await newAccount();
+  await part(kept.id);
+  assert.equal(await videoEntry(kept.id, "story"), videoPath("story"));
+});
+
+test("videoEntry with the month used up stays on the list, which says so", async () => {
+  const a = await newAccount();
+  process.env.KEEP_MONTHLY_STORIES = "1";
+  try {
+    const p = await part(a.id);
+    await db.project.update({ where: { id: p.id }, data: { hiddenAt: new Date() } });
+    assert.equal(await videoEntry(a.id, "story"), videoPath("story"));
+  } finally {
+    delete process.env.KEEP_MONTHLY_STORIES;
+  }
+});
+
+test("startNewKeep: a new story beside the one in progress; an empty one is used again", async () => {
+  const a = await newAccount();
+  const doing = await part(a.id, { status: "telling" });
+  assert.ok("link" in (await startNewKeep(a.id, "story")));
+  assert.equal(await db.project.count({ where: { accountId: a.id } }), 2);
+  assert.ok("link" in (await startNewKeep(a.id, "talk")));
+  assert.equal(await db.project.count({ where: { accountId: a.id } }), 2);
+  const fresh = (await keepOpen(a.id)).find((x) => x.empty)!;
+  assert.equal((await db.project.findUniqueOrThrow({ where: { id: fresh.id } })).wantVideo, "talk");
+  assert.equal((await db.project.findUniqueOrThrow({ where: { id: doing.id } })).wantVideo, null);
+  // a plain start goes on with the one that has recordings, not the empty one
+  assert.equal((await keepInProgress(a.id))?.id, doing.id);
+});
+
+test("resumeKeep opens only the account's own story in progress and remembers the video", async () => {
+  const a = await newAccount();
+  const b = await newAccount();
+  const doing = await part(a.id, { status: "telling" });
+  const kept = await part(a.id);
+  assert.equal(await resumeKeep(b.id, doing.id, "story"), null);
+  assert.equal(await resumeKeep(a.id, kept.id, "story"), null);
+  assert.ok((await resumeKeep(a.id, doing.id, "story"))?.startsWith("/p/"));
+  assert.equal((await db.project.findUniqueOrThrow({ where: { id: doing.id } })).wantVideo, "story");
+});
+
+test("startKeep: 이야기 저장하기 on a story left empty by a video's [만들기] drops that video", async () => {
+  const a = await newAccount();
+  await startNewKeep(a.id, "story");
+  await startKeep(a.id);
+  assert.equal(await wantOf(a.id), null);
+  assert.equal(await db.project.count({ where: { accountId: a.id } }), 1);
 });

@@ -8,7 +8,7 @@ import { currentAccountOnce, dollars, emptyDraft, eraseMoney, type EraseMoney } 
 import { placeOf, type Place } from "@/lib/myList";
 import { screenC } from "@/lib/talking";
 import { serviceTag } from "@/lib/services";
-import { KEEP, KEPT, notKeep } from "@/lib/keep/rules";
+import { emptyKeep, KEEP, KEPT, notKeep } from "@/lib/keep/rules";
 import { continueStory, hideMine, logout, newStory } from "../start/actions";
 
 /**
@@ -28,7 +28,7 @@ async function MyInner({ searchParams }: PageProps<"/my">) {
     db.project.findMany({ where: { accountId: a.id, hiddenAt: null, ...notKeep }, orderBy: { updatedAt: "desc" } }),
     db.payment.findFirst({ where: { accountId: a.id, status: "pending", method: "child", projectId: null } }),
     // the kept stories (이야기 저장하기) are not in this list; one row leads to their shelf
-    db.project.findMany({ where: { accountId: a.id, service: KEEP, hiddenAt: null }, select: { status: true } }),
+    db.project.findMany({ where: { accountId: a.id, service: KEEP, hiddenAt: null, NOT: emptyKeep }, select: { status: true } }),
   ]);
   // DEC-039: stories chosen on the old first screen and not paid yet
   const chosen = new Set(
