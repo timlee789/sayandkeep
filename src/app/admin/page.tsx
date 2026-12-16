@@ -1,4 +1,4 @@
-import { after } from "next/server";
+import { after, connection } from "next/server";
 import { checkMacAlive } from "@/lib/notify";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -194,6 +194,7 @@ function StoryTable({ list, showTodo = false }: { list: BoardRow[]; showTodo?: b
 const NEW_DAYS = 14;
 
 async function newCustomers() {
+  await connection(); // Date.now() below: at request time, never while the page is prepared ahead
   const since = new Date(Date.now() - NEW_DAYS * 24 * 60 * 60 * 1000);
   return db.account.findMany({
     where: { createdAt: { gt: since } },

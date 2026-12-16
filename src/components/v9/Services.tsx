@@ -7,13 +7,14 @@ import { CLIP_PRICE_LENGTHS, KIND_NAME, LENGTHS, VIDEO_KINDS, clipsPrice, minute
  * DEC-042 D4 (설계 2-1): one button per service — the kind only. It starts at the 3-minute price; the length is
  * asked once the story is told (scenario_length: pay the difference, two videos, or shorter).
  * The button goes to /api/choose, which remembers the choice through the login and opens the payment.
- * DEC-042 D7 (설계 1-5): the sample videos are Tim's own dawn story — ① C20 (first 50 s, ends on a
- * sentence) and ② C35 (its whole 34-second story; the test video repeats it after that). Files in
- * public/samples, copies on the Work drive in 10_Projects/5_SayAndKeep/Site_Samples/07_Final.
+ * Tim 2026-12-16: the sample videos are made-up stories read by voice actors — "아버지의 자전거" (47 s) and
+ * "첫 월급과 딸기" (39 s, an AI-made person). The caption says so: no reader should take them for a real customer.
+ * Files in public/samples; masters on the Work drive in 10_Projects/5_SayAndKeep/Site_Samples/Demo_v2/07_Final.
+ * A new version gets a new file name, or browsers keep showing the old one.
  */
 const SAMPLES: Record<(typeof VIDEO_KINDS)[number], { src: string; poster: string; says: string }> = {
-  pictures: { src: "/samples/pictures.mp4", poster: "/samples/pictures.jpg", says: "견본 · 팀(Tim)의 새벽 이야기 · 50초" },
-  talking: { src: "/samples/talking.mp4", poster: "/samples/talking.jpg", says: "견본 · 팀(Tim)이 직접 말해요 · 34초" },
+  pictures: { src: "/samples/story-v2.mp4", poster: "/samples/story-v2.jpg", says: "견본 · 지어낸 이야기, 성우 목소리 · 47초" },
+  talking: { src: "/samples/talk-v2.mp4", poster: "/samples/talk-v2.jpg", says: "견본 · AI로 만든 인물, 성우 목소리 · 39초" },
   // DEC-050 ③: the Florida trip test edit (T49) — the file goes in public/samples only once Tim approves it
   // empty until then: the card shows "견본 준비 중" instead of a player
   clips: { src: "", poster: "", says: "견본 준비 중" },

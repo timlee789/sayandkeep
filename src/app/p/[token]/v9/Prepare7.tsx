@@ -20,8 +20,8 @@ import { TalkVoice } from "./TalkVoice";
 export function Prepare7(props: { token: string; kind: VideoKind; sec: number; photoSrc: string | null; reader: Reader; narrator: string | null; paid: boolean; fixed?: boolean; direct?: boolean; pilot?: boolean }) {
   const { token, kind, sec, paid } = props;
   const KINDS: { k: VideoKind; name: string; line: string; img: string; video: string }[] = [
-    { k: "pictures", name: "이야기 그림 영상", line: "장면마다 그림으로 이야기를 보여 드려요", img: "/samples/pictures.jpg", video: "/samples/pictures.mp4" },
-    { k: "talking", name: "내가 말하는 영상", line: "내 사진이 내 목소리로 이야기해요", img: "/samples/talking.jpg", video: "/samples/talking.mp4" },
+    { k: "pictures", name: "이야기 그림 영상", line: "장면마다 그림으로 이야기를 보여 드려요", img: "/samples/story-v2.jpg", video: "/samples/story-v2.mp4" },
+    { k: "talking", name: "내가 말하는 영상", line: "내 사진이 내 목소리로 이야기해요", img: "/samples/talk-v2.jpg", video: "/samples/talk-v2.mp4" },
   ];
   // paid already (older stories), or picked on the main page (Tim 2026-12-11: the steps follow the service): the kind is fixed
   const one = paid || props.fixed;

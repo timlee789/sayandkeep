@@ -19,7 +19,7 @@ import { KEEP_NAME, keepOpenForAll } from "@/lib/keep/rules";
 const LOOK: Record<ServiceId, { icon: ReactNode; length: string }> = {
   story: {
     icon: <path d="M4 20c2-1 3-3 4-6l8-8a2.1 2.1 0 0 1 3 3l-8 8c-3 1-5 2-6 4zM14 8l2 2" />,
-    length: "0:49",
+    length: "0:47",
   },
   talk: {
     icon: (
@@ -28,7 +28,7 @@ const LOOK: Record<ServiceId, { icon: ReactNode; length: string }> = {
         <path d="M3 21c1.2-3.8 3.8-6 7-6s5.8 2.2 7 6M18 6c1 1 1.5 2 1.5 3s-.5 2-1.5 3M20.5 4c1.6 1.6 2.3 3.2 2.3 5s-.7 3.4-2.3 5" />
       </>
     ),
-    length: "0:34",
+    length: "0:39",
   },
   clips: {
     icon: (
