@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { postWithFile } from "@/lib/sendUpload";
+import { keepAwake } from "@/lib/awake";
 import { Icon } from "@/components/v9/Icons";
 import { Wave } from "@/components/v9/Wave";
 
@@ -39,7 +40,13 @@ export default function SceneRecorder({
   const rec = useRef<MediaRecorder | null>(null);
   const blob = useRef<Blob | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-  const awake = useRef<{ release: () => Promise<void> } | null>(null);
+  // keep the screen on while the customer reads (not every browser can)
+  const awake = useRef<(() => void) | null>(null);
+  const letSleep = () => {
+    awake.current?.();
+    awake.current = null;
+  };
+  useEffect(() => () => awake.current?.(), []);
   const router = useRouter();
   const block = blockNo !== undefined || Boolean(to);
 
@@ -49,12 +56,15 @@ export default function SceneRecorder({
   }, [url]);
 
   async function start() {
+    letSleep();
+    awake.current = keepAwake();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const r = new MediaRecorder(stream);
       const chunks: Blob[] = [];
       r.ondataavailable = (e) => chunks.push(e.data);
       r.onstop = () => {
+        letSleep();
         stream.getTracks().forEach((t) => t.stop());
         setStream(null);
         blob.current = new Blob(chunks, { type: r.mimeType || "audio/webm" });
@@ -64,9 +74,6 @@ export default function SceneRecorder({
       rec.current = r;
       r.start();
       setStream(stream);
-      // keep the screen on while the customer reads (not every browser can)
-      const nav = navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> } };
-      nav.wakeLock?.request("screen").then((l) => (awake.current = l)).catch(() => null);
       setSec(0);
       setState("recording");
       timer.current = setInterval(() => {
@@ -76,14 +83,14 @@ export default function SceneRecorder({
         });
       }, 1000);
     } catch {
+      letSleep();
       setState("error");
     }
   }
 
   function stop() {
     if (timer.current) clearInterval(timer.current);
-    awake.current?.release().catch(() => null);
-    awake.current = null;
+    letSleep();
     if (rec.current?.state === "recording") rec.current.stop();
   }
 

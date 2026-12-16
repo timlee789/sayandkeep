@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { postWithFile } from "@/lib/sendUpload";
+import { keepAwake } from "@/lib/awake";
 
 /**
  * DEC-050 ③ 8절 — one chapter's voice on the phone.
@@ -27,10 +28,20 @@ export function ChapterRecorder({ token, chapter, mode, maxSec = 90, onText, vid
   const [blob, setBlob] = useState<Blob | null>(null);
   const [err, setErr] = useState("");
 
+  // the screen stays on while they read or speak
+  const awake = useRef<(() => void) | null>(null);
+  const letSleep = () => {
+    awake.current?.();
+    awake.current = null;
+  };
+  useEffect(() => () => awake.current?.(), []);
+
   const video = () => (videoId ? (document.getElementById(videoId) as HTMLVideoElement | null) : null);
 
   async function start() {
     setErr("");
+    letSleep();
+    awake.current = keepAwake();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       const mime = pickMime();
@@ -38,6 +49,7 @@ export function ChapterRecorder({ token, chapter, mode, maxSec = 90, onText, vid
       parts.current = [];
       r.ondataavailable = (e) => e.data.size && parts.current.push(e.data);
       r.onstop = () => {
+        letSleep();
         stream.getTracks().forEach((t) => t.stop());
         const b = new Blob(parts.current, { type: (r.mimeType || "audio/webm").split(";")[0] });
         setBlob(b);
@@ -61,12 +73,14 @@ export function ChapterRecorder({ token, chapter, mode, maxSec = 90, onText, vid
         });
       }, 1000);
     } catch {
+      letSleep();
       setErr("마이크를 쓸 수 없어요. 휴대폰 설정에서 마이크를 허락해 주세요.");
       setState("error");
     }
   }
   function stop() {
     if (timer.current) clearInterval(timer.current);
+    letSleep();
     if (rec.current?.state === "recording") rec.current.stop();
     video()?.pause();
   }

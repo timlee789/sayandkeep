@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { postWithFile } from "@/lib/sendUpload";
 import { postKeepVoice } from "@/lib/keep/sendVoice";
+import { keepAwake } from "@/lib/awake";
 import { Icon } from "./Icons";
 import { Wave } from "./Wave";
 
@@ -52,7 +53,16 @@ export function Recorder({
   const [error, setError] = useState<string | null>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
 
-  useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
+  // The screen stays on from the tap until the recording is made and, with autoSend, saved.
+  const awake = useRef<(() => void) | null>(null);
+  const letSleep = () => {
+    awake.current?.();
+    awake.current = null;
+  };
+  useEffect(() => () => {
+    if (timer.current) clearInterval(timer.current);
+    awake.current?.();
+  }, []);
 
   // A recording not sent yet would be lost if the page is closed: ask first.
   const unsent = mode === "rec" || mode === "done" || mode === "sending";
@@ -65,6 +75,8 @@ export function Recorder({
 
   async function start() {
     setError(null);
+    letSleep();
+    awake.current = keepAwake();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const r = new MediaRecorder(stream, via === "keep" && MediaRecorder.isTypeSupported("audio/mp4") ? { mimeType: "audio/mp4" } : undefined);
@@ -77,7 +89,8 @@ export function Recorder({
         const c = { blob, url: URL.createObjectURL(blob), seconds: secs.current };
         setClip(c);
         setMode("done");
-        if (autoSend) void send(c);
+        if (autoSend) void send(c).finally(letSleep);
+        else letSleep();
       };
       rec.current = r;
       r.start();
@@ -91,6 +104,7 @@ export function Recorder({
         if (secs.current >= maxSec) stop();
       }, 1000);
     } catch {
+      letSleep();
       // C3 (Tim 2026-12-13): how to allow the mic — the talking video has no [글로 쓰기] to fall back on
       setError("마이크를 쓸 수 없어요. 휴대폰 설정에서 이 브라우저(Safari 등)의 마이크를 ‘허용’으로 바꾸고 이 화면을 새로 열어 주세요. 그래도 안 되면 [도움]을 눌러 주세요.");
     }

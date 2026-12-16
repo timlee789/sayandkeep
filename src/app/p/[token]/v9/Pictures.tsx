@@ -128,7 +128,6 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
   const firstOpen = parts.findIndex((_, k) => !okParts.includes(k + 1)) + 1 || parts.length;
   const part = parts.length > 1 ? (Number.isInteger(asked) && asked >= 1 && asked <= parts.length ? asked : firstOpen) : 1;
   const inPart = new Set(parts[part - 1] ?? p.rows.map((_, k) => k));
-  const allBefore = parts.slice(0, -1).every((_, k) => okParts.includes(k + 1));
   const moving = p.rows.filter((r) => r.scene.choice === "ai_video" && r.latestVisual?.source !== "customer").length;
   // DEC-038 ②: the person card (the customer's photo on white) is shown with the backgrounds
   const talking = project.videoKind === "talking";
@@ -290,14 +289,11 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
           {parts[part - 1][0] + 1}~{parts[part - 1][parts[part - 1].length - 1] + 1}장면 좋아요 · 다음 장면 보기
         </Submit>
       </form>
-    ) : parts.length > 1 && !allBefore ? (
-      <Link href={`${list}?part=${firstOpen}`} className="k-btn k-primary">
-        앞 장면부터 봐 주세요
-      </Link>
     ) : (
+      // Tim 2026-12-16: the last page always approves them all, also when the earlier pages were only looked at
       <ConfirmButton
         label={project.steps7 ? "모두 좋아요" : "이 그림들로 영상 만들어 주세요"}
-        title="이 그림들로 만들까요?"
+        title={parts.length > 1 ? `${p.rows.length}장면 모두 좋으세요?` : "이 그림들로 만들까요?"}
         body={`${talking ? `이제 말하는 모습에 ${voiceWord}를 맞추고 자막을 넣어 영상을 만들어요.` : `이제 움직임과 ${customerVoice(project.narrationVoice) ? "고객님" : "성우"} 목소리를 넣어 영상을 만들어요.`} 영상이 나오면 한 번 더 보시고 고칠 곳을 말씀하실 수 있어요.`} /* B8 (Tim 2026-12-13): the video check can fix pictures too */
         yes="네, 만들어 주세요"
         action={okPictures.bind(null, token)}
