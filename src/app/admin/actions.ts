@@ -738,12 +738,12 @@ export async function sendVideoToCustomer(projectId: string) {
   await requireAdmin();
   const p = await db.project.findUniqueOrThrow({ where: { id: projectId } });
   if (!p.autoVideoPath || !["video_tim_review", "video_comment"].includes(p.status)) return;
-  // Tim 2026-12-04: v4 (pictures approved first) — no [좋아요] step: make the YouTube pack, then text the customer
+  // Tim 2026-12-04: v4 (pictures approved first) — no [좋아요] step: hand the video over, then text the customer
   if (p.making === "v4" && p.picturesOkAt) {
     await db.project.update({ where: { id: projectId }, data: { status: "youtube_preparing" } });
     await db.event.create({ data: { projectId, type: "video_sent" } });
-    const { makeYoutubePack } = await import("@/lib/youtube");
-    after(() => makeYoutubePack(projectId));
+    const { finishVideo } = await import("@/lib/youtube");
+    after(() => finishVideo(projectId));
     refresh();
     return;
   }

@@ -9,14 +9,14 @@ import { placeOf, type Place } from "@/lib/myList";
 import { screenC } from "@/lib/talking";
 import { serviceTag } from "@/lib/services";
 import { emptyKeep, KEEP, KEPT, notKeep } from "@/lib/keep/rules";
-import { continueStory, hideMine, logout, newStory } from "../start/actions";
+import { askYoutube, continueStory, hideMine, logout, newStory } from "../start/actions";
 
 /**
  * 내 영상 — the account's one list (DEC-045).
  * The way to 내 이야기 보관함 is the first row (Tim 2026-12-16).
  * Tim 2026-12-16 "너무 어수선하고 복잡합니다 … 심플하고 직관적인 UI": one thing to do at the top (if there is one), what we
- * are making, then the finished videos as pictures — the whole picture is the button. Saving the video and the YouTube words are on
- * the video's own page. Put-aside and canceled stories are in one fold at the bottom (lib/myList.ts places them).
+ * are making, then the finished videos as pictures — the whole picture is the button. Saving the video is on
+ * the video's own page; the YouTube words are made for the videos asked for ([YouTube 자료 받기], Tim 2026-12-16). Put-aside and canceled stories are in one fold at the bottom (lib/myList.ts places them).
  * Every story has its own [지우기] (Tim 2026-12-16 "지우는 버튼이 필요할것 같아요").
  */
 async function MyInner({ searchParams }: PageProps<"/my">) {
@@ -123,7 +123,12 @@ async function MyInner({ searchParams }: PageProps<"/my">) {
                     <b>{p.topic ?? "내 영상"}</b>
                   </Submit>
                 </form>
-                {erase({ p, at })}
+                <div className="mv-tools">
+                  <form action={askYoutube.bind(null, p.id)}>
+                    <Submit className="mv-yt">YouTube 자료 받기</Submit>
+                  </form>
+                  {erase({ p, at })}
+                </div>
               </li>
             ))}
           </ul>

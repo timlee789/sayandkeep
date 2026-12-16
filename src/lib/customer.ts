@@ -524,6 +524,8 @@ export async function hideStory(accountId: string, projectId: string, asked: Era
   const money = p ? eraseMoney(p) : "none";
   if (money === "kept" && asked !== "kept") throw new Error("그사이에 만들기가 시작됐어요. 다시 눌러 주세요.");
   if (money === "refund" && !(await cancelStory(accountId, projectId))) throw new Error("그사이에 만들기가 시작됐어요. 다시 눌러 주세요.");
+  const { channelErased } = await import("./channel");
+  await channelErased(projectId).catch(() => null);
   const { eraseStory } = await import("./erase");
   await eraseStory(accountId, projectId, "my");
 }

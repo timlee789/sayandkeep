@@ -3,17 +3,18 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { isAdmin, type resolveToken } from "@/lib/access";
 import { Shell } from "@/components/v9/Shell";
-import { ConfirmButton, CopyButton, Submit, YoutubeLinkForm } from "@/components/v9/Client";
+import { ChannelAsk, ConfirmButton, Submit } from "@/components/v9/Client";
 import { AutoRefresh } from "@/components/v9/Recorder";
 import { collectProgress, MAX_AI_REDOS } from "@/lib/collect";
 import { MAX_FIXING, MAX_PICTURE_FIXES, PICTURE_FIX_CENTS, pictureFixes } from "@/lib/extras";
 import { ExtraBar } from "@/components/v9/ExtraBar";
 import { dollars } from "@/lib/customer";
+import { channelOk } from "@/lib/channel";
 import { customerVoice } from "@/lib/reader";
 import { PART_SCENES, partsOk, pictureParts, picturesUnseen, picturesViewed } from "@/lib/pictures";
 import { fixRunning } from "@/lib/sceneFix";
 import { DIFFERENT_DAYS, KEEP_FILES_DAYS, koWhen as when, PICTURE_HOURS, stillBefore, UNSEEN_FREE_SCENES } from "@/lib/texts";
-import { changeStock, clearYoutubeLink, nextStock, okPictures, okPicturesPart, redoPicture, reportDifferent, saveYoutubeLink } from "../v9actions";
+import { answerChannel, changeStock, nextStock, okPictures, okPicturesPart, redoPicture, reportDifferent } from "../v9actions";
 import { BackgroundPhoto, WordsSheet } from "./Parts";
 import { SceneFix } from "./SceneFix";
 import { serviceTag } from "@/lib/services";
@@ -304,63 +305,23 @@ export async function PicturesStage({ token, found, who, sp, exit }: { token: st
 
 /**
  * Tim 2026-12-04: the end. The text brings the customer here.
- * DEC-042 D1 (Tim 2026-12-05): the service makes YouTube content, so the page leads to the
- * customer's own YouTube: save the video → open YouTube → paste the title and description →
- * "일부 공개" → paste the link back here.
- * "다르게 나왔어요" for 3 days; the video file can be saved here for 30 days.
+ * Tim 2026-12-16: the video, [휴대폰에 저장하기] and one question — may SayAndKeep use it on its channel. The YouTube words
+ * are on their own page (YoutubePage.tsx), made when asked for on 내 영상.
+ * "다르게 나왔어요" for 3 days; the video file can be saved here for KEEP_FILES_DAYS.
  */
 export async function DeliveredStage({ token, found, who, exit }: { token: string; found: Found; who: string; exit: string }) {
   const { project } = found;
-  const pack = await db.youtubePack.findUnique({ where: { projectId: project.id } });
-  const titles = (pack?.titles as string[] | null) ?? [];
-  const thumbs = (pack?.thumbs as string[] | null) ?? [];
+  const [pictured, unseen, channel] = await Promise.all([
+    db.youtubePack.count({ where: { projectId: project.id } }),
+    // DEC-042 D5: the pictures were used by the clock and never opened → up to 3 scenes are fixed free
+    picturesUnseen(project.id),
+    channelOk(project.id),
+  ]);
   const t = encodeURIComponent(token);
   const sent = project.deliveredAt ?? new Date();
   const keepUntil = new Date(sent.getTime() + KEEP_FILES_DAYS * DAY);
   const differentUntil = new Date(sent.getTime() + DIFFERENT_DAYS * DAY);
-  // DEC-042 D5: the pictures were used by the clock and never opened → up to 3 scenes are fixed free
-  const unseen = await picturesUnseen(project.id);
   const date = (d: Date) => d.toLocaleDateString("ko-KR", { timeZone: "America/New_York", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}), month: "long", day: "numeric" });
-  const posted = project.youtubeUrl;
-  const save = `/api/file/video/${project.id}?t=${t}&dl=1`;
-
-  const titleRows = titles.map((x) => (
-    <div key={x} className="k-copy-row">
-      <span>{x}</span>
-      <CopyButton text={x} />
-    </div>
-  ));
-  const description = pack && (
-    <>
-      <div className="k-text" style={{ whiteSpace: "pre-wrap", maxHeight: 220, overflow: "auto" }}>{pack.description}</div>
-      <div style={{ marginTop: 8 }}>
-        <CopyButton text={pack.description} label="설명 복사" />
-      </div>
-    </>
-  );
-  const thumbList = thumbs.length > 0 && (
-    <details className="k-fold">
-      <summary>썸네일 그림 (YouTube 첫 화면 그림 · 하지 않아도 돼요)</summary>
-      <p className="k-mute k-small" style={{ margin: "0 0 8px" }}>
-        YouTube 앱에서 영상을 올린 뒤 [수정] → 썸네일에서 바꿀 수 있어요. 계정에 따라 전화번호 확인이 필요할 수 있어요.
-      </p>
-      <div className="k-stack">
-        {thumbs.map((_, n) => (
-          <div key={n}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={`/api/file/thumb/${project.id}-${n}?t=${t}`} alt={`썸네일 ${n + 1}`} style={{ width: "100%", borderRadius: 12, display: "block" }} />
-            <a className="k-btn k-white" href={`/api/file/thumb/${project.id}-${n}?t=${t}&dl=1`} download style={{ marginTop: 6 }}>
-              <Icon name="download" /> 썸네일 {n + 1} 저장하기
-            </a>
-          </div>
-        ))}
-      </div>
-    </details>
-  );
-
-  // UI 새 옷 (Tim 2026-12-05 "A 옷 + B 뼈대"): one celebration line, the video big, one main button
-  // (save the video, or — once on YouTube — watch it there; Tim 2026-12-13: no [가족에게 보내기]), each YouTube step a title and one line.
-  const poster = thumbs.length > 0 ? `/api/file/thumb/${project.id}-0?t=${t}` : undefined;
   return (
     <Shell who={who} service={serviceTag(found.project)} step={3} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
       <div className="k-done-top">
@@ -368,82 +329,15 @@ export async function DeliveredStage({ token, found, who, exit }: { token: strin
           🎉
         </div>
         <h1>영상이 완성됐어요</h1>
-        <p className="k-lead">{posted ? "YouTube에 올리셨어요." : "휴대폰에 저장하고 YouTube에 올려 보세요."}</p>
       </div>
-      <video className="k-video-big" src={`/api/file/video/${project.id}?t=${t}`} poster={poster} controls playsInline preload="metadata" />
-
-      {posted ? (
-        <>
-          <div className="k-stack" style={{ marginTop: 16 }}>
-            <a className="k-btn k-primary" href={posted} target="_blank" rel="noopener noreferrer">
-              <Icon name="play" /> YouTube에서 보기
-            </a>
-          </div>
-          <ConfirmButton
-            label="YouTube 주소 바꾸기"
-            className="k-tlink"
-            title="YouTube 주소를 바꿀까요?"
-            body="올리는 법 화면으로 돌아가 새 주소를 넣어요."
-            yes="네, 바꿀게요"
-            action={clearYoutubeLink.bind(null, token)}
-          />
-          {pack && (
-            <details className="k-fold" style={{ marginTop: 14 }}>
-              <summary>YouTube 제목·설명 다시 보기</summary>
-              <div className="k-stack">{titleRows}</div>
-              {description}
-            </details>
-          )}
-          {thumbList}
-        </>
-      ) : (
-        <>
-          <h2 className="k-h2">YouTube에 올리기</h2>
-          <ol className="k-yt-steps">
-            <li>
-              <b>영상을 휴대폰에 저장해요</b>
-              <a className="k-btn k-primary" href={save} download>
-                <Icon name="download" /> 영상 저장하기
-              </a>
-            </li>
-            <li>
-              <b>YouTube 앱을 열어요</b>
-              <span>
-                <b>[＋]</b> → <b>[동영상]</b> → 저장한 영상
-              </span>
-            </li>
-            {titles.length > 0 && (
-              <li>
-                <b>제목을 붙여 넣어요</b>
-                <span>[복사] → 제목 칸을 길게 눌러 [붙여넣기]</span>
-                <div className="k-stack">{titleRows}</div>
-              </li>
-            )}
-            {pack && (
-              <li>
-                <b>설명을 붙여 넣어요</b>
-                <span>[설명 복사] → 설명 칸에 [붙여넣기]</span>
-                {description}
-              </li>
-            )}
-            <li>
-              <b>‘일부 공개’로 올려요</b>
-              <span>링크를 받은 사람만 볼 수 있어요.</span>
-            </li>
-            <li>
-              <b>링크를 여기에 붙여 넣어요</b>
-              <span>
-                <b>[공유]</b> → <b>[링크 복사]</b> → 아래 칸에 [붙여넣기]
-              </span>
-              <YoutubeLinkForm action={saveYoutubeLink.bind(null, token)} />
-            </li>
-          </ol>
-          {thumbList}
-          <p className="k-note">
-            어려우시면 위의 <b style={{ display: "inline" }}>[도움]</b>을 눌러 주세요. 함께 올려 드려요.
-          </p>
-        </>
-      )}
+      <video className="k-video-big" src={`/api/file/video/${project.id}?t=${t}`} poster={pictured ? `/api/file/thumb/${project.id}-0?t=${t}` : undefined} controls playsInline preload="metadata" />
+      <a className="k-btn k-primary" href={`/api/file/video/${project.id}?t=${t}&dl=1`} download style={{ marginTop: 16 }}>
+        <Icon name="download" /> 휴대폰에 저장하기
+      </a>
+      <p className="k-mute" style={{ textAlign: "center", margin: "8px 0 0" }}>
+        {date(keepUntil)}까지 저장하실 수 있어요.
+      </p>
+      <ChannelAsk on={channel} action={answerChannel.bind(null, token)} />
 
       {stillBefore(differentUntil) && (
         <div className="k-pickd" style={{ marginTop: 22, borderTop: "1px solid #ebe3d4" }}>
@@ -476,15 +370,7 @@ export async function DeliveredStage({ token, found, who, exit }: { token: strin
           />
         </>
       )}
-      {posted && (
-        <a className="k-btn k-white" href={save} download style={{ marginTop: 18 }}>
-          <Icon name="download" /> 영상 파일 저장하기
-        </a>
-      )}
-      <p className="k-mute" style={{ textAlign: "center", margin: "10px 0 0" }}>
-        영상 파일은 {date(keepUntil)}까지 저장하실 수 있어요.
-      </p>
-      <Link className="k-btn k-white" href="/my" style={{ marginTop: 12 }}>
+      <Link className="k-btn k-white" href="/my" style={{ marginTop: 18 }}>
         내 영상으로
       </Link>
     </Shell>

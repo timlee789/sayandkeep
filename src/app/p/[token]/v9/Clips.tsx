@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { db } from "@/lib/db";
 import type { resolveToken } from "@/lib/access";
 import { Shell, Waiting, type Back } from "@/components/v9/Shell";
-import { Submit } from "@/components/v9/Client";
+import { ChannelAsk, Submit } from "@/components/v9/Client";
+import { channelOk } from "@/lib/channel";
 import { AutoRefresh } from "@/components/v9/Recorder";
 import { ClipUpload, TzInput } from "@/components/v9/ClipUpload";
 import { gpMode } from "@/lib/googlePhotos";
@@ -53,6 +54,7 @@ import {
   voiceStart,
   voiceSaveTexts,
 } from "../clipsActions";
+import { answerChannel } from "../v9actions";
 import { serviceTag } from "@/lib/services";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
@@ -625,17 +627,10 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
       <>
         <h1>영상이 완성됐어요</h1>
         <video className="k-video" controls playsInline preload="metadata" src={`/api/file/video/${project.id}${q}`} />
-        <a className="k-btn k-primary" href={`/api/file/video/${project.id}${q}&dl=1`} style={{ marginTop: 14 }}>
-          영상 내려받기
+        <a className="k-btn k-primary" href={`/api/file/video/${project.id}${q}&dl=1`} download style={{ marginTop: 14 }}>
+          휴대폰에 저장하기
         </a>
-        <div className="k-note" style={{ marginTop: 16 }}>
-          <b>YouTube에 올리시려면</b>
-          <ol className="k-small" style={{ margin: "6px 0 0", paddingLeft: 18 }}>
-            <li>위 [영상 내려받기]로 휴대폰에 저장해요.</li>
-            <li>YouTube 앱에서 ＋ 버튼 → 동영상 → 저장한 영상을 골라요.</li>
-            <li>가족만 보시려면 공개 범위를 ‘일부 공개’로 하세요.</li>
-          </ol>
-        </div>
+        <ChannelAsk on={await channelOk(project.id)} action={answerChannel.bind(null, token)} />
         {project.clipsGoneAt ? (
           <p className="k-mute k-small">올리신 원본은 지웠어요. 완성된 영상은 계속 받으실 수 있어요.</p>
         ) : (

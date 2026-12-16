@@ -16,7 +16,7 @@ import { stopIfErased } from "./erased";
 import { loadFile, saveFile } from "./storage";
 import { addText } from "./texts";
 import { renderAutoVideo } from "./autoEdit";
-import { makeYoutubePack } from "./youtube";
+import { finishVideo } from "./youtube";
 
 const dir = mkdtempSync(path.join(os.tmpdir(), "erased-test-"));
 process.env.UPLOAD_DIR = dir;
@@ -44,9 +44,9 @@ test("no text is queued for an erased story", async () => {
   assert.equal(await db.textTodo.count({ where: { projectId: p.id } }), 0);
 });
 
-test("a render or a YouTube pack under way does not bring an erased story back", async () => {
+test("a render or a finishing under way does not bring an erased story back", async () => {
   const p = await story(new Date());
   await renderAutoVideo(p.id).catch(() => null);
-  await makeYoutubePack(p.id).catch(() => null);
+  await finishVideo(p.id).catch(() => null);
   assert.equal((await db.project.findUniqueOrThrow({ where: { id: p.id } })).status, "erased");
 });

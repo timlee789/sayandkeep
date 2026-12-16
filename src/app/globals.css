@@ -176,6 +176,11 @@ body {
 .k .k-sum { border: 1px solid var(--line); border-radius: 18px; padding: 12px 14px; margin-top: 10px; background: #fff; }
 
 .k .k-checkrow { display: flex; gap: 12px; align-items: flex-start; border: 2px solid var(--line); border-radius: 18px; padding: 14px; margin-top: 14px; background: #fff; font-weight: 700; font-size: calc(var(--fs) * .82); }
+.k .k-checkrow small { display: block; margin-top: 4px; font-size: calc(var(--fs) * .78); font-weight: 400; color: var(--mute); }
+.k .k-channel { margin-top: 22px; }
+.k .k-channel .k-checkrow { margin-top: 0; cursor: pointer; }
+.k .k-channel .k-checkrow:has(input:checked) { border-color: var(--teal); }
+.k .k-channel > p { margin: 8px 4px 0; }
 .k .k-checkrow input { width: 28px; height: 28px; flex: none; margin-top: 2px; accent-color: var(--teal); }
 .k .k-scene { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 12px 0; border-bottom: 1px solid #e7e5e4; }
 .k .k-scene b { font-size: calc(var(--fs) * .75); color: var(--teal); }
@@ -981,9 +986,9 @@ html.sk-big .H[data-k] { font-size: 24px; }
 .k .mv-now .mv-del { display: block; margin: 8px auto -8px; color: #44403c; }
 .k .mv-rows li { display: flex; align-items: center; gap: 12px; }
 .k .mv-rows form { flex: 1; min-width: 0; }
-.k .mv-album li { position: relative; }
-.k .mv-film b { padding-right: calc(var(--fs) * 3.4); }
-.k .mv-album .mv-del { position: absolute; right: 0; bottom: -9px; }
+.k .mv-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.k .mv-yt { min-height: 48px; padding: 0 16px; border: 2px solid var(--line); border-radius: 14px; background: #fff; color: #1c1917; font-size: calc(var(--fs) * .82); font-weight: 800; cursor: pointer; }
+.k .mv-yt:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
 /* the three states, the same sign everywhere: the customer's turn (orange), being made (blue), finished (green) */
 .k .mv-sign { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px 4px 9px; border-radius: 999px; background: #F9A825; color: #3A1F00; font-size: calc(var(--fs) * .78); font-weight: 800; line-height: 1.35; white-space: nowrap; }
 .k .mv-sign svg { flex: none; width: 1.15em; height: 1.15em; }

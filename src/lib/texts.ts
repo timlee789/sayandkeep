@@ -7,7 +7,7 @@ import { PICTURE_HOURS_WORD } from "./hours";
  * Tim 2026-12-04: the customer hears from us by text message at three moments:
  *   pictures_ready  — the scene pictures are in: look within PICTURE_HOURS (48 since DEC-042 D5)
  *   pictures_fixed  — the fixed pictures are in: look again (the hours start again)
- *   video_ready     — the video is done: put it on the customer's YouTube (steps, title, description), then share (DEC-042 D1)
+ *   video_ready     — the video is done: watch it and save it (Tim 2026-12-16: the YouTube words only when asked for, on 내 영상)
  *   reading_ready   — DEC-038 ② the scenes are set: please read the script aloud (no clock attached)
  *   pictures_remind — DEC-042 D5: REMIND_HOURS and the pictures page not opened yet — once a round, the clock stays
  *   video_check     — Tim 2026-12-06: a 7-step video is made — please watch it at 6 영상 확인 (no Tim check before it)
@@ -86,7 +86,7 @@ export function textBody(kind: string, link: string, until?: Date | null, cents?
   if (k === "clips_delete_soon")
     return `[SayAndKeep] 올려 주신 원본 영상·사진은 7일 뒤 지워요. 완성된 영상은 영상 리스트에 그대로 남아요. 원본이 더 필요하시면 [도움]을 눌러 주세요.\n${link}`;
   if (k === "pictures_fixed") return `[SayAndKeep] 고친 그림이 나왔어요. ${PICTURE_HOURS_WORD} 안에 보시고 확인해 주세요.\n${link}`;
-  return `[SayAndKeep] 영상이 완성됐어요. 고객님 YouTube에 올리는 법과 제목·설명을 준비했어요.\n${link}`;
+  return `[SayAndKeep] 영상이 완성됐어요. 링크를 누르시면 영상을 보고 휴대폰에 저장하실 수 있어요.\n${link}`;
 }
 
 /** A new text to send. Older picture texts still waiting are not needed any more. */

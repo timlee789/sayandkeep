@@ -453,7 +453,7 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
     );
   }
   if (project.status === "youtube_preparing") {
-    return frame(<><AutoRefresh /><Waiting title="YouTube에 올릴 준비를 하고 있어요" body="제목, 설명, 썸네일을 만들고 있어요. 1분쯤 걸려요." /></>);
+    return frame(<><AutoRefresh /><Waiting title="영상을 마무리하고 있어요" body="1분이면 돼요." /></>);
   }
   if (project.status === "youtube_failed") {
     return frame(

@@ -36,6 +36,7 @@ import { runAiJobs } from "@/lib/aiGen";
 import { isLook, lockAndStart, writeCharacter } from "@/lib/look";
 import { isReader, ownVoicePossible, readerOf } from "@/lib/reader";
 import { youtubeLink } from "@/lib/youtubeLink";
+import { setChannelOk } from "@/lib/channel";
 import { VOICES, voiceOf } from "@/lib/voices";
 import { NARRATOR, ONE_STEP_MAX_SEC, oneStep } from "@/lib/oneStep";
 import { scriptReadDone } from "@/lib/scriptRead";
@@ -357,7 +358,7 @@ export async function reportDifferent(token: string, words: string) {
  * then shows [YouTube에서 보기] with that link. Empty or not a YouTube video link → a plain message.
  */
 export async function saveYoutubeLink(token: string, formData: FormData) {
-  const { project } = await ctx(token, "delivered", "video_comment");
+  const { project } = await ctx(token, "delivered", "done", "video_comment");
   const url = youtubeLink(text(formData, "url", 500));
   if (!url) throw new Error("YouTube 영상 주소가 아니에요. YouTube 앱에서 [공유] → [링크 복사]를 누른 뒤 붙여 넣어 주세요.");
   await db.project.update({ where: { id: project.id }, data: { youtubeUrl: url, youtubeAt: new Date() } });
@@ -367,8 +368,23 @@ export async function saveYoutubeLink(token: string, formData: FormData) {
 
 /** [주소 바꾸기]: back to the upload steps to paste another link. */
 export async function clearYoutubeLink(token: string) {
-  const { project } = await ctx(token, "delivered", "video_comment");
+  const { project } = await ctx(token, "delivered", "done", "video_comment");
   await db.project.update({ where: { id: project.id }, data: { youtubeUrl: null, youtubeAt: null } });
+  refresh();
+}
+
+/** The tick on the finished page: may SayAndKeep put this video on its own YouTube channel (lib/channel.ts). */
+export async function answerChannel(token: string, value: boolean) {
+  const { project, participant } = await ctx(token, "delivered", "done");
+  await setChannelOk(project.id, participant.id, value === true);
+  refresh();
+}
+
+/** [자료 만들기] on the YouTube page, when the words are not there (yet). */
+export async function makeYoutubeWords(token: string) {
+  const { project } = await ctx(token, "delivered", "done");
+  const { makeYoutubePack, requestPack } = await import("@/lib/youtube");
+  if (await requestPack(project.id)) after(() => makeYoutubePack(project.id));
   refresh();
 }
 
@@ -385,14 +401,14 @@ export async function backToPhoto(token: string) {
 
 // ④ 영상 · YouTube 올리기 준비 ---------------------------------------------------
 
-/** [좋아요] on the finished video → the YouTube pack is made (DEC-012). */
+/** [좋아요] on the finished video → handed over (Tim 2026-12-16: the YouTube words only when asked for, askYoutube). */
 export async function likeVideo(token: string) {
   const { project } = await ctx(token, "video_customer_review");
   await db.project.update({ where: { id: project.id }, data: { status: "youtube_preparing" } });
   await logEvent(project.id, "video_approved");
   await settleExtras(project.id); // DEC-043: the extras, once — a text first, the card when Tim sends it
-  const { makeYoutubePack } = await import("@/lib/youtube");
-  after(() => makeYoutubePack(project.id));
+  const { finishVideo } = await import("@/lib/youtube");
+  after(() => finishVideo(project.id));
   // A5 promise: the photo is deleted once the customer has the video.
   const { deleteCustomerPhotos } = await import("@/lib/photoGone");
   after(() => deleteCustomerPhotos(project.id, "video_approved"));
@@ -419,8 +435,8 @@ export async function takeOutBroll(token: string, form: FormData) {
 export async function retryYoutube(token: string) {
   const { project } = await ctx(token, "youtube_failed");
   await db.project.update({ where: { id: project.id }, data: { status: "youtube_preparing" } });
-  const { makeYoutubePack } = await import("@/lib/youtube");
-  after(() => makeYoutubePack(project.id));
+  const { finishVideo } = await import("@/lib/youtube");
+  after(() => finishVideo(project.id));
   refresh();
 }
 

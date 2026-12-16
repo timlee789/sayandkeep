@@ -172,6 +172,16 @@ export async function continueStory(projectId: string) {
   redirect(await linkFor(a.id, p.id));
 }
 
+/** 내 영상 [YouTube 자료 받기] (Tim 2026-12-16): the titles, description and pictures are made for the videos asked for, on their own page. */
+export async function askYoutube(projectId: string) {
+  const a = await needAccount();
+  const p = await db.project.findFirst({ where: { id: projectId, accountId: a.id, erasedAt: null }, select: { id: true } });
+  if (!p) redirect("/my");
+  const { makeYoutubePack, requestPack } = await import("@/lib/youtube");
+  if (await requestPack(p.id)) after(() => makeYoutubePack(p.id));
+  redirect(`${await linkFor(a.id, p.id)}/youtube`);
+}
+
 /** 내 영상 [지우기] — any story, really deleted (Tim 2026-12-16). `asked`: what the confirm sheet said about the money. */
 export async function hideMine(projectId: string, asked: EraseMoney) {
   const a = await needAccount();

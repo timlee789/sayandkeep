@@ -140,7 +140,7 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
             )}
             <li>
               <Icon name="film" />
-              YouTube 제목·설명·썸네일도 드려요
+              완성되면 휴대폰에 저장하실 수 있어요
             </li>
           </>
         )}

@@ -212,6 +212,42 @@ export function CopyButton({ text, label = "복사", className = "k-btn k-white 
   );
 }
 
+/** Tim 2026-12-16: may SayAndKeep put this video on its own channel? Never ticked beforehand; the same tick takes it back. */
+export function ChannelAsk({ on, action }: { on: boolean; action: (value: boolean) => Promise<void> }) {
+  const [value, setValue] = useState(on);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <div className="k-channel">
+      <label className="k-checkrow">
+        <input
+          type="checkbox"
+          checked={value}
+          disabled={busy}
+          onChange={async (e) => {
+            const next = e.target.checked;
+            setValue(next);
+            setBusy(true);
+            setErr(null);
+            try {
+              await action(next);
+            } catch (x) {
+              setValue(!next);
+              setErr(userMessage(x, "잘 안 됐어요. 화면을 새로 열고 다시 해 주세요."));
+            }
+            setBusy(false);
+          }}
+        />
+        <span>
+          이 영상을 SayAndKeep YouTube 채널에 올려도 좋아요
+          <small>누구나 볼 수 있게 돼요. 안 하셔도 괜찮아요.</small>
+        </span>
+      </label>
+      <p className="k-mute" role="status">{err ?? (value && !busy ? "고맙습니다. 체크를 지우시면 채널에서 내려요." : "")}</p>
+    </div>
+  );
+}
+
 /** DEC-042 D1: paste the YouTube link back (server action; a wrong link shows its message here). */
 export function YoutubeLinkForm({ action }: { action: (f: FormData) => Promise<void> }) {
   const [err, setErr] = useState<string | null>(null);

@@ -67,7 +67,7 @@ const TODO: Record<string, string> = {
   video_tim_review: "영상 보고 [고객에게 보내기]",
   video_failed: "영상 엮기 실패 — 열어서 확인",
   video_comment: "고객이 '다르게 나왔어요' — 읽고 고치기",
-  youtube_failed: "YouTube 자료 만들기 실패 — 다시 하기",
+  youtube_failed: "영상 마무리 실패 — 다시 하기",
   hearing_failed: "받아쓰기 실패 — 열어서 확인",
   draft_failed: "초안 쓰기 실패 — 열어서 확인",
   check_failed: "점검 실패 — 열어서 확인",

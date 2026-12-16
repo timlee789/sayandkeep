@@ -7,12 +7,14 @@ import { db } from "./db";
 import { claudeModel, describeError, hasClaudeCredentials } from "./ai";
 import { loadFile, saveFile } from "./storage";
 import { logEvent } from "./flow";
+import type { Plan } from "./clips/common";
 
 /**
  * v9 ④ YouTube 올리기 준비 (design v4 §4, DEC-012 5절 4·5):
  * three titles and a description from the confirmed text, three thumbnails
- * (scene pictures + title letters, drawn by the site, no cost). Approved at once.
- * In the pilot the site does not upload to YouTube: Tim hands over the files.
+ * (scene pictures + title letters, drawn by the site, no cost).
+ * Tim 2026-12-16: made only for the videos a customer asks for on 내 영상 (requestPack → makeYoutubePack);
+ * a finished video is handed over without them (finishVideo).
  */
 
 const FONT = process.env.CAPTION_FONT || "/System/Library/Fonts/AppleSDGothicNeo.ttc";
@@ -85,45 +87,94 @@ ${lines.map((l, i) => `<text x="60" y="${top + 30 + i * size * 1.2}" font-size="
   return new Resvg(svg, { font: { fontFiles: [FONT], loadSystemFonts: false, defaultFontFamily: FONT_FAMILY } }).render().asPng();
 }
 
+/** The words and the pictures there are to make a pack from: a story's approved text and scenes, or an edited video's plan. */
+async function material(projectId: string) {
+  const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+  const draft = await db.draft.findFirst({ where: { projectId, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } });
+  const edit = draft ? null : await db.editPlan.findFirst({ where: { projectId, status: { not: "replaced" } }, orderBy: { version: "desc" }, select: { json: true, thumbs: true } });
+  const plan = edit?.json as Plan | undefined;
+  const text = draft
+    ? draft.paragraphs.map((p) => p.text).join("\n")
+    : (plan?.chapters ?? []).map((c) => [c.label, c.voice?.on ? c.voice.text : ""].filter(Boolean).join(": ")).join("\n");
+  const topic = project.topic || draft?.title || plan?.title || "내 영상";
+  // Scene pictures (images only) in scene order, spread over the video.
+  const assets = await db.sceneAsset.findMany({
+    where: { kind: "visual", status: "ok", mime: { startsWith: "image/" }, scene: { scenario: { projectId, status: "approved" } } },
+    include: { scene: true },
+  });
+  assets.sort((a, b) => a.scene.order - b.scene.order);
+  const shots = Array.isArray(edit?.thumbs) ? (edit.thumbs as { key?: string }[]).flatMap((t) => (t.key ? [{ filePath: t.key, mime: "image/jpeg" }] : [])) : [];
+  const all = assets.length ? assets.map(({ filePath, mime }) => ({ filePath, mime })) : shots;
+  const pictures = all.length <= 3 ? all : [all[0], all[Math.floor(all.length / 2)], all[all.length - 1]];
+  return { project, text, topic, pictures };
+}
+
+async function drawThumb(projectId: string, m: Awaited<ReturnType<typeof material>>, i: number) {
+  const a = m.pictures[i % Math.max(m.pictures.length, 1)];
+  let image: { data: Buffer; mime: string } | null = null;
+  if (a && /image\/(png|jpeg)/.test(a.mime)) {
+    try {
+      image = { data: await loadFile(a.filePath), mime: a.mime };
+    } catch {
+      image = null;
+    }
+  }
+  return saveFile(projectId, "image/png", Buffer.from(thumbnail(image, m.topic)));
+}
+
+/**
+ * The pack a customer can use. A finished video has a row with one picture and no words yet (its picture on 내 영상):
+ * Tim 2026-12-16, the YouTube words are only made for the videos a customer asks for.
+ */
+export const packReady = (pack: { titles: unknown } | null) => Array.isArray(pack?.titles) && pack.titles.length > 0;
+
 /** Make (or remake) the pack. Background. The three thumbnails differ by picture; the letters are the topic. */
 export async function makeYoutubePack(projectId: string) {
+  const m = await material(projectId);
+  const old = await db.youtubePack.findUnique({ where: { projectId }, select: { thumbs: true } });
+  const { titles, description } = await titlesAndDescription(projectId, m.topic, m.text);
+  const thumbs = Array.isArray(old?.thumbs) ? (old.thumbs as string[]).slice(0, 3) : [];
+  const drawn: string[] = [];
+  while (thumbs.length < 3) {
+    const t = await drawThumb(projectId, m, thumbs.length);
+    thumbs.push(t);
+    drawn.push(t);
+  }
+  await stopIfErased(projectId, drawn);
+  const data = { titles, description, thumbs, title: titles[0], thumb: 0 };
+  await db.youtubePack.upsert({ where: { projectId }, update: { ...data, approvedAt: null }, create: { projectId, ...data } });
+  await logEvent(projectId, "youtube_pack_ready");
+}
+
+/** How long a pack may take; after that the customer may ask again. */
+const PACK_MS = 3 * 60_000;
+export async function packBeingMade(projectId: string) {
+  return (await db.event.count({ where: { projectId, type: "youtube_requested", createdAt: { gt: new Date(Date.now() - PACK_MS) } } })) > 0;
+}
+/** [YouTube 자료 받기] on 내 영상. True: the caller makes it now (makeYoutubePack). False: it is there, under way, or the video is not finished. */
+export async function requestPack(projectId: string) {
+  const p = await db.project.findUnique({ where: { id: projectId }, select: { status: true, youtube: { select: { titles: true } } } });
+  if (!p || !FINISHED.includes(p.status) || packReady(p.youtube) || (await packBeingMade(projectId))) return false;
+  await logEvent(projectId, "youtube_requested");
+  return true;
+}
+export const FINISHED = ["delivered", "done"];
+
+/**
+ * The customer said yes to the video (or 7 days went by): hand it over. Tim 2026-12-16: without the YouTube words;
+ * only one picture is drawn, for 내 영상 and the player. A story from before v4 still chooses its YouTube words here.
+ */
+export async function finishVideo(projectId: string) {
   try {
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
-    const draft = await db.draft.findFirst({ where: { projectId, status: "approved" }, orderBy: { version: "desc" }, include: { paragraphs: { orderBy: { order: "asc" } } } });
-    const text = (draft?.paragraphs ?? []).map((p) => p.text).join("\n");
-    const topic = project.topic ?? draft?.title ?? "";
-    const { titles, description } = await titlesAndDescription(projectId, topic, text);
-    // Scene pictures (images only) in scene order, spread over the video.
-    const assets = await db.sceneAsset.findMany({
-      where: { kind: "visual", status: "ok", mime: { startsWith: "image/" }, scene: { scenario: { projectId, status: "approved" } } },
-      include: { scene: true },
-    });
-    assets.sort((a, b) => a.scene.order - b.scene.order);
-    const pick = assets.length <= 3 ? assets : [assets[0], assets[Math.floor(assets.length / 2)], assets[assets.length - 1]];
-    const thumbs: string[] = [];
-    for (let i = 0; i < 3; i++) {
-      const a = pick[i % Math.max(pick.length, 1)];
-      let image: { data: Buffer; mime: string } | null = null;
-      if (a && /image\/(png|jpeg)/.test(a.mime)) {
-        try {
-          image = { data: await loadFile(a.filePath), mime: a.mime };
-        } catch {
-          image = null;
-        }
-      }
-      thumbs.push(await saveFile(projectId, "image/png", Buffer.from(thumbnail(image, topic || titles[0]))));
-    }
-    await stopIfErased(projectId, thumbs);
-    await db.youtubePack.upsert({
-      where: { projectId },
-      update: { titles, description, thumbs, title: titles[0], thumb: 0, approvedAt: null },
-      create: { projectId, titles, description, thumbs, title: titles[0], thumb: 0 },
-    });
-    // Tim 2026-12-04: v4 ends here — the pack goes out with the video by text, nothing more to choose
     if (project.making === "v4" && project.picturesOkAt) {
-      await db.youtubePack.update({ where: { projectId }, data: { approvedAt: new Date() } });
+      if (!(await db.youtubePack.count({ where: { projectId } }))) {
+        const poster = await drawThumb(projectId, await material(projectId), 0);
+        await stopIfErased(projectId, [poster]);
+        await db.youtubePack.create({ data: { projectId, titles: [], description: "", thumbs: [poster] } });
+      }
       await db.project.update({ where: { id: projectId, erasedAt: null }, data: { status: "delivered" } });
-      await logEvent(projectId, "youtube_pack_ready");
+      await logEvent(projectId, "video_finished");
       const { addText } = await import("./texts");
       await addText(projectId, "video_ready");
       // The photo was only for drawing the main character; the pictures are final now.
@@ -132,8 +183,8 @@ export async function makeYoutubePack(projectId: string) {
       await deleteCustomerPhotos(projectId, "video_approved");
       return;
     }
+    await makeYoutubePack(projectId);
     await db.project.update({ where: { id: projectId, erasedAt: null }, data: { status: "youtube_review" } });
-    await logEvent(projectId, "youtube_pack_ready");
   } catch (error) {
     await db.project.update({ where: { id: projectId, erasedAt: null }, data: { status: "youtube_failed" } });
     await logEvent(projectId, "youtube_pack_failed", { error: describeError(error) });
