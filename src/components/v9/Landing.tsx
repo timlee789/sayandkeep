@@ -4,7 +4,7 @@ import { currentAccountOnce, helpEmail, helpPhone } from "@/lib/customer";
 import { HelpButton } from "./Client";
 import { LandingFoot } from "./Promise";
 import { SameForAll, ServiceMenu } from "./ServiceMenu";
-import { MyVideosButton, MyVideosCard } from "./MyVideos";
+import { MyVideosButton } from "./MyVideos";
 import { dollars } from "@/lib/customer";
 import { MAX_SCRIPT_SEC, MIN_SCRIPT_SEC, scriptPrice } from "@/lib/price";
 import { FIX_RULE } from "@/lib/extras";
@@ -92,11 +92,6 @@ export async function Landing() {
             YouTube에 올리고 가족에게 보내세요.
           </p>
         </section>
-        <Suspense fallback={null}>
-          <span className="k" style={{ display: "contents" }}>
-            <MyVideosCard />
-          </span>
-        </Suspense>
         <ServiceMenu />
         <Suspense fallback={<SameForAll />}>
           <PilotFacts />

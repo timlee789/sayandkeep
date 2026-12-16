@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { currentAccountOnce } from "@/lib/customer";
-import { db } from "@/lib/db";
 import { Icon } from "./Icons";
 
 /**
@@ -17,7 +16,8 @@ export async function MyVideosLink() {
   );
 }
 
-/** Tim 2026-12-13 (Home 시안 v10): on the first page [내 영상] is a big filled button, the first thing in the top bar. */
+/** Tim 2026-12-13 (Home 시안 v10): on the first page [내 영상] is a big filled button, the first thing in the top bar.
+ * Tim 2026-12-16: the only way to /my on this page (the 내 영상 보기 card under the title went). */
 export async function MyVideosButton() {
   const a = await currentAccountOnce();
   if (!a) return null;
@@ -29,24 +29,6 @@ export async function MyVideosButton() {
         <path d="M10.5 10.2v5.6l4.6-2.8z" fill="currentColor" stroke="none" />
       </svg>
       내 영상
-    </Link>
-  );
-}
-
-/** The first page: a customer with a finished video gets a big way to it above the services. */
-export async function MyVideosCard() {
-  const a = await currentAccountOnce();
-  if (!a) return null;
-  const done = await db.project.count({ where: { accountId: a.id, status: { in: ["done", "delivered"] } } });
-  if (!done) return null;
-  return (
-    <Link className="k-myv" href="/my">
-      <Icon name="film" />
-      <span>
-        <b>내 영상 보기</b>
-        <span>만든 영상 {done}편 · 언제든 보고 받으실 수 있어요</span>
-      </span>
-      <span aria-hidden>›</span>
     </Link>
   );
 }
