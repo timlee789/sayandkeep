@@ -71,14 +71,6 @@ export async function priceOf(kind: VideoKind, sec: number) {
   return priceNow(kind, sec, await launchLeft());
 }
 
-/** Every price, for the first screen: table[kind][i] for LENGTHS[i]. */
-export async function priceTable() {
-  const left = await launchLeft();
-  const table = {} as Record<VideoKind, ReturnType<typeof priceNow>[]>;
-  for (const k of VIDEO_KINDS) table[k] = LENGTHS.map((l) => priceNow(k, l, left));
-  return { table, left };
-}
-
 /** DEC-021 scaled by length: 12 AI pictures and 3 moving scenes per 3 minutes. */
 export const aiLimits = (sec: number) => {
   const n = LENGTHS.indexOf((lengthFor(sec) ?? MAX_SEC) as (typeof LENGTHS)[number]) + 1;

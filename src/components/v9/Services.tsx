@@ -1,5 +1,5 @@
 import { dollars } from "@/lib/customer";
-import { CLIP_PRICE_LENGTHS, KIND_NAME, LENGTHS, VIDEO_KINDS, clipsPrice, minutes, priceTable } from "@/lib/price";
+import { CLIP_PRICE_LENGTHS, KIND_NAME, LENGTHS, VIDEO_KINDS, MIN_SCRIPT_SEC, clipsPrice, minutes, scriptPrice } from "@/lib/price";
 
 /**
  * DEC-038/039 (Tim 2026-12-04): the two services side by side on the first screen, each with its sample video
@@ -30,8 +30,11 @@ const SHORT: Record<(typeof VIDEO_KINDS)[number], string> = {
   clips: "찍어 둔 여행·행사 영상에서 좋은 장면만 골라 배경 음악과 한 편으로",
 };
 const clipsRow = CLIP_PRICE_LENGTHS.map((sec) => ({ sec, cents: clipsPrice(sec).cents }));
-export async function ServiceChooser({ id = "choose" }: { id?: string }) {
-  const { table, left } = await priceTable();
+export function ServiceChooser({ id = "choose" }: { id?: string }) {
+  // Tim 2026-12-16: the same price as the main page ($25 up to 3 minutes, then $2 a minute) — scriptPrice, what a new story
+  // really pays. The old 3/6/9-minute table (priceNow: $15 …) is only for stories made before the 7 steps.
+  const cents = (k: (typeof VIDEO_KINDS)[number], sec: number) => scriptPrice(k, sec).cents;
+  const perMin = (k: (typeof VIDEO_KINDS)[number]) => dollars(cents(k, MIN_SCRIPT_SEC + 60) - cents(k, MIN_SCRIPT_SEC));
   return (
     <section id={id} className="svc svc2" aria-label="영상 고르기">
       <h2>어떤 영상으로 만들까요?</h2>
@@ -60,27 +63,22 @@ export async function ServiceChooser({ id = "choose" }: { id?: string }) {
                     {minutes(r.sec)}분 {i === 0 ? <b>{dollars(r.cents)}</b> : dollars(r.cents)}
                   </span>
                 ))}
-                {k !== "clips" && LENGTHS.map((sec, i) => {
-                  const p = table[k][i];
-                  return (
-                    <span key={sec}>
-                      {i > 0 && " · "}
-                      {minutes(sec)}분 {i === 0 ? <b>{dollars(p.cents)}</b> : dollars(p.cents)}
-                      {i === 0 && p.cents < p.list && <s> {dollars(p.list)}</s>}
-                    </span>
-                  );
-                })}
+                {k !== "clips" && LENGTHS.map((sec, i) => (
+                  <span key={sec}>
+                    {i > 0 && " · "}
+                    {minutes(sec)}분 {i === 0 ? <b>{dollars(cents(k, sec))}</b> : dollars(cents(k, sec))}
+                  </span>
+                ))}
               </p>
-              <p className="svc-note">{k === "clips" ? "3분까지 $25, 1분 늘 때마다 $2 · 최대 20분. 길이는 편집본에서 정해지고, 늘어난 분은 완성 때 받아요." : "길이는 이야기를 다 하신 뒤 알려 드려요."}</p>
+              <p className="svc-note">{k === "clips" ? "3분까지 $25, 1분 늘 때마다 $2 · 최대 20분. 길이는 편집본에서 정해지고, 늘어난 분은 완성 때 받아요." : `3분까지 ${dollars(cents(k, MIN_SCRIPT_SEC))}, 1분 늘 때마다 ${perMin(k)} · 최대 10분. 길이는 이야기를 다 하신 뒤 알려 드려요.`}</p>
             </details>
             <a className="svc-btn svc-go" href={`/api/choose?kind=${k}`}>
               <b>{KIND_NAME[k]}으로 시작</b>
-              <span>{dollars(k === "clips" ? clipsRow[0].cents : table[k][0].cents)}부터</span>
+              <span>{dollars(k === "clips" ? clipsRow[0].cents : cents(k, MIN_SCRIPT_SEC))}부터</span>
             </a>
           </article>
         ))}
       </div>
-      {left > 0 && <p className="svc-gold">시작 기념가 · 앞으로 {left}명까지</p>}
     </section>
   );
 }
