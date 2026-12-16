@@ -998,3 +998,5 @@ html.sk-big .H[data-k] { font-size: 24px; }
 .k .mv-film .mv-sign + b { margin-top: 4px; }
 .k .mv-row .mv-sign { margin-bottom: 6px; }
 .k .mv-rows li[data-at="you"] { margin: 8px -10px; padding: 2px 10px; background: #FFF3DC; border: 0; border-radius: 14px; }
+/* pressed before the page was ready: shown as pressed until it is sent (lib/earlyPress.ts) */
+[data-early] { opacity: .6; cursor: progress; }

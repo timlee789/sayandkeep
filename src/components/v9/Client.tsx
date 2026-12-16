@@ -1,7 +1,7 @@
 "use client";
 
 
-import { useState, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -212,9 +212,12 @@ export function CopyButton({ text, label = "복사", className = "k-btn k-white 
   );
 }
 
+const never = () => () => {};
 /** Tim 2026-12-16: may SayAndKeep put this video on its own channel? Never ticked beforehand; the same tick takes it back. */
 export function ChannelAsk({ on, action }: { on: boolean; action: (value: boolean) => Promise<void> }) {
   const [value, setValue] = useState(on);
+  // not before the page is ready: a tick made earlier would show but not be saved
+  const ready = useSyncExternalStore(never, () => true, () => false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   return (
@@ -223,7 +226,7 @@ export function ChannelAsk({ on, action }: { on: boolean; action: (value: boolea
         <input
           type="checkbox"
           checked={value}
-          disabled={busy}
+          disabled={busy || !ready}
           onChange={async (e) => {
             const next = e.target.checked;
             setValue(next);

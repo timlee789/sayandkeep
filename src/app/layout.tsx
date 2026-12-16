@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Hahmlet, Nanum_Pen_Script, Noto_Serif_KR } from "next/font/google";
+import { holdEarlyPress } from "@/lib/earlyPress";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -24,6 +25,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {/* A plain inline script runs at once (next/script's beforeInteractive waits for Next's own code). React prints a
             development-only warning about it; it is harmless. */}
         <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("sk_big")==="1")document.documentElement.classList.add("sk-big")}catch(e){}` }} />
+        {/* a button pressed before the page is ready waits for it (lib/earlyPress.ts) */}
+        <script dangerouslySetInnerHTML={{ __html: `(${holdEarlyPress.toString()})(document)` }} />
       </head>
       <body className="flex min-h-full flex-col">{children}</body>
     </html>
