@@ -13,7 +13,7 @@ import { DRAFT_DAYS } from "@/lib/drafts";
  * Keep it true to the code: the numbers come from the same constants the site uses.
  * NOTE for Tim: this is a plain-words notice for the pilot, not a lawyer's text. Have it checked before paid service.
  */
-const UPDATED = "2026년 12월 15일";
+const UPDATED = "2026년 12월 17일";
 
 function sections(email: string): [string, string[]][] {
   const ask = email ? `${email}로 이메일을 보내 주세요` : "화면 위의 [도움]으로 알려 주세요";
@@ -39,6 +39,7 @@ function sections(email: string): [string, string[]][] {
       "함께 일하는 곳",
       [
         "영상을 만들려면 아래 회사의 서비스를 써요. 필요한 만큼만 보내요.",
+        "들어오실 때 확인 번호 문자: Telnyx. 전화번호를 보내요.",
         "녹음을 글로 옮기기: OpenAI 또는 ElevenLabs",
         "이야기 글·장면 정리, 사진 보고 주인공 모습 적기: Anthropic (Claude)",
         "성우 목소리를 고르시면 대본 글: Typecast",

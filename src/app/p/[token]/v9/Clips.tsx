@@ -12,7 +12,8 @@ import { VOICES, voiceFile } from "@/lib/voices";
 import { CLIPS_FREE_MIN, CLIPS_MAX_SEC, clipsBaseCents, clipsPrice } from "@/lib/price";
 import { asPick, clipsTarget, piecesOf, piecesSec } from "@/lib/clips/hearts";
 import { dollars, isPilotFree } from "@/lib/customer";
-import { editDeadline, finalDeadline } from "@/lib/clips/clock";
+import { differentUntil, editDeadline, finalDeadline } from "@/lib/clips/clock";
+import { stillBefore } from "@/lib/texts";
 import { voicesMissing } from "@/lib/clips/voiceWeb";
 import {
   CLIP_KEEP_DAYS,
@@ -32,6 +33,7 @@ import {
 import {
   backToUpload,
   clearPick,
+  clipsDifferent,
   editLength,
   editMove,
   editOk,
@@ -54,6 +56,7 @@ import {
   voiceSaveTexts,
 } from "../clipsActions";
 import { serviceTag } from "@/lib/services";
+import { WordsSheet } from "./Parts";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 
@@ -620,6 +623,7 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
 
   // --- 받기 ---
   if (status === "delivered" || status === "done") {
+    const until = status === "delivered" && project.deliveredAt ? differentUntil(project.deliveredAt) : null;
     const gone = project.deliveredAt ? new Date(project.deliveredAt.getTime() + CLIP_KEEP_DAYS * 86400000) : null;
     return frame(
       <>
@@ -632,6 +636,19 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
           <p className="k-mute k-small">올리신 원본은 지웠어요. 완성된 영상은 계속 받으실 수 있어요.</p>
         ) : (
           gone && <p className="k-mute k-small">올리신 원본 영상은 {day(gone, ask?.tz || undefined)}에 지워요. 완성된 영상은 계속 받으실 수 있어요.</p>
+        )}
+        {until && stillBefore(until) && (
+          <>
+            <p style={{ margin: "26px 0 8px" }}>잘못된 곳은 {day(until, ask?.tz || undefined)}까지 고쳐 드려요.</p>
+            <WordsSheet
+              token={token}
+              pid={project.id}
+              label="다르게 나온 곳이 있어요"
+              title="어디가 어떻게 다른가요?"
+              hint="예: 3분쯤 나오는 글자가 틀렸어요"
+              act={clipsDifferent.bind(null, token)}
+            />
+          </>
         )}
       </>,
     );

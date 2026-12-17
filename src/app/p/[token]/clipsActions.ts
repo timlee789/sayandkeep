@@ -12,7 +12,7 @@ import { voiceOf } from "@/lib/voices";
 import { CLIPS_MAX_SEC } from "@/lib/price";
 import { EDIT_FIX_CENTS, FREE_EDIT_FIXES, MOODS, WHO, latestPlan, planSec, timeOrder, type ClipAsk, type Mood, type Plan } from "@/lib/clips/common";
 import { approveEdit } from "@/lib/clips/approve";
-import { finishClips } from "@/lib/clips/clock";
+import { finishClips, reportClipsDifferent } from "@/lib/clips/clock";
 import { clipsTarget } from "@/lib/clips/hearts";
 import { voicesMissing } from "@/lib/clips/voiceWeb";
 import { EDIT_RULES } from "@/lib/clips/rules";
@@ -347,4 +347,10 @@ export async function finalComment(token: string, formData: FormData) {
   await db.project.update({ where: { id: project.id }, data: { status: "clips_comment", videoComment: t } });
   await logEvent(project.id, "clips_final_comment", { text: t });
   refresh();
+}
+
+/** The finished video came out different: 3 days after it was received, as /promise says. */
+export async function clipsDifferent(token: string, words: string): Promise<{ refused?: string }> {
+  const { project } = await ctx(token);
+  return reportClipsDifferent(project.id, words);
 }

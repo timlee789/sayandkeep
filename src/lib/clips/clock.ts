@@ -1,6 +1,6 @@
 import { db } from "../db";
 import { logEvent } from "../flow";
-import { addText } from "../texts";
+import { addText, DIFFERENT_DAYS } from "../texts";
 import { settleExtras } from "../extras";
 import { EDIT_HOURS, FINAL_DAYS } from "./common";
 
@@ -52,4 +52,19 @@ export async function finishClips(projectId: string, by: "customer" | "time") {
   await settleExtras(projectId);
   await logEvent(projectId, "clips_final_ok", by === "time" ? { auto: true, days: FINAL_DAYS } : undefined);
   return true;
+}
+
+/** /promise "완성 뒤에도 고쳐 드려요": until when the customer can say the finished video came out different (as in the story videos). */
+export const differentUntil = (deliveredAt: Date) => new Date(deliveredAt.getTime() + DIFFERENT_DAYS * 24 * HOUR);
+
+/** [다르게 나온 곳이 있어요] on a finished ③ video → Tim reads it (clips_comment), like the words before [좋아요, 받을게요]. */
+export async function reportClipsDifferent(projectId: string, words: string, now = new Date()): Promise<{ refused?: string }> {
+  const t = words.trim().slice(0, 600);
+  if (!t) return { refused: "어디가 다른지 말씀해 주세요." };
+  const p = await db.project.findUnique({ where: { id: projectId }, select: { deliveredAt: true } });
+  if (p?.deliveredAt && now > differentUntil(p.deliveredAt)) return { refused: `받으신 지 ${DIFFERENT_DAYS}일이 지났어요. 화면 위의 [도움]으로 알려 주세요.` };
+  const moved = await db.project.updateMany({ where: { id: projectId, videoKind: "clips", status: "delivered", deliveredAt: { not: null } }, data: { status: "clips_comment", videoComment: t } });
+  if (moved.count === 0) return { refused: "지금은 받을 수 없어요. 화면을 새로 열어 주세요." };
+  await logEvent(projectId, "clips_final_comment", { text: t, delivered: true });
+  return {};
 }
