@@ -21,19 +21,21 @@ export type MacTodo = { key: "worker" | "relay"; text: string; ago: string };
 
 const quietOnly = (mac: MacState, now: Date) => !!mac.seenAt && now.getTime() - mac.seenAt.getTime() < MAC_DOWN_MIN * 60_000;
 
-/** What Tim has to look after on the Mac. The same patience as the alert on his phone (lib/notify). */
+/** What Tim has to look after on the Mac. The worker: the same patience as the alert on his
+ *  phone (lib/notify). The relay: one look only, nothing keeps since when, so its words ask him to look again. */
 export function macTodos(mac: MacState, now = new Date()): MacTodo[] {
   if (mac.worker === null) return []; // this code runs on the Mac itself (development)
   if (!mac.worker) {
     if (quietOnly(mac, now)) return [];
     return [{ key: "worker", text: "Mac 일꾼이 멈췄어요. 손님 영상이 만들어지지 않아요", ago: mac.seenAt ? agoText(mac.seenAt, now.getTime()) : "" }];
   }
-  return mac.relay ? [] : [{ key: "relay", text: "그림 PC로 가는 연결이 끊겼어요. 그림이 만들어지지 않아요", ago: "" }];
+  return mac.relay ? [] : [{ key: "relay", text: "Mac의 그림 전달 프로그램에서 소식이 없어요. 2분 뒤 새로 고쳐도 그대로면 확인해 주세요", ago: "" }];
 }
 
 export type SiteRow = { name: string; state: "ok" | "down" | "unknown"; text: string };
 
-/** The 사이트 page: what is known about the Mac. What cannot be known is said as such, never as "fine". */
+/** The 사이트 page: what is known about the Mac. What cannot be known is said as such, never as "fine".
+ *  The relay beats on the Mac without asking the picture PC, so it says nothing about the PC itself. */
 export function siteRows(mac: MacState, now = new Date()): SiteRow[] {
   const ago = mac.seenAt ? agoText(mac.seenAt, now.getTime()) : "";
   const worker: Omit<SiteRow, "name"> =
@@ -45,11 +47,11 @@ export function siteRows(mac: MacState, now = new Date()): SiteRow[] {
           ? { state: "unknown", text: `확인 안 됨. ${ago} 소식이 없어요. ${MAC_DOWN_MIN}분이 되면 할 일에 나와요` }
           : { state: "down", text: mac.seenAt ? `멈췄어요 (${ago})` : "소식을 받은 적이 없어요" };
   const line: Omit<SiteRow, "name"> = mac.relay
-    ? { state: "ok", text: "이어져 있어요" }
+    ? { state: "ok", text: "켜져 있어요" }
     : mac.worker === false
       ? { state: "unknown", text: "확인 안 됨. Mac 일꾼이 일해야 알 수 있어요" }
-      : { state: "down", text: "끊겼어요. 그림이 만들어지지 않아요" };
-  return [{ name: "Mac 일꾼", ...worker }, { name: "그림 PC로 가는 연결", ...line }];
+      : { state: "down", text: "소식이 없어요" };
+  return [{ name: "Mac 일꾼", ...worker }, { name: "그림 전달 프로그램 (Mac)", ...line }];
 }
 
 /** stories: Tim's list from adminBoard. texts: how many texts wait to be sent. */

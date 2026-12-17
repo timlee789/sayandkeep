@@ -41,11 +41,12 @@ export default async function AdminShell({ area, children, narrow = false }: { a
 }
 
 async function Count({ tab }: { tab: Tab }) {
-  const t = await adminTodos();
-  const n = tab === "todo" ? t.total : t.count[tab];
+  // a story page must open even when the counting fails: unknown is "?", never "nothing to do"
+  const t = await adminTodos().catch(() => null);
+  const n = !t ? "?" : tab === "todo" ? t.total : t.count[tab];
   if (!n) return null;
   return (
-    <span aria-label={`할 일 ${n}개`} className="ml-1.5 rounded-full bg-amber-100 px-2 text-base text-amber-900 ring-1 ring-amber-300">
+    <span aria-label={n === "?" ? "할 일 수 확인 안 됨" : `할 일 ${n}개`} className="ml-1.5 rounded-full bg-amber-100 px-2 text-base text-amber-900 ring-1 ring-amber-300">
       {n}
     </span>
   );

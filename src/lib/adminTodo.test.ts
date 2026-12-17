@@ -29,8 +29,8 @@ test("the Mac: stopped, the picture PC line cut, and what is no reason to call T
 
 test("the site page says what it knows, and says so when it does not know", () => {
   const says = (m: MacState) => siteRows(m, NOW).map((r) => [r.state, r.text]);
-  assert.deepEqual(says(mac({})), [["ok", "일하고 있어요"], ["ok", "이어져 있어요"]]);
-  assert.deepEqual(says(mac({ relay: false }))[1], ["down", "끊겼어요. 그림이 만들어지지 않아요"]);
+  assert.deepEqual(says(mac({})), [["ok", "일하고 있어요"], ["ok", "켜져 있어요"]]);
+  assert.deepEqual(says(mac({ relay: false }))[1], ["down", "소식이 없어요"]);
   const [quiet, line] = says(mac({ worker: false, relay: false, seenAt: ago(3) }));
   assert.equal(quiet[0], "unknown");
   assert.match(quiet[1], /3분째 소식이 없어요/);

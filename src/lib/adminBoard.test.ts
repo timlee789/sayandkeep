@@ -56,3 +56,11 @@ for (const [status, area] of [["reading", "customer"], ["pictures_tim_review", "
     assert.equal(timTodo[0].area, area);
   });
 }
+
+test("a customer who has not opened the pictures is to be called: shown in customer", async () => {
+  const id = await oldStory("pictures_review");
+  await db.project.update({ where: { id }, data: { making: "v4", picturesAt: DAYS_AGO_3 } });
+  const { timTodo } = await adminBoard(id);
+  assert.match(timTodo[0]?.todo ?? "", /전화 드리기/);
+  assert.equal(timTodo[0].area, "customer");
+});

@@ -167,6 +167,7 @@ export async function adminBoard(only?: string) {
           next = "tim";
           label = `고객이 장면 그림을 ${REMIND_HOURS}시간 넘게 안 열어 봄`;
           todo = "📞 전화 드리기 — 그림 문자를 보셨는지";
+          area = "customer";
         }
       }
       // DEC-038 ②: the customer reads the script; after 24 hours Tim calls or texts them
