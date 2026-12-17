@@ -6,7 +6,7 @@ import AdminShell from "@/components/AdminShell";
 export default function TemplatesPage() {
   return (
     <Suspense fallback={<p className="p-10 text-center text-stone-500">여는 중…</p>}>
-      <AdminShell>
+      <AdminShell area="make" narrow>
         <List />
       </AdminShell>
     </Suspense>

@@ -9,7 +9,7 @@ import { saveTemplate } from "../../actions";
 export default function TemplatePage({ params }: PageProps<"/admin/templates/[id]">) {
   return (
     <Suspense fallback={<p className="p-10 text-center text-stone-500">여는 중…</p>}>
-      <AdminShell>
+      <AdminShell area="make" narrow>
         <Edit params={params} />
       </AdminShell>
     </Suspense>

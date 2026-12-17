@@ -49,7 +49,7 @@ export async function pushOnce(key: string, title: string, message: string, opts
   return sent;
 }
 
-const MAC_DOWN_MIN = 10;
+export const MAC_DOWN_MIN = 10;
 
 /**
  * Called on Vercel when a page is opened (admin board, a customer's story): the Mac worker writes a beat

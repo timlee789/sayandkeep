@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import AdminShell from "@/components/AdminShell";
+import { AreaTodos, FOLD, FOLD_NAME, Later } from "@/components/admin/Todos";
+import { adminTodos } from "@/lib/adminTodo";
 import { pilotFunnel, pilotRows, summarize } from "@/lib/pilot";
 
-export default function PilotPage({ searchParams }: PageProps<"/admin/pilot">) {
+export default function BusinessPage({ searchParams }: PageProps<"/admin/business">) {
   return (
     <Suspense fallback={<p className="p-10 text-center text-stone-500">여는 중…</p>}>
-      <AdminShell>
+      <AdminShell area="business">
         <Pilot searchParams={searchParams} />
       </AdminShell>
     </Suspense>
@@ -26,10 +28,14 @@ async function Pilot({ searchParams }: { searchParams: Promise<Record<string, st
   const s = summarize(rows);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
+      <AreaTodos area="business" t={await adminTodos()} />
+
+      <Funnel />
+
       <header className="flex flex-wrap items-baseline justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">시범 운영 숫자 (6주차)</h1>
+          <h2 className="mb-1 text-xl font-bold">시범 운영 숫자</h2>
           <p className="text-stone-500">
             {noneFlagged
               ? "아직 “시범”으로 표시한 이야기가 없어 모든 이야기를 보여 줍니다. 이야기 상세 화면 아래 “시범 운영 기록”에서 표시하세요."
@@ -39,7 +45,7 @@ async function Pilot({ searchParams }: { searchParams: Promise<Record<string, st
           </p>
         </div>
         <div className="flex gap-3">
-          <Link href={all ? "/admin/pilot" : "/admin/pilot?all=1"} className="link">
+          <Link href={all ? "/admin/business" : "/admin/business?all=1"} className="link">
             {all ? "시범만 보기" : "모두 보기"}
           </Link>
           <a href={`/api/admin/pilot${all || noneFlagged ? "?all=1" : ""}`} className="link">
@@ -47,8 +53,6 @@ async function Pilot({ searchParams }: { searchParams: Promise<Record<string, st
           </a>
         </div>
       </header>
-
-      <Funnel />
 
       <section className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {[
@@ -61,14 +65,16 @@ async function Pilot({ searchParams }: { searchParams: Promise<Record<string, st
           ["3일 넘게 멈춘 곳", s.stoppedAt.join(", ") || "없음"],
         ].map(([k, v]) => (
           <div key={k} className="card p-4">
-            <p className="text-sm text-stone-500">{k}</p>
+            <p className="text-base text-stone-500">{k}</p>
             <p className="mt-1 text-xl font-bold">{v}</p>
           </div>
         ))}
       </section>
 
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[900px] text-left text-sm">
+      <details className={FOLD}>
+        <summary className={FOLD_NAME}>이야기별 자세한 표 ({rows.length}개)</summary>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[1300px] text-left text-base">
           <thead className="text-stone-500">
             <tr className="[&>th]:px-2 [&>th]:py-1">
               <th>이야기</th>
@@ -94,7 +100,7 @@ async function Pilot({ searchParams }: { searchParams: Promise<Record<string, st
                     {r.code}
                   </Link>{" "}
                   {r.name}
-                  {r.pilot && <span className="ml-1 rounded bg-teal-100 px-1 text-xs text-teal-800">시범</span>}
+                  {r.pilot && <span className="ml-1 rounded bg-teal-100 px-1 text-base text-teal-800">시범</span>}
                 </td>
                 <td>
                   {r.stageName}
@@ -136,11 +142,14 @@ async function Pilot({ searchParams }: { searchParams: Promise<Record<string, st
           </tbody>
         </table>
       </div>
-      <p className="text-sm text-stone-500">
+      </details>
+      <p className="text-base text-stone-500">
         비용은 추정입니다 (Claude Opus 5.5 입력 $4·출력 $20 / 100만 토큰, 전사 분당 $0.006). 요금표를 확인하고 바뀌면 .env의
         PRICE_ 값으로 고칩니다. “손댐”은 기획서·초안 고치기, 다시 만들기, 요청 빼기·추가 같은 일이고, “보내기”는 확인 스위치
         때문에 누른 횟수입니다.
       </p>
+
+      <Later items={["매일 AI 비용", "주간 보고", "결제"]} />
     </div>
   );
 }
@@ -159,12 +168,12 @@ async function Funnel() {
     ["무료로 해 드린 고치기", f.freeFixes],
   ];
   return (
-    <section className="rounded-xl border bg-white p-4">
+    <section className="rounded-2xl bg-white p-4 ring-1 ring-stone-200">
       <h2 className="mb-3 font-bold">초대 고객 시범 숫자</h2>
       <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {cells.map(([k, v]) => (
           <div key={k} className="rounded-lg bg-stone-50 p-3">
-            <div className="text-xs text-stone-500">{k}</div>
+            <div className="text-base text-stone-500">{k}</div>
             <div className="text-xl font-bold">{v}</div>
           </div>
         ))}

@@ -42,6 +42,7 @@ export type BoardRow = {
   todo: string | null; // what Tim has to do, in a few words
   note: string | null; // the customer's words, the voice to use …
   stuck: boolean; // the AI should have moved on by now
+  area: "customer" | "make"; // where its to-do is shown (lib/adminTodo)
 };
 
 const HOUR = 3600 * 1000;
@@ -82,8 +83,8 @@ const TODO: Record<string, string> = {
   done: "YouTube 올릴 것 승인하기",
 };
 
-export const agoText = (d: Date) => {
-  const m = Math.max(0, Math.round((Date.now() - d.getTime()) / 60000));
+export const agoText = (d: Date, now = Date.now()) => {
+  const m = Math.max(0, Math.round((now - d.getTime()) / 60000));
   if (m < 1) return "방금";
   if (m < 60) return `${m}분째`;
   const h = Math.floor(m / 60);
@@ -119,6 +120,7 @@ export async function adminBoard(only?: string) {
     let next: Next = base === "wait" ? "ai" : base;
     let todo: string | null = next === "tim" ? (TODO[p.status] ?? statusLabel(p.status)) : null;
     let note: string | null = null;
+    let area: BoardRow["area"] = "make";
     let label = statusLabel(p.status);
 
     if (p.making === "v4") {
@@ -174,6 +176,7 @@ export async function adminBoard(only?: string) {
         if (Date.now() - since.getTime() > 24 * HOUR) {
           next = "tim";
           todo = "대본 읽기 24시간 지남 — 고객에게 연락하기";
+          area = "customer";
         }
       }
       // DEC-042 D2: the Mac worker cuts the recordings per scene in a minute or two; longer means it is off or failed
@@ -216,6 +219,7 @@ export async function adminBoard(only?: string) {
       todo,
       note,
       stuck,
+      area,
     });
   }
   // Tim's list: the oldest first

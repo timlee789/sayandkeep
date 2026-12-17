@@ -10,6 +10,11 @@ const nextConfig: NextConfig = {
   // Tim uploads AI pictures/clips and narration from the admin screen (stage 8).
   experimental: { serverActions: { bodySizeLimit: "200mb" } },
   partialPrefetching: true,
+  // DEC-060: the admin pages that moved into 고객 and 사업 (kept for saved addresses; ?all=1 goes along)
+  redirects: async () => [
+    { source: "/admin/invites", destination: "/admin/customers", permanent: false },
+    { source: "/admin/pilot", destination: "/admin/business", permanent: false },
+  ],
   // 말씀만 하세요 PDF: the Korean font is read from disk at runtime, so the functions that make PDFs must carry it.
   outputFileTracingIncludes: {
     "/api/keep/**": ["./assets/fonts/**"],

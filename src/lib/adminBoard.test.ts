@@ -45,3 +45,14 @@ test("a story the AI left for three days is still stuck", async () => {
   assert.equal(rows[0].stuck, true);
   assert.equal(timTodo.length, 1);
 });
+
+// DEC-060: calling a customer is shown in 고객, the work on a story in 제작
+for (const [status, area] of [["reading", "customer"], ["pictures_tim_review", "make"]] as const) {
+  test(`the to-do of a ${status} story is shown in ${area}`, async () => {
+    const id = await oldStory(status);
+    await db.project.update({ where: { id }, data: { making: "v4" } });
+    const { timTodo } = await adminBoard(id);
+    assert.equal(timTodo.length, 1);
+    assert.equal(timTodo[0].area, area);
+  });
+}

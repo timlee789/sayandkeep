@@ -2,6 +2,8 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import AdminShell from "@/components/AdminShell";
+import TextTodos from "@/components/TextTodos";
+import { dueTexts } from "@/lib/texts";
 import GuideFields from "@/components/GuideFields";
 import PlanEditor from "@/components/PlanEditor";
 import FollowUpPanel from "@/components/FollowUpPanel";
@@ -23,7 +25,7 @@ import Link from "next/link";
 export default function ProjectPage({ params }: PageProps<"/admin/projects/[id]">) {
   return (
     <Suspense fallback={<p className="p-10 text-center text-stone-500">여는 중…</p>}>
-      <AdminShell>
+      <AdminShell area="make" narrow>
         <Detail params={params} />
       </AdminShell>
     </Suspense>
@@ -49,7 +51,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
     },
   });
   if (!project) notFound();
-  const row = await boardRow(project.id);
+  const [row, texts] = await Promise.all([boardRow(project.id), dueTexts()]);
   const subject = project.participants.find((p) => p.role === "subject");
   const sttReady = Boolean(configuredProvider());
   const sttFailures = project.jobs.filter((j) => j.type === "transcribe" && j.status !== "done");
@@ -60,6 +62,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
 
   return (
     <div className="space-y-8">
+      <TextTodos due={texts.filter((t) => t.project.id === project.id)} />
       <header>
         <h1 className="text-2xl font-bold">
           <span className="font-mono">{project.code}</span> · {subject?.name}
@@ -286,7 +289,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
         <form action={savePilot.bind(null, project.id)} className="grid gap-3 sm:grid-cols-3">
           <label className="flex items-center gap-2 sm:col-span-3">
             <input type="checkbox" name="pilot" defaultChecked={project.pilot} className="h-5 w-5" />
-            시범 이야기로 셉니다 (“시범 숫자” 화면에 나옴)
+            시범 이야기로 셉니다 (“사업” 칸의 시범 운영 숫자에 나옴)
           </label>
           <label>
             <span className="text-sm font-semibold">Tim이 쓴 시간 (분, 합계)</span>
