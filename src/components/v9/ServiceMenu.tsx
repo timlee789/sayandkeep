@@ -11,6 +11,8 @@ import { KEEP_NAME, keepOpenForAll } from "@/lib/keep/rules";
  * inner screens' clothes (A 옷: ivory, deep green, serif titles). What a first visitor does is 이야기 저장하기 — free and
  * the easiest — so it is the one big card with the one filled button; the three videos follow as plain rows: the
  * sample (▶), the name, one sentence, a white [만들기]. One name for each service everywhere (lib/services.ts).
+ * Tim 2026-12-18 (after seeing it): the three videos in one card of their own colour, smaller, so they read as one group
+ * apart from 이야기 저장하기.
  * Earlier: Home 시안 v10 (Tim 2026-12-13) — three coloured panels; Tim 2026-12-16 — two cards.
  */
 export function ServiceList({ heading = "영상으로도 만들어 드려요" }: { heading?: string }) {
@@ -33,29 +35,27 @@ function VideoRow({ s }: { s: Service }) {
   const yt = sampleYoutube(s.id);
   return (
     <li className="k-svc" data-svc={s.id}>
-      <div className="k-svc-top">
-        {s.sample || yt ? (
-          <SamplePop name={s.name} youtube={yt} video={s.sample?.video ?? null} poster={s.sample?.img} className="k-svc-pic" label={`${s.name} 견본 보기`}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {s.sample?.img && <img src={s.sample.img} alt="" />}
-            <span className="k-svc-play" aria-hidden>
-              <svg viewBox="0 0 24 24">
-                <path d="M8 5l11 7-11 7z" />
-              </svg>
-            </span>
-            <span className="k-svc-tag">견본</span>
-          </SamplePop>
-        ) : (
-          <span className="k-svc-pic k-svc-art">
-            <ClipsArt />
+      {s.sample || yt ? (
+        <SamplePop name={s.name} youtube={yt} video={s.sample?.video ?? null} poster={s.sample?.img} className="k-svc-pic" label={`${s.name} 견본 보기`}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {s.sample?.img && <img src={s.sample.img} alt="" />}
+          <span className="k-svc-play" aria-hidden>
+            <svg viewBox="0 0 24 24">
+              <path d="M8 5l11 7-11 7z" />
+            </svg>
           </span>
-        )}
-        <div className="k-svc-t">
-          <h3>{s.name}</h3>
-          <p>{s.makeup}</p>
-        </div>
+          <span className="k-svc-tag">견본</span>
+        </SamplePop>
+      ) : (
+        <span className="k-svc-pic k-svc-art">
+          <ClipsArt />
+        </span>
+      )}
+      <div className="k-svc-t">
+        <h3>{s.name}</h3>
+        <p>{s.makeup}</p>
       </div>
-      <a className="k-btn k-white" href={`/api/choose?service=${s.id}`} aria-label={`${s.name} 만들기`}>
+      <a className="k-btn k-white k-svc-go" href={`/api/choose?service=${s.id}`} aria-label={`${s.name} 만들기`}>
         만들기
       </a>
     </li>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Submit } from "@/components/v9/Client";
 import type { keepVideoState, VideoChoice } from "@/lib/keep/toVideo";
 import { keepMakeVideo } from "./videoActions";
@@ -54,17 +54,20 @@ function WhoSpoke({ keptId }: { keptId: string }) {
   );
 }
 
-/** /video, where the video is already picked: [이 이야기로] makes the talking video at once; the picture video asks who spoke first. */
-export function KeepVideoPick({ keptId, service, label }: { keptId: string; service: VideoChoice; label: string }) {
+/**
+ * /video, where the video is already picked: [이 이야기로] makes the talking video at once; the picture video asks who spoke first.
+ * `small` (시니어 UI, Tim 2026-12-18 "새 이야기는 크게, 하던·저장한 이야기는 작게"): a white button beside the story's name.
+ */
+export function KeepVideoPick({ keptId, service, label, small = false }: { keptId: string; service: VideoChoice; label: ReactNode; small?: boolean }) {
   const [ask, setAsk] = useState(false);
   return (
     <div className="k-vid k-vid-pick">
       {service === "talk" ? (
         <form action={keepMakeVideo.bind(null, keptId, "talk")}>
-          <Submit className="k-btn k-vbtn talk">{label}</Submit>
+          <Submit className={small ? "k-btn k-white pk-go" : "k-btn k-vbtn talk"}>{label}</Submit>
         </form>
       ) : (
-        <button type="button" className="k-btn k-vbtn story" aria-expanded={ask} onClick={() => setAsk((v) => !v)}>{label}</button>
+        <button type="button" className={small ? "k-btn k-white pk-go" : "k-btn k-vbtn story"} aria-expanded={ask} onClick={() => setAsk((v) => !v)}>{label}</button>
       )}
       {ask && <WhoSpoke keptId={keptId} />}
     </div>

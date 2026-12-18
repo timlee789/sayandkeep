@@ -36,8 +36,9 @@ export async function Shell({
   wide = false,
   children,
 }: {
+  /** The screen's name: the heading in the top line of 내 영상 (`mine`); elsewhere the page's own h1 names it. */
   who: string;
-  /** A story's service: its coloured band at the top instead of `who`, and its colour on the whole screen (Tim 2026-12-14). */
+  /** A story's service: its coloured band under the top line (Tim 2026-12-14; 시니어 UI: the band only, not the whole screen). */
   service?: ServiceTag | null;
   back?: Back;
   step?: number;
@@ -70,36 +71,35 @@ export async function Shell({
   return (
     // data-svc: the band at the top wears the colour of the service the story was started from (globals.css, .k[data-svc])
     <div className={`k${acc ? " k7" : ""}${wide ? " k-wide" : ""}`} data-k data-svc={service?.id}>
-      {/* 시니어 UI 3단계 (Tim 2026-12-18, 검토 U2): one line at the top — [‹ 이전] · this screen's name · [도움].
-          [홈] and [내 영상] moved to the bottom of every screen (ShellNav), so what to do starts right under this line. */}
+      {/* 시니어 UI 3단계 (Tim 2026-12-18, 검토 U2): one line at the top — [‹ 이전] · [⌂ 홈] · [도움], the same on every screen
+          (Tim 2026-12-18 again: "맨 위에 홈으로 가는 버튼… 필요"). A story's screens add its service, one thin band under it. */}
       <header>
-        <div className={service ? "k-bar k-band" : "k-bar"}>
+        <div className="k-bar">
           {backButton ?? (
             <Link className="k-logo" href="/?home=1" aria-label="SayAndKeep 처음 화면">
               Say<i>&amp;</i>Keep
             </Link>
           )}
-          <span className="k-bar-t">
-            {service ? (
-              <>
-                <span className="k-band-ic" aria-hidden>
-                  <Icon name={service.icon} />
-                </span>
-                <span className="k-band-name">{service.name}</span>
-              </>
-            ) : mine ? (
-              <h1 className="k-who mv-h">{who}</h1>
-            ) : (
-              <span className="k-who">{who}</span>
-            )}
-          </span>
-          {home && (
+          <span className="k-bar-t">{mine && <h1 className="k-who mv-h">{who}</h1>}</span>
+          {home ? (
             <Suspense fallback={null}>
               <MyVideosLink className="k-help k-top-mine" />
             </Suspense>
+          ) : (
+            <Link className="k-help k-top-home" href="/?home=1" aria-label="처음 화면으로">
+              <Icon name="home" /> 홈
+            </Link>
           )}
           <HelpButton phone={helpPhone()} email={helpEmail()} later={step >= 0} more={helpMore} />
         </div>
+        {service && (
+          <div className="k-band">
+            <span className="k-band-ic" aria-hidden>
+              <Icon name={service.icon} />
+            </span>
+            <span className="k-band-name">{service.name}</span>
+          </div>
+        )}
         {acc ? null : map ? (
           <StepMap token={map.token} at={partOf(map.status, map.hasTopic, map.making)} waiting={isWaiting(map.status)} account={map.account} making={map.making} photos={story ? screenC(story) : false} />
         ) : step >= 0 && (
