@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 
 /**
- * One set of line icons for every customer screen (UI 새 옷 2026-12-05: "아이콘은 한 벌" — no emoji except 🎉).
+ * One set of line icons for every customer screen (UI 새 옷 2026-12-05: "아이콘은 한 벌" — no emoji; 시니어 UI 1단계 2026-12-18: not 🎉 either).
  * 24×24, stroke 1.8, currentColor; the size comes from CSS (1em by default).
  */
 const P: Record<string, ReactNode> = {

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { STEPS } from "./steps";
 import { BackHistory } from "./Client";
+import { Icon } from "./Icons";
 
 const TOPIC = "자식들에게 꼭 하고 싶은 말";
 const OWN = [
@@ -233,7 +234,7 @@ export function Demo() {
       step: 3,
       body: (
         <div className="k-wait">
-          <div className="big">🎉</div>
+          <div className="k-wait-ic" aria-hidden><Icon name="check" /></div>
           <h1>모두 준비됐어요</h1>
           <p>견본은 여기까지예요. 직접 해 보시려면 [시작하기]를 눌러 주세요.</p>
         </div>

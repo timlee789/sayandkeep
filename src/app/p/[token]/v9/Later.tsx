@@ -2,6 +2,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import type { resolveToken } from "@/lib/access";
 import { Shell, Waiting, type Back } from "@/components/v9/Shell";
+import { Icon } from "@/components/v9/Icons";
 import { ConfirmButton, SheetButton, Submit } from "@/components/v9/Client";
 import { AutoRefresh } from "@/components/v9/Recorder";
 import AssetUpload from "@/components/AssetUpload";
@@ -511,7 +512,7 @@ export async function VideoStage({ token, found, who, exit }: { token: string; f
     return frame(
       <>
         <div className="k-wait" style={{ paddingTop: 10 }}>
-          <div className="big">🎉</div>
+          <div className="k-wait-ic" aria-hidden><Icon name="check" /></div>
           <h1>모두 준비됐어요</h1>
           <p>영상과 YouTube에 올릴 것이 모두 준비됐어요. 담당자가 파일을 전해 드릴게요. 함께해 주셔서 고맙습니다.</p>
         </div>

@@ -47,7 +47,7 @@ export function ServiceChooser({ id = "choose" }: { id?: string }) {
                 <source src={SAMPLES[k].src} type="video/mp4" />
               </video>
             ) : (
-              <div className="svc-video svc-sample" style={{ display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", aspectRatio: "16 / 9" }}>
+              <div className="svc-video svc-sample" style={{ display: "flex", alignItems: "center", justifyContent: "center", color: "#57534e", aspectRatio: "16 / 9" }}>
                 찍어 둔 영상 → 한 편의 영상
               </div>
             )}

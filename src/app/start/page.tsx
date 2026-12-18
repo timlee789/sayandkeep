@@ -19,10 +19,14 @@ async function StartInner({ searchParams }: PageProps<"/start">) {
       <Shell who="시작하기" back="/">
         <h1>받으신 문자의 링크를 눌러 주세요</h1>
         <p className="k-mute">지금은 시범 기간이라, 초대받으신 분께 보내 드린 링크로 들어오실 수 있어요. 한 번 누르시면 이 폰에서는 계속 들어가져요.</p>
+        {/* 시니어 UI 1단계 (Tim 2026-12-18): a button to press, not a link inside a sentence */}
         {email && (
-          <p className="k-mute">
-            링크가 없으시면 <a href={`mailto:${email}`}>{email}</a>로 알려 주세요.
-          </p>
+          <>
+            <p className="k-mute" style={{ marginTop: 22 }}>링크가 없거나 열리지 않으시면 알려 주세요.</p>
+            <a className="k-btn k-white" href={`mailto:${email}?subject=${encodeURIComponent("링크를 다시 받고 싶어요")}`}>
+              링크를 다시 받고 싶어요
+            </a>
+          </>
         )}
       </Shell>
     );

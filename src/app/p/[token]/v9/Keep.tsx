@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { db } from "@/lib/db";
 import type { resolveToken } from "@/lib/access";
 import { Shell, Waiting, type Back } from "@/components/v9/Shell";
@@ -52,7 +53,12 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
       return frame(
         <>
           <AutoRefresh every={4000} />
-          <Waiting title="말씀을 글로 옮기고 있어요" body="1분쯤 걸려요." />
+          <Waiting title="말씀을 글로 옮기고 있어요" body="1분쯤 걸려요. 다 되면 화면이 저절로 바뀌어요.">
+            {/* 시니어 UI 1단계 (Tim 2026-12-18): not a dead end — the way back when the screen was closed */}
+            <Link className="k-btn k-white" href="/keep" style={{ marginTop: 18 }}>
+              내 이야기 보관함으로
+            </Link>
+          </Waiting>
         </>,
       );
     }
@@ -72,7 +78,17 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
     }
     if (status === "own_review") {
       const own = await readingText(project.id);
-      if (!own) return frame(<><AutoRefresh every={4000} /><Waiting title="말씀을 글로 옮기고 있어요" body="1분쯤 걸려요." /></>);
+      if (!own)
+        return frame(
+          <>
+            <AutoRefresh every={4000} />
+            <Waiting title="말씀을 글로 옮기고 있어요" body="1분쯤 걸려요. 다 되면 화면이 저절로 바뀌어요.">
+              <Link className="k-btn k-white" href="/keep" style={{ marginTop: 18 }}>
+                내 이야기 보관함으로
+              </Link>
+            </Waiting>
+          </>,
+        );
       return frame(
         <>
           <h1>말씀하신 이야기예요</h1>

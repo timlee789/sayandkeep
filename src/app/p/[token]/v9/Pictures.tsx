@@ -321,11 +321,12 @@ export async function DeliveredStage({ token, found, who, exit }: { token: strin
   const differentUntil = new Date(sent.getTime() + DIFFERENT_DAYS * DAY);
   const date = (d: Date) => d.toLocaleDateString("ko-KR", { timeZone: "America/New_York", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}), month: "long", day: "numeric" });
   return (
-    <Shell who={who} service={serviceTag(found.project)} step={3} back={exit} map={{ token, status: project.status, hasTopic: true, account: Boolean(project.accountId), making: project.making }}>
+    // 시니어 UI 1단계 (Tim 2026-12-18): the last screen is the video — no step rows, no "나중에 이어서", no emoji
+    <Shell who={who} service={serviceTag(found.project)} back={exit}>
       <div className="k-done-top">
-        <div className="k-big" aria-hidden>
-          🎉
-        </div>
+        <span className="k-done-ic" aria-hidden>
+          <Icon name="check" />
+        </span>
         <h1>영상이 완성됐어요</h1>
       </div>
       <video className="k-video-big" src={`/api/file/video/${project.id}?t=${t}`} poster={pictured ? `/api/file/thumb/${project.id}-0?t=${t}` : undefined} controls playsInline preload="metadata" />
