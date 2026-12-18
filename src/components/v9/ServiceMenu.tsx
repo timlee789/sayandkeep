@@ -2,6 +2,7 @@ import { dollars } from "@/lib/customer";
 import { SERVICES, sampleYoutube, type Service } from "@/lib/services";
 import { CLIPS_MAX_SEC, MAX_SCRIPT_SEC, MIN_SCRIPT_SEC, clipsPrice, scriptPrice } from "@/lib/price";
 import { SamplePop } from "./SamplePop";
+import { Icon } from "./Icons";
 import { KeepCard } from "./KeepCard";
 import { ClipsArt } from "./HvArt";
 import { KEEP_NAME, keepOpenForAll } from "@/lib/keep/rules";
@@ -20,7 +21,13 @@ export function ServiceList({ heading = "영상으로도 만들어 드려요" }:
     <>
       <KeepCard openForAll={keepOpenForAll()} />
       <section className="k-svcs" aria-labelledby="k-svcs-h">
-        <h2 id="k-svcs-h">{heading}</h2>
+        {/* Tim 2026-12-18: the heading set apart from the rows — a deep green band across the card's top */}
+        <h2 id="k-svcs-h" className="k-svcs-h">
+          <span className="k-svcs-ic" aria-hidden>
+            <Icon name="film" />
+          </span>
+          {heading}
+        </h2>
         <ul>
           {SERVICES.map((s) => (
             <VideoRow key={s.id} s={s} />

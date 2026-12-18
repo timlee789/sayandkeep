@@ -36,8 +36,8 @@ export function KeepCard({ openForAll }: { openForAll: boolean }) {
       </div>
       {/* 검토 U10: one plain sentence */}
       <p className="k-keepc-say">말씀하신 이야기를 목소리와 글로 간직해 드려요.</p>
-      <p className="k-keepc-free">무료 · 한 달에 이야기 10개까지</p>
-      <a className="k-btn k-primary" href="/api/keep/start">
+      {/* Tim 2026-12-18: "무료 · 한 달에 이야기 10개까지" taken out here (the price list below still says it) */}
+      <a className="k-btn k-primary k-keepc-go" href="/api/keep/start">
         시작하기
       </a>
     </section>

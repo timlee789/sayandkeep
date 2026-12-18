@@ -9,7 +9,7 @@ import { AutoRefresh, Recorder } from "@/components/v9/Recorder";
 import { readingText, storySeconds } from "@/lib/story";
 import { familyLinkFor, familyUrl } from "@/lib/keep/family";
 import { nextPartNo, seriesRoot } from "@/lib/keep/series";
-import { KEEP_STORY_MAX_SEC, KEEP_TAKE_MAX_SEC, KEPT } from "@/lib/keep/rules";
+import { KEEP_STORY_MAX_SEC, KEEP_TAKE_MAX_SEC, KEPT, showDay } from "@/lib/keep/rules";
 import { keepOpen } from "@/lib/keep/story";
 import { backTelling, backUnclear, dropLastStory, tryAgain } from "../v9actions";
 import { keepDoneTelling, keepNextPart, keepSaveText } from "../keepActions";
@@ -176,7 +176,15 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
       }
     >
       <h1>말씀해 주세요</h1>
-      <p>{want ? "이 이야기로 영상을 만들어요." : "어떤 이야기든 좋아요. 편하게 말씀하세요."}</p>
+      {/* Tim 2026-12-18: [시작하기] goes on with the story being told; an earlier day's recordings on a page that
+          looks like the start read as "a recording made by itself" — so the page says whose recordings they are */}
+      {last && showDay(all[0].createdAt) !== showDay(new Date()) ? (
+        <p>
+          {showDay(all[0].createdAt)}에 시작하신 이야기예요. 이어서 말씀하시면 돼요.
+        </p>
+      ) : (
+        <p>{want ? "이 이야기로 영상을 만들어요." : "어떤 이야기든 좋아요. 편하게 말씀하세요."}</p>
+      )}
       {heardNothing && <p className="k-warn">소리가 들리지 않았어요. 다시 말씀해 주세요.</p>}
       {left > 0 ? (
         <div className="k-say">

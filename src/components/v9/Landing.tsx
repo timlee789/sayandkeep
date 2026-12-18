@@ -68,9 +68,8 @@ export async function Landing() {
     <Shell who="" home wide helpMore={<More />}>
       <div className="k-front">
         <section className="k-home-intro">
-          {/* Tim 2026-12-13 (Home 시안 v08~v10): one title, and one line under it */}
+          {/* Tim 2026-12-13 (Home 시안 v08~v10): one title; Tim 2026-12-18: the line under it taken out */}
           <h1>말하고, 간직하세요</h1>
-          <p className="k-lead">이야기를 들려주시면 목소리와 글로 간직해 드려요. 원하시면 영상으로도 만들어 드려요.</p>
         </section>
         <ServiceList />
         <Suspense fallback={<PriceNote />}>

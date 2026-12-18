@@ -81,7 +81,10 @@ export async function GET(request: Request, ctx: RouteContext<"/api/file/[kind]/
     if (download) url.searchParams.set("download", "1"); // Vercel Blob: download instead of showing
     return NextResponse.redirect(url.toString(), { status: 302, headers: { "Cache-Control": "private, no-store" } });
   }
-  const data = await loadFile(file.path);
+  // a file the database names but storage does not have (Tim 2026-12-18: a recording made through another local
+  // checkout): "not found", not a server error
+  const data = await loadFile(file.path).catch(() => null);
+  if (!data) return new NextResponse("Not found", { status: 404 });
   const name = kind === "video" ? "sayandkeep-video.mp4" : kind === "thumb" ? `thumbnail-${Number(id.split("-")[1]) + 1}.png` : "file";
   const headers: Record<string, string> = { "Content-Type": file.mime, "Cache-Control": "private, no-store", "Accept-Ranges": "bytes" };
   if (download) headers["Content-Disposition"] = `attachment; filename="${name}"`;
