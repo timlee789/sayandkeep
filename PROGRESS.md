@@ -41,6 +41,9 @@ Tim은 이 프로젝트를 두 곳에서 Claude와 함께 작업한다.
 
 ## 작업 기록 (최신이 위)
 
+### 2026-12-18 · Mac [도움] 안내원 설계안 (코드 없음)
+- vault `02_기획/PLAN-도움안내원-v1-2026-12-18.md`: [도움] 안에 화면 설명 듣기 + 누르고 말하기 질문(gpt-4o-transcribe → Claude Haiku 5.5 → Typecast). 이름은 `helper`(`GUIDE_MODEL`과 겹치지 않게). Tim 결정 대기.
+
 ### 2026-12-18 · Mac 시니어 UI 배포 (main 0061b08)
 - Tim 승인 뒤 브랜치를 main에 합쳐 올림. Vercel Production READY(dpl_4AE67jNusoTngYXp1U3qwF8RPDML). 실제 사이트: 시범 입구 화면에 새 머리·아래 단추 보임, 닫힌 화면은 /pilot로, 없는 파일 404, 새 오류 없음. 시범 코드 뒤 화면은 아직 실제로 못 봄.
 
