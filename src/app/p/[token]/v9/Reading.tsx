@@ -6,6 +6,7 @@ import { blocksFor } from "@/lib/readBlocks";
 import { db } from "@/lib/db";
 import { doneReading } from "../v9actions";
 import { serviceTag } from "@/lib/services";
+import { PlayButton } from "@/components/v9/Senior";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 
@@ -79,7 +80,7 @@ export async function ReadingStage({ token, found, who, exit }: { token: string;
             <div key={b.no} className="k-read ok">
               <span className="k-read-no">{b.no}번째 · 다 읽음</span>
               <p className="k-read-text k-small">{b.text}</p>
-              <audio controls preload="none" src={file(b.rec!.id)} />
+              <PlayButton src={file(b.rec!.id)} label="읽은 것 들어 보기" />
               {b.rec!.match !== null && b.rec!.match < 0.7 && (
                 <p className="k-warn" style={{ margin: 0 }}>
                   글과 조금 다르게 들려요. 괜찮으시면 그대로 두셔도 되고, 다시 읽으셔도 돼요.

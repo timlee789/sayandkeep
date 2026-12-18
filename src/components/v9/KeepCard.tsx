@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "./Icons";
 import { KEEP_NAME } from "@/lib/keep/rules";
-import { KeepArt } from "./HvArt";
 
 const KEY = "sk_keep";
 
@@ -11,8 +10,9 @@ const KEY = "sk_keep";
  * The fourth service, 말씀만 하세요 (설계서 4.1) — shown to customers as "이야기 저장하기" (Tim 2026-12-14). Hidden until released: KEEP_OPEN=all shows it to everyone;
  * otherwise only a phone that opened ?keep=on once (localStorage sk_keep=on; ?keep=off clears it).
  * Not open for all → nothing on the server and on the first client render, so the server HTML is the same as before.
+ * 시니어 UI 3단계 (Tim 2026-12-18): the one big card on the first page and on /new, with the page's one filled button.
  */
-export function KeepCard({ openForAll, variant, children }: { openForAll: boolean; variant: "home" | "new"; children?: ReactNode }) {
+export function KeepCard({ openForAll }: { openForAll: boolean }) {
   const [on, setOn] = useState(false);
   useEffect(() => {
     if (openForAll) return;
@@ -26,51 +26,20 @@ export function KeepCard({ openForAll, variant, children }: { openForAll: boolea
 
   if (!openForAll && !on) return null;
 
-  if (variant === "new") {
-    return (
-      <div style={{ marginTop: 12 }}>
-        <a className="k-opt" href="/api/keep/start" style={{ marginTop: 0 }}>
-          <span className="k-opt-ic" aria-hidden>
-            🎤
-          </span>
-          <span className="k-opt-t">
-            <b>{KEEP_NAME}</b>
-            <span>목소리와 글을 간직해 드려요</span>
-          </span>
-          <span className="k-opt-end">
-            <Icon name="chev" />
-          </span>
-        </a>
-        {children}
-      </div>
-    );
-  }
-
   return (
-    <li className="hv-svc keep">
-      <div className="hv-head">
-        <span className="hv-ic">
-          <span className="hv-emoji" aria-hidden>
-            🎤
-          </span>
+    <section className="k-keepc" aria-labelledby="k-keepc-h">
+      <div className="k-keepc-top">
+        <span className="k-keepc-ic" aria-hidden>
+          <Icon name="mic" />
         </span>
-        <div>
-          <h2>{KEEP_NAME}</h2>
-        </div>
+        <h2 id="k-keepc-h">{KEEP_NAME}</h2>
       </div>
-      <div className="hv-body">
-        <KeepArt />
-        {/* Tim 2026-12-16: one plain sentence — the recording is kept as sound and as writing */}
-        <p className="hv-say">
-          녹음한 이야기를
-          <br />
-          음성과 글로 저장해 드려요.
-        </p>
-        <a className="hv-start" href="/api/keep/start">
-          시작하기
-        </a>
-        {children}
-      </div>
-    </li>
+      {/* 검토 U10: one plain sentence */}
+      <p className="k-keepc-say">말씀하신 이야기를 목소리와 글로 간직해 드려요.</p>
+      <p className="k-keepc-free">무료 · 한 달에 이야기 10개까지</p>
+      <a className="k-btn k-primary" href="/api/keep/start">
+        시작하기
+      </a>
+    </section>
   );
 }

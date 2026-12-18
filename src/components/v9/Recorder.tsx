@@ -7,6 +7,7 @@ import { postKeepVoice } from "@/lib/keep/sendVoice";
 import { keepAwake } from "@/lib/awake";
 import { Icon } from "./Icons";
 import { Wave } from "./Wave";
+import { PlayButton } from "./Senior";
 
 const fmt = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 
@@ -176,7 +177,7 @@ export function Recorder({
       <div className="k-card k-stack" style={wide}>
         <b>녹음했어요 · {fmt(clip.seconds)}</b>
         <span className="k-mute">[보내기]를 누르셔야 저장돼요.</span>
-        <audio controls src={clip.url} style={{ width: "100%" }} />
+        <PlayButton src={clip.url} label="녹음한 것 들어 보기" />
         {error && <p className="k-warn">{error}</p>}
         <div className="k-row">
           <button type="button" className="k-btn k-white" onClick={() => { setClip(null); setMode("idle"); }} disabled={mode === "sending"}>

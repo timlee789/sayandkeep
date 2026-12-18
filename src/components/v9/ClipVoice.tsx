@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { postWithFile } from "@/lib/sendUpload";
 import { keepAwake } from "@/lib/awake";
+import { PlayButton } from "./Senior";
 
 /**
  * DEC-050 ③ 8절 — one chapter's voice on the phone.
@@ -115,7 +116,7 @@ export function ChapterRecorder({ token, chapter, mode, maxSec = 90, onText, vid
         </button>
       ) : state === "have" || state === "send" ? (
         <>
-          {url && <audio controls src={url} style={{ width: "100%" }} />}
+          {url && <PlayButton src={url} label="녹음한 것 들어 보기" />}
           <div className="k-row2">
             <button type="button" className="k-btn k-white" onClick={start} disabled={state === "send"}>
               다시
@@ -196,7 +197,7 @@ export function VoiceChoice({
               <input type="radio" name="pick" value={v.key} defaultChecked={v.key === pick} />
               <span style={{ flex: 1 }}>
                 <b>{v.name}</b> <small className="k-mute">{v.says}</small>
-                <audio controls preload="none" src={v.src} />
+                <PlayButton src={v.src} label="들어 보기" className="k-btn k-white k-play k-play-sm" />
               </span>
             </label>
           ))}

@@ -47,7 +47,7 @@ export function KeepPlayer({ pieces }: { pieces: string[] }) {
         <Icon name={playing ? "pause" : "play"} /> {playing ? "멈추기" : "듣기"}
       </button>
       {broken && <span className="k-mute k-small">지금은 들을 수 없어요. 잠시 뒤에 다시 눌러 주세요.</span>}
-      {playing && pieces.length > 1 && <span className="k-mute k-small">{at + 1} / {pieces.length}번째 조각</span>}
+      {playing && pieces.length > 1 && <span className="k-mute k-small">{at + 1} / {pieces.length}번째 녹음</span>}
       <audio
         ref={audio}
         preload="none"

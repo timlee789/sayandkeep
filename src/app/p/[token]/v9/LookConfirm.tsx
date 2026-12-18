@@ -23,6 +23,7 @@ import { openStoryPayment } from "@/lib/customer";
 import { redirect } from "next/navigation";
 import { Icon, type IconName } from "@/components/v9/Icons";
 import { serviceTag } from "@/lib/services";
+import { PlayButton } from "@/components/v9/Senior";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 type Frame = (children: React.ReactNode, foot?: React.ReactNode) => React.ReactNode;
@@ -178,7 +179,7 @@ export async function LookConfirm({ token, found, who, exit, sp, frame }: { toke
                 <div>
                   <b>{v.name}</b> <span className="k-mute k-small">{v.says}</span>
                 </div>
-                <audio controls preload="none" src={voiceFile(v)} aria-label={`${v.name} 목소리 듣기`} />
+                <PlayButton src={voiceFile(v)} label={`${v.name} 목소리 듣기`} />
                 {project.voicePick === v.key ? (
                   <span className="k-ok-tag">✓ 골랐어요</span>
                 ) : (

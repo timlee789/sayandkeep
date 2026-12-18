@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Icon } from "@/components/v9/Icons";
+import { SheetButton } from "@/components/v9/Client";
 import { KeepPlayer } from "./KeepPlayer";
 
 /**
@@ -15,6 +16,7 @@ export function KeepStoryCard({
   pdf,
   paragraphs,
   children,
+  owner = false,
 }: {
   title: string;
   /** e.g. "12월 14일 · 2분" */
@@ -27,6 +29,8 @@ export function KeepStoryCard({
   paragraphs: string[];
   /** more rows under 글 읽기 */
   children?: ReactNode;
+  /** the owner's card: [▶ 듣기] and [⋯ 더 보기]; PDF, 글 읽기 and the rows (children) open from 더 보기 */
+  owner?: boolean;
 }) {
   return (
     <article className="k-kcard">
@@ -35,9 +39,45 @@ export function KeepStoryCard({
         <span>{meta}</span>
         {flag && <span className="k-kcard-flag">{flag}</span>}
       </p>
-      <KeepListenRead pieces={pieces} pdf={pdf} paragraphs={paragraphs} />
-      {children}
+      {owner ? (
+        <KeepListenMore title={title} pieces={pieces} pdf={pdf} paragraphs={paragraphs}>
+          {children}
+        </KeepListenMore>
+      ) : (
+        <>
+          <KeepListenRead pieces={pieces} pdf={pdf} paragraphs={paragraphs} />
+          {children}
+        </>
+      )}
     </article>
+  );
+}
+
+/**
+ * 시니어 UI 2단계 (Tim 2026-12-18, 검토 보관함): a card had seven buttons and 지우기 in red at its foot. Now [▶ 듣기] — what
+ * people come for — and [⋯ 더 보기]; PDF, 글 읽기, 영상으로 만들기, 바꾸기 and 지우기 open from there.
+ */
+function KeepListenMore({ title, pieces, pdf, paragraphs, children }: { title: string; pieces: string[]; pdf: string; paragraphs: string[]; children?: ReactNode }) {
+  return (
+    <div className="k-kcard-acts">
+      <KeepPlayer pieces={pieces} />
+      <SheetButton label={<><span aria-hidden>⋯</span> 더 보기</>} className="k-btn k-white k-morebtn">
+        <h3>{title}</h3>
+        <a className="k-btn k-white" href={pdf}>
+          <Icon name="download" /> 글을 PDF로 받기
+        </a>
+        {paragraphs.length > 0 && (
+          <KeepFold title="글 읽기">
+            <div className="k-kread">
+              {paragraphs.map((t, i) => (
+                <p key={i}>{t}</p>
+              ))}
+            </div>
+          </KeepFold>
+        )}
+        {children}
+      </SheetButton>
+    </div>
   );
 }
 
@@ -84,6 +124,7 @@ export function KeepPartSection({
   flag,
   kept,
   children,
+  owner = false,
 }: {
   no: number;
   /** e.g. "12월 14일 · 2분"; none for a part still being told */
@@ -91,6 +132,7 @@ export function KeepPartSection({
   flag?: string;
   kept?: { pieces: string[]; pdf: string; paragraphs: string[] };
   children?: ReactNode;
+  owner?: boolean;
 }) {
   return (
     <section className="k-kpart" aria-label={`${no}편`}>
@@ -101,8 +143,16 @@ export function KeepPartSection({
           {flag && <span className="k-kcard-flag">{flag}</span>}
         </p>
       )}
-      {kept && <KeepListenRead {...kept} />}
-      {children}
+      {kept && owner ? (
+        <KeepListenMore title={`${no}편`} {...kept}>
+          {children}
+        </KeepListenMore>
+      ) : (
+        <>
+          {kept && <KeepListenRead {...kept} />}
+          {children}
+        </>
+      )}
     </section>
   );
 }

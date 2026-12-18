@@ -2,6 +2,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import type { resolveToken } from "@/lib/access";
 import { Shell, Waiting, type Back } from "@/components/v9/Shell";
+import { PlayButton } from "@/components/v9/Senior";
 import { KeepShare } from "@/components/v9/KeepShare";
 import { ConfirmButton, Submit } from "@/components/v9/Client";
 import { AutoRefresh, Recorder } from "@/components/v9/Recorder";
@@ -18,6 +19,7 @@ import { serviceOf, serviceTag } from "@/lib/services";
 import { asVideoChoice } from "@/lib/keep/choose";
 import { videoEntry, videoPath } from "@/lib/keep/pick";
 import { keepVideoState } from "@/lib/keep/toVideo";
+import { isPilotFree } from "@/lib/customer";
 import { KeepVideoButtons, KeepVideoPick } from "@/app/keep/KeepVideoButtons";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
@@ -131,7 +133,7 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
             {link ? <KeepShare url={link} className="k-btn k-white" /> : <a className="k-btn k-white" href="/keep">가족에게 보내기</a>}
             <a className="k-btn k-white" href="/api/keep/start">다른 이야기 하기</a>
           </div>
-          {videoState && <KeepVideoButtons keptId={project.id} state={videoState} />}
+          {videoState && <KeepVideoButtons keptId={project.id} state={videoState} pilot={await isPilotFree(project.accountId)} />}
         </>,
       );
     }
@@ -160,7 +162,19 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
   const back = !want || !entry ? "/keep" : entry === videoPath(want) ? entry : "/?home=1";
 
   return (
-    <Shell who={who} service={tag} back={back}>
+    // 시니어 UI 2단계 (검토 U6): [다 했어요] is pinned to the bottom of the screen
+    <Shell
+      who={who}
+      service={tag}
+      back={back}
+      foot={
+        last ? (
+          <form action={keepDoneTelling.bind(null, token)}>
+            <Submit className="k-btn k-next">다 했어요</Submit>
+          </form>
+        ) : undefined
+      }
+    >
       <h1>말씀해 주세요</h1>
       <p>{want ? "이 이야기로 영상을 만들어요." : "어떤 이야기든 좋아요. 편하게 말씀하세요."}</p>
       {heardNothing && <p className="k-warn">소리가 들리지 않았어요. 다시 말씀해 주세요.</p>}
@@ -180,7 +194,7 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
                 <span className="k-sofar-n">{i + 1}</span>
                 <div className="k-sofar-b">
                   <span className="k-mute k-small">{spoken(t.durationSec)}</span>
-                  <audio controls preload="none" src={`/api/file/voice/${t.id}?t=${encodeURIComponent(token)}`} aria-label={`${i + 1}번째 녹음 듣기`} />
+                  <PlayButton src={`/api/file/voice/${t.id}?t=${encodeURIComponent(token)}`} label={`${i + 1}번째 녹음 듣기`} />
                   {t.id === last.id && (
                     <ConfirmButton
                       className="k-tlink"
@@ -195,9 +209,6 @@ export async function V9Keep({ token, found }: { token: string; found: Found; sp
               </li>
             ))}
           </ol>
-          <form action={keepDoneTelling.bind(null, token)}>
-            <Submit className="k-btn k-next">다 했어요</Submit>
-          </form>
         </section>
       )}
     </Shell>

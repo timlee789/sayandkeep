@@ -1,10 +1,8 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { currentAccountOnce, helpEmail, helpPhone } from "@/lib/customer";
-import { HelpButton } from "./Client";
-import { LandingFoot } from "./Promise";
-import { SameForAll, ServiceMenu } from "./ServiceMenu";
-import { MyVideosButton } from "./MyVideos";
+import { currentAccountOnce, helpEmail } from "@/lib/customer";
+import { Shell } from "./Shell";
+import { PriceNote, ServiceList } from "./ServiceMenu";
 import { dollars } from "@/lib/customer";
 import { MAX_SCRIPT_SEC, MIN_SCRIPT_SEC, scriptPrice } from "@/lib/price";
 import { FIX_RULE } from "@/lib/extras";
@@ -24,6 +22,9 @@ import { FIX_RULE } from "@/lib/extras";
  * Then: no [시작하기] in the top bar (each card has one), nothing under the cards but the footer.
  * Tim 2026-12-13: the page of Home 시안 v10 (Work _design/HomeAlbum_20261213) — title "말하고, 간직하세요", three
  * coloured service panels with the sample as a video card, the price once in the 가격 box, a big [내 영상].
+ * 시니어 UI 3단계 (Tim 2026-12-18, 검토 U1·U2·U8·U11): the same house as every other screen — the inner screens' frame
+ * (Shell: one line at the top, the same buttons at the bottom) and clothes (A 옷); the title, one line, 이야기 저장하기
+ * as the one big card, the videos as rows, the price once, the links. On a computer, wider, the videos side by side.
  */
 
 
@@ -46,59 +47,44 @@ const RULES: [string, string][] = [
   ["녹음 잘하는 법", "조용한 방에서, 휴대폰을 한 뼘 떨어뜨리고, 천천히 말씀해 주세요. 한 번에 10분까지 녹음해요."],
 ];
 
+// 시니어 UI 2단계 (Tim 2026-12-18, 검토 [도움]): the five questions people really ask (there were nine, ~1,300 letters)
 const FAQ = [
-  ["녹음하는 게 어려우면요?", "큰 마이크 버튼 하나만 누르시면 돼요. 이야기 저장하기는 목소리로만 해요. 막히시면 [도움]을 눌러 주세요."],
-  ["한 번에 다 해야 하나요?", "아니요. 몇 번에 나눠 하셔도 돼요. 하신 것은 모두 저장되고, 다음에 오시면 멈춘 곳부터 이어져요. 30일 동안 그대로 두시면 ‘쉬는 이야기’로 옮겨 두지만, 지우지 않아요."],
-  ["영상은 몇 분인가요?", `이야기 영상은 말씀하신 길이대로예요(${MAX_SCRIPT_SEC / 60}분까지). 편집 영상은 고르신 장면에 맞춰 정하고, 편집본에서 길이를 보시고 확정하세요(20분까지).`],
-  ["돈은 언제 내나요?", "이야기를 다 넣으시거나 편집 물음에 답하신 뒤 [결제]에서 내세요. 무료 횟수를 넘긴 고치기만 영상이 완성될 때 한 번에 받아요. 시범 고객은 모두 무료예요."],
-  ["세 영상은 무엇이 다른가요?", "이야기 그림 영상은 이야기를 애니메이션 그림으로 그리고 내 목소리(또는 성우)로 읽어요. 내가 말하는 영상은 내 얼굴 사진이 내 목소리로 직접 말하고, 넣어 주신 사진이 사이사이 나와요. 영상·사진 편집은 찍어 두신 영상과 사진에서 좋은 장면만 골라 한 편으로 이어요."],
-  ["여러 영상을 만들 수 있나요?", "네. 다 만든 영상은 [내 영상]에 모여요. 시작하기 전의 이야기 영상은 한 번에 하나씩 만들어요. 영상·사진 편집은 그와 따로 하실 수 있어요."],
-  ["사진이 없어도 되나요?", "이야기 그림 영상과 편집 영상은 괜찮아요. 내가 말하는 영상은 얼굴이 정면으로 잘 보이는, 혼자 찍은 사진 한 장이 꼭 필요해요."],
-  ["제 얼굴과 똑같이 나오나요?", "이야기 그림 영상은 애니메이션 그림이라 똑같지는 않아요. 내가 말하는 영상은 보내 주신 얼굴 사진이 그대로 말해요."],
-  ["제 말투가 바뀌지 않나요?", "아니요. 말씀하신 그대로 써요. 말로 하시면 그 목소리가 그대로 영상에 들어가요."],
+  ["녹음하는 게 어려우면요?", "큰 마이크 버튼 하나만 누르시면 돼요. 막히시면 화면 위의 [도움]을 눌러 주세요."],
+  ["한 번에 다 해야 하나요?", "아니요. 몇 번에 나눠 하셔도 돼요. 하신 것은 모두 저장되고, 다음에 오시면 멈춘 곳부터 이어져요."],
+  ["돈은 언제 내나요?", "이야기 저장하기는 무료예요(한 달에 10개까지). 영상은 이야기를 다 넣으시거나 편집 물음에 답하신 뒤 [결제]에서 내세요. 시범 고객은 모두 무료예요."],
+  ["가족에게 어떻게 보내요?", "이야기는 [내 이야기 보관함]에서, 영상은 완성 화면에서 [가족에게 보내기]를 누르세요. 카카오톡이나 문자로 보낼 수 있어요."],
+  ["지운 것은 되살릴 수 있나요?", "아니요. 지우면 되살릴 수 없어요. 그래서 지우기 전에 한 번 더 여쭤봐요."],
 ];
 
 /** A4 (Tim 2026-12-13): a pilot customer on this phone reads "무료" in the price box. */
-async function PilotFacts() {
+async function PilotPrice() {
   const a = await currentAccountOnce();
-  return <SameForAll pilot={Boolean(a?.pilotFree)} />;
+  return <PriceNote pilot={Boolean(a?.pilotFree)} />;
 }
 
 export async function Landing() {
+  const email = helpEmail();
   return (
-    <div className="H" data-k>
-      <header className="hv-top">
-        <Link className="hv-logo" href="/?home=1" aria-label="SayAndKeep 처음 화면">
-          Say<i>&amp;</i>Keep
-        </Link>
-        <span className="hv-top-r">
-          <Suspense fallback={null}>
-            <MyVideosButton />
-          </Suspense>
-          <span className="k" style={{ display: "contents" }}>
-            <HelpButton phone={helpPhone()} email={helpEmail()} more={<More />} />
-          </span>
-        </span>
-      </header>
-
-      <main>
-        {/* Tim 2026-12-13 (Home 시안 v08~v10): one title, the brand in words, and one line under it */}
-        <section className="hv-intro">
+    <Shell who="" home wide helpMore={<More />}>
+      <div className="k-front">
+        <section className="k-home-intro">
+          {/* Tim 2026-12-13 (Home 시안 v08~v10): one title, and one line under it */}
           <h1>말하고, 간직하세요</h1>
-          <p>
-            {/* Tim 2026-12-15 */}
-            간직한 이야기를 영상으로 만들어
-            <br />
-            YouTube에 올리고 가족에게 보내세요.
-          </p>
+          <p className="k-lead">이야기를 들려주시면 목소리와 글로 간직해 드려요. 원하시면 영상으로도 만들어 드려요.</p>
         </section>
-        <ServiceMenu />
-        <Suspense fallback={<SameForAll />}>
-          <PilotFacts />
+        <ServiceList />
+        <Suspense fallback={<PriceNote />}>
+          <PilotPrice />
         </Suspense>
-        <LandingFoot />
-      </main>
-    </div>
+        {/* the links at the foot of the page, each a full finger high (검토 첫 화면: they were 27px) */}
+        <nav className="k-links" aria-label="안내">
+          <Link href="/promise">우리의 약속</Link>
+          <Link href="/price">가격</Link>
+          <Link href="/privacy">개인정보 안내</Link>
+          {email && <a href={`mailto:${email}`}>{email}</a>}
+        </nav>
+      </div>
+    </Shell>
   );
 }
 
@@ -135,7 +121,7 @@ function More() {
         ))}
       </details>
       <Link className="k-btn k-white" href="/demo">
-        견본으로 눌러 보기 (로그인 없이, 무료)
+        견본 보기
       </Link>
       <Link className="k-link" href="/promise" style={{ display: "block", textAlign: "center", marginTop: 10 }}>
         우리의 약속 보기 ›

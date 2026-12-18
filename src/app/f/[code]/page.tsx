@@ -19,7 +19,7 @@ function Frame({ children }: { children: React.ReactNode }) {
     // the family sees the purple of 이야기 저장하기, like the owner's 보관함
     <div className="k" data-k data-svc="keep">
       <header>
-        <div className="k-brand">
+        <div className="k-bar">
           <span className="k-logo">
             Say<i>&amp;</i>Keep
           </span>
@@ -65,6 +65,13 @@ async function Inner({ params }: { params: Params }) {
   return (
     <Frame>
       <h1>{fam.owner ? `${fam.owner}님의 이야기` : "가족의 이야기"}</h1>
+      {/* 시니어 UI 2단계 (검토 가족 링크): one line for the family member who opens it */}
+      {items.length > 0 && (
+        <p className="k-lead">
+          {fam.owner ? `${fam.owner}님이 들려주신 이야기예요.` : "가족이 들려주신 이야기예요."}
+          {items.some((x) => x.tellings.length > 0) && " [▶ 듣기]를 누르면 목소리로 들을 수 있어요."}
+        </p>
+      )}
       {titles.map((t) =>
         t.parts.length === 1 ? (
           <KeepStoryCard key={t.parts[0].id} title={t.parts[0].title} meta={minutes(t.parts[0].seconds)} {...files(t.parts[0])} />

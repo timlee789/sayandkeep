@@ -1,7 +1,7 @@
 import { Suspense, type ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { Opening, Shell } from "@/components/v9/Shell";
-import { ConfirmButton, Submit } from "@/components/v9/Client";
+import { ConfirmButton, SheetButton, Submit } from "@/components/v9/Client";
 import { Icon } from "@/components/v9/Icons";
 import { db } from "@/lib/db";
 import { currentAccountOnce, dollars, emptyDraft, eraseMoney, type EraseMoney } from "@/lib/customer";
@@ -80,10 +80,12 @@ async function MyInner({ searchParams }: PageProps<"/my">) {
           <Sign at={first.at} />
           <p>{first.at.line}</p>
           <h2>{first.p.topic ?? "새 이야기"}</h2>
-          <form action={continueStory.bind(null, first.p.id)}>
-            <Submit>{first.at.label}</Submit>
-          </form>
-          {erase(first)}
+          <div className="mv-go">
+            <form action={continueStory.bind(null, first.p.id)}>
+              <Submit>{first.at.label}</Submit>
+            </form>
+            <More title={first.p.topic ?? "새 이야기"}>{erase(first)}</More>
+          </div>
         </section>
       )}
 
@@ -103,7 +105,7 @@ async function MyInner({ searchParams }: PageProps<"/my">) {
                     <Icon name="chev" />
                   </Submit>
                 </form>
-                {erase({ p, at })}
+                <More title={p.topic ?? "새 이야기"}>{erase({ p, at })}</More>
               </li>
             ))}
           </ul>
@@ -123,12 +125,16 @@ async function MyInner({ searchParams }: PageProps<"/my">) {
                     <b>{p.topic ?? "내 영상"}</b>
                   </Submit>
                 </form>
-                <div className="mv-tools">
+                {/* 시니어 UI 2단계 (검토 U7): the picture opens the video (저장하기 · 가족에게 보내기 there); the rest behind ⋯ */}
+                <More title={p.topic ?? "내 영상"} wide>
+                  <form action={continueStory.bind(null, p.id)}>
+                    <Submit className="k-btn k-primary">영상 보기 · 저장하기 · 가족에게 보내기</Submit>
+                  </form>
                   <form action={askYoutube.bind(null, p.id)}>
-                    <Submit className="mv-yt">YouTube 자료 받기</Submit>
+                    <Submit className="k-btn k-white">YouTube 자료 받기</Submit>
                   </form>
                   {erase({ p, at })}
-                </div>
+                </More>
               </li>
             ))}
           </ul>
@@ -151,7 +157,7 @@ async function MyInner({ searchParams }: PageProps<"/my">) {
                     <button className="k-tlink">열기</button>
                   </form>
                 )}
-                {erase({ p, at })}
+                <More title={p.topic ?? "새 이야기"}>{erase({ p, at })}</More>
               </li>
             ))}
           </ul>
@@ -229,12 +235,30 @@ async function paidFor(ids: string[]) {
   return out;
 }
 
+/** [⋯ 더 보기]: what is done less often — and 지우기 — out of the way of the main button (시니어 UI 2단계, 검토 U7). */
+function More({ title, wide = false, children }: { title: string; wide?: boolean; children: ReactNode }) {
+  return (
+    <SheetButton
+      label={
+        <>
+          <span aria-hidden>⋯</span>
+          {wide ? " 더 보기" : <span className="k-sr">{title} 더 보기</span>}
+        </>
+      }
+      className={wide ? "k-btn k-white k-morebtn" : "k-btn k-white k-morebtn k-morebtn-sq"}
+    >
+      <h3>{title}</h3>
+      {children}
+    </SheetButton>
+  );
+}
+
 /** [지우기]: asks once, says what goes and what happens to the money; then the story is really deleted (lib/erase.ts). */
 function Erase({ id, title, finished, money, cents }: { id: string; title: string | null; finished: boolean; money: EraseMoney; cents: number }) {
   return (
     <ConfirmButton
-      className="mv-del"
-      label="지우기"
+      className="k-btn k-white k-erase"
+      label={finished ? "이 영상 지우기" : "이 이야기 지우기"}
       title={finished ? "이 영상을 지울까요?" : "이 이야기를 지울까요?"}
       body={
         <>

@@ -7,7 +7,8 @@ import { StepMap } from "./StepMap";
 import { CancelStory } from "./Cancel";
 import { isWaiting, partOf } from "./steps";
 import { Icon, iconFor } from "./Icons";
-import { AccBottom, AccTop, isSteps7, storyOf } from "./Acc";
+import { AccTop, isSteps7, storyOf } from "./Acc";
+import { BigAsk, BigToggle } from "./Senior";
 import { LAYOUT_C, screenC } from "@/lib/talking";
 import type { ServiceTag } from "@/lib/services";
 
@@ -30,6 +31,9 @@ export async function Shell({
   map,
   service,
   mine = false,
+  home = false,
+  helpMore,
+  wide = false,
   children,
 }: {
   who: string;
@@ -42,6 +46,12 @@ export async function Shell({
   foot?: ReactNode;
   /** This is 내 영상 itself: no link to it at the top, and its name is the page's heading (Tim 2026-12-16). */
   mine?: boolean;
+  /** The first page: [내 영상] at the top (검토 U2: only here and on 내 영상 itself), no [처음 화면] at the bottom. */
+  home?: boolean;
+  /** More in [도움] (the first page: the rules and the questions). */
+  helpMore?: ReactNode;
+  /** A page laid out wider on a computer (the first page, 검토 U11). */
+  wide?: boolean;
   children: ReactNode;
 }) {
   // DEC-045: a 7-step story shows its steps as rows around the screen instead of the 4-step map
@@ -58,43 +68,38 @@ export async function Shell({
       </form>
     ) : null;
   return (
-    // data-svc: the screens of a story wear its service's colour (globals.css, .k[data-svc])
-    <div className={`k${acc ? " k7" : ""}`} data-k data-svc={service?.id}>
+    // data-svc: the band at the top wears the colour of the service the story was started from (globals.css, .k[data-svc])
+    <div className={`k${acc ? " k7" : ""}${wide ? " k-wide" : ""}`} data-k data-svc={service?.id}>
+      {/* 시니어 UI 3단계 (Tim 2026-12-18, 검토 U2): one line at the top — [‹ 이전] · this screen's name · [도움].
+          [홈] and [내 영상] moved to the bottom of every screen (ShellNav), so what to do starts right under this line. */}
       <header>
-        {/* Tim 2026-12-11: every screen shows the logo top-left and a way home */}
-        <div className="k-brand">
-          <Link className="k-logo" href="/?home=1" aria-label="SayAndKeep 처음 화면">
-            Say<i>&amp;</i>Keep
-          </Link>
-          <span className="k-brand-r">
-            <Link className="k-home" href="/?home=1">
-              <Icon name="home" /> 홈
+        <div className={service ? "k-bar k-band" : "k-bar"}>
+          {backButton ?? (
+            <Link className="k-logo" href="/?home=1" aria-label="SayAndKeep 처음 화면">
+              Say<i>&amp;</i>Keep
             </Link>
-            {!mine && (
-              <Suspense fallback={null}>
-                <MyVideosLink />
-              </Suspense>
+          )}
+          <span className="k-bar-t">
+            {service ? (
+              <>
+                <span className="k-band-ic" aria-hidden>
+                  <Icon name={service.icon} />
+                </span>
+                <span className="k-band-name">{service.name}</span>
+              </>
+            ) : mine ? (
+              <h1 className="k-who mv-h">{who}</h1>
+            ) : (
+              <span className="k-who">{who}</span>
             )}
-            <HelpButton phone={helpPhone()} email={helpEmail()} later={step >= 0} />
           </span>
+          {home && (
+            <Suspense fallback={null}>
+              <MyVideosLink className="k-help k-top-mine" />
+            </Suspense>
+          )}
+          <HelpButton phone={helpPhone()} email={helpEmail()} later={step >= 0} more={helpMore} />
         </div>
-        {service ? (
-          // Tim 2026-12-14 "진행 화면도 디자인": the head of the card they picked on the first page, carried through the story
-          <div className="k-band">
-            {backButton}
-            <span className="k-band-ic" aria-hidden>
-              <Icon name={service.icon} />
-            </span>
-            <span className="k-band-name">{service.name}</span>
-          </div>
-        ) : (
-          <div className="k-top">
-            <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-              {backButton}
-              {mine ? <h1 className="k-who mv-h">{who}</h1> : <span className="k-who">{who}</span>}
-            </span>
-          </div>
-        )}
         {acc ? null : map ? (
           <StepMap token={map.token} at={partOf(map.status, map.hasTopic, map.making)} waiting={isWaiting(map.status)} account={map.account} making={map.making} photos={story ? screenC(story) : false} />
         ) : step >= 0 && (
@@ -109,9 +114,9 @@ export async function Shell({
         {banner}
       </header>
       <main>
+        <BigAsk />
         {acc && map && <AccTop token={map.token} at7={map.at7} />}
-        <div className={acc ? "k-acc-open" : undefined}>{children}</div>
-        {acc && map && <AccBottom token={map.token} at7={map.at7} />}
+        <div className="k-body">{children}</div>
         {map && <CancelStory token={map.token} />}
         {step >= 0 && (
           <p className="k-mute k-small" style={{ textAlign: "center", marginTop: 28 }}>
@@ -121,9 +126,37 @@ export async function Shell({
             </Link>
           </p>
         )}
+        <ShellNav mine={mine} home={home} />
       </main>
       {foot && <footer>{foot}</footer>}
     </div>
+  );
+}
+
+/**
+ * 시니어 UI 3단계: the bottom of every screen — the name of the house and the ways out of this screen,
+ * the same three buttons everywhere (처음 화면 · 내 영상 · 글씨 크게).
+ */
+function ShellNav({ mine, home }: { mine: boolean; home: boolean }) {
+  return (
+    <nav className="k-nav" aria-label="다른 곳으로 가기">
+      <div className="k-nav-row">
+        {!home && (
+          <Link className="k-nav-btn" href="/?home=1">
+            <Icon name="home" /> 처음 화면
+          </Link>
+        )}
+        {!mine && !home && (
+          <Suspense fallback={null}>
+            <MyVideosLink className="k-nav-btn" />
+          </Suspense>
+        )}
+        <BigToggle className="k-nav-btn" />
+      </div>
+      <Link className="k-logo k-nav-logo" href="/?home=1" aria-label="SayAndKeep 처음 화면">
+        Say<i>&amp;</i>Keep
+      </Link>
+    </nav>
   );
 }
 

@@ -10,7 +10,7 @@ import { keepMakeVideo } from "./videoActions";
  * `inFold` (the shelf's 영상으로 만들기 fold): no heading (the fold names it) and no video lines (the shelf shows them
  * above the fold with KeepVideoLinks, so they are seen without opening it).
  */
-export function KeepVideoButtons({ keptId, state, inFold = false }: { keptId: string; state: Awaited<ReturnType<typeof keepVideoState>>; inFold?: boolean }) {
+export function KeepVideoButtons({ keptId, state, inFold = false, pilot = false }: { keptId: string; state: Awaited<ReturnType<typeof keepVideoState>>; inFold?: boolean; pilot?: boolean }) {
   const [ask, setAsk] = useState(false);
   if (!state.ok && state.reason !== "long") return null;
   if (!state.ok) {
@@ -30,7 +30,8 @@ export function KeepVideoButtons({ keptId, state, inFold = false }: { keptId: st
         </form>
       </div>
       {ask && <WhoSpoke keptId={keptId} />}
-      <p className="k-mute k-small">마지막에 값을 확인하고 결제해요.</p>
+      {/* A4 · 시니어 UI 2단계: a pilot customer pays nothing — no talk of money */}
+      <p className="k-mute k-small">{pilot ? "시범 기간이라 영상도 무료로 만들어 드려요." : "마지막에 값을 확인하고 결제해요."}</p>
       {!inFold && <KeepVideoLinks videos={state.videos} />}
     </section>
   );

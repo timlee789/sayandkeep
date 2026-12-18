@@ -5,6 +5,7 @@ import { Sheet, Submit } from "@/components/v9/Client";
 import { Icon } from "@/components/v9/Icons";
 import SceneRecorder from "@/components/SceneRecorder";
 import { doneScriptRead } from "../v9actions";
+import { PlayButton } from "@/components/v9/Senior";
 
 type Part = { no: number; text: string; sec: number; readId: string | null };
 
@@ -67,7 +68,7 @@ export function SelfReadRow({ token, name, says, on, parts }: { token: string; n
               <p className="k-read-text">{p.text}</p>
               {p.readId && (
                 <>
-                  <audio controls preload="none" src={file(p.readId)} />
+                  <PlayButton src={file(p.readId)} label="읽은 것 들어 보기" />
                   <SceneRecorder token={token} sceneId="" redo kit="k" to={{ endpoint: "script-read", fields: { partNo: String(p.no) } }} />
                 </>
               )}

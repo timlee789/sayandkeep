@@ -4,13 +4,10 @@ import { Opening, Shell } from "@/components/v9/Shell";
 import { ConfirmButton, Submit } from "@/components/v9/Client";
 import { currentAccountOnce, emptyDraft, laneOf, openDraft } from "@/lib/customer";
 import { continueStory, stopAndStart } from "@/app/start/actions";
-import { SERVICES, serviceOf } from "@/lib/services";
+import { serviceOf } from "@/lib/services";
 import { db } from "@/lib/db";
-import { Icon } from "@/components/v9/Icons";
 import { startsWithKeep } from "@/lib/keep/choose";
-import { KeepVideos } from "@/components/v9/ServiceMenu";
-import { KeepCard } from "@/components/v9/KeepCard";
-import { keepOpenForAll } from "@/lib/keep/rules";
+import { ServiceList } from "@/components/v9/ServiceMenu";
 
 /**
  * [+ 새 이야기]: choose what to make. DEC-045 (Tim 2026-12-06): one story being written at a time, so a service picked
@@ -56,26 +53,10 @@ async function NewInner({ searchParams }: { searchParams: Promise<{ service?: st
         </>
       ) : (
         <>
-          <h1>어떤 영상을 만들까요?</h1>
-          {/* Tim 2026-12-11: the same three services as the main page; the steps follow the one picked.
-              Tim 2026-12-14: 말씀만 하세요 first, as on the main page */}
-          <KeepCard openForAll={keepOpenForAll()} variant="new">
-            <KeepVideos />
-          </KeepCard>
-          {SERVICES.filter((s) => s.id === "clips").map((s) => (
-            <a key={s.id} className="k-opt" href={`/api/choose?service=${s.id}`} style={{ marginTop: 12 }}>
-              <span className="k-opt-ic">
-                <Icon name={s.gets[0].icon} />
-              </span>
-              <span className="k-opt-t">
-                <b>{s.name}</b>
-                <span>{s.line}</span>
-              </span>
-              <span className="k-opt-end">
-                <Icon name="chev" />
-              </span>
-            </a>
-          ))}
+          <h1>무엇을 만들까요?</h1>
+          {/* Tim 2026-12-11: the same services as the main page; the steps follow the one picked.
+              시니어 UI 3단계 (Tim 2026-12-18, 검토 U1·U9): the very same list as the first page, not a second look */}
+          <ServiceList />
         </>
       )}
     </Shell>

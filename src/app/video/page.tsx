@@ -72,7 +72,7 @@ async function PickInner({ searchParams }: { searchParams: Search }) {
           ))}
         </Part>
       )}
-      <p className="k-mute" style={{ textAlign: "center", marginTop: 18 }}>마지막에 값을 확인하고 결제해요.</p>
+      <p className="k-mute" style={{ textAlign: "center", marginTop: 18 }}>{a?.pilotFree ? "시범 기간이라 영상도 무료로 만들어 드려요." : "마지막에 값을 확인하고 결제해요."}</p>
     </Shell>
   );
 }

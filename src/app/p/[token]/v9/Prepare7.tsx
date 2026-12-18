@@ -7,6 +7,7 @@ import type { Reader } from "@/lib/reader";
 import { startVideo } from "../v9actions";
 import { CheckThenGo, PhotoUpload } from "./Parts";
 import { TalkVoice } from "./TalkVoice";
+import { FaceGuide } from "@/components/v9/FaceGuide";
 
 /**
  * 4 영상 준비 (DEC-043/044/045). Tim 2026-12-06: two cards with a sample picture — 애니메이션 영상 (그림 영상) and
@@ -59,13 +60,10 @@ export function Prepare7(props: { token: string; kind: VideoKind; sec: number; p
             <p style={{ margin: "10px 0 0" }}>내 사진 한 장으로, 영상 속 내가 이야기해요.</p>
           </>
         )}
-        <p className="k-label" style={{ marginTop: 16 }}>얼굴 사진 한 장</p>
-        {/* C2·C5 (Tim 2026-12-13): what a good face photo is, and where the other photos go */}
-        <ul className="k-points" style={{ marginTop: 6 }}>
-          <li>얼굴이 정면으로 잘 보이게, 혼자 찍은 사진이 좋아요.</li>
-          <li>선글라스·마스크·모자는 피해 주세요.</li>
-          <li>가족·풍경 같은 다른 사진은 여기가 아니라, 말하는 모습이 준비된 뒤 [사진 넣기]에서 올려요.</li>
-        </ul>
+        <p className="k-qstep-q" style={{ marginTop: 16 }}>얼굴 사진 한 장</p>
+        {/* C2·C5 (Tim 2026-12-13): what a good face photo is, and where the other photos go — 시니어 UI 2단계: as two drawings */}
+        <FaceGuide />
+        <p className="k-mute" style={{ margin: "8px 0 0" }}>가족·풍경 같은 다른 사진은 말하는 모습이 준비된 뒤 [사진 넣기]에서 올려요.</p>
         {props.photoSrc ? (
           <>
             <div className="k-pickd">

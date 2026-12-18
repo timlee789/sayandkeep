@@ -55,6 +55,7 @@ import {
   voiceStart,
   voiceSaveTexts,
 } from "../clipsActions";
+import { PlayButton, QSteps, VideoShare } from "@/components/v9/Senior";
 import { serviceTag } from "@/lib/services";
 import { WordsSheet } from "./Parts";
 
@@ -119,8 +120,10 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
     return frame(
       <>
         <h1>찍어 두신 영상과 사진을 올려 주세요</h1>
-        <div className="k-note">
-          <b>이렇게 만들어요</b>
+        {/* 시니어 UI 2단계 (검토 편집 올리기): one plain line; the file kinds and limits behind [자세히] */}
+        <p className="k-lead">휴대폰 사진첩에서 고르시면 돼요.</p>
+        <details className="k-fold">
+          <summary>자세히</summary>
           <ul className="k-small" style={{ margin: "6px 0 0", paddingLeft: 18 }}>
             <li>찍은 순서대로 이어요. 순서를 바꾸고 싶으시면 다음 물음에 적어 주세요.</li>
             <li>흔들리거나 겹치는 장면은 저희가 골라서 빼요.</li>
@@ -129,7 +132,7 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
             </li>
             <li>올리다 멈춰도 다시 고르시면 이어서 올라가요.</li>
           </ul>
-        </div>
+        </details>
         <ClipUpload
           token={token}
           unfinished={unfinished}
@@ -211,101 +214,120 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
     const a = ask;
     return frame(
       <form action={saveAsk.bind(null, token)}>
-        {/* D13 (Tim 2026-12-13): 8 questions (값 is not one); only 1 must be written */}
+        {/* D13 (Tim 2026-12-13): 8 questions (값 is not one); only 1 must be written.
+            시니어 UI 2단계 (Tim 2026-12-18): one question on the screen at a time (QSteps), the last one shows the length and the button */}
         <h1>몇 가지만 여쭤 볼게요</h1>
         <p className="k-mute">
           {[videos.length ? `영상 ${videos.length}개${known ? `(${minutes(videoSec)})` : ""}` : "", photos ? `사진 ${photos}장` : ""].filter(Boolean).join(" · ")}, 잘 받았어요.
         </p>
 
-        <p className="k-label">1. 어디를 다녀오셨어요? (무슨 날이었어요?)</p>
-        <input className="k-input k-input-left" name="where" defaultValue={a?.where ?? ""} placeholder="예: 플로리다 가족 여행" required maxLength={120} />
-
-        <p className="k-label">2. 누구와 함께였어요?</p>
-        <div className="k-chips">
-          {WHO.map((w) => (
-            <label key={w} className="k-chip">
-              <input type="radio" name="who" value={w} defaultChecked={(a?.who ?? "가족") === w} /> {w}
+        <QSteps>
+          <div>
+            <p className="k-qstep-q">어디를 다녀오셨어요?<br />무슨 날이었어요?</p>
+            <input className="k-input k-input-left" name="where" defaultValue={a?.where ?? ""} placeholder="예: 플로리다 가족 여행" required maxLength={120} />
+          </div>
+          <div>
+            <p className="k-qstep-q">누구와 함께였어요?</p>
+            <div className="k-chips">
+              {WHO.map((w) => (
+                <label key={w} className="k-chip">
+                  <input type="radio" name="who" value={w} defaultChecked={(a?.who ?? "가족") === w} /> {w}
+                </label>
+              ))}
+            </div>
+            <p className="k-mute" style={{ margin: "14px 0 0" }}>누구와 가셨는지 적어 주셔도 좋아요. 안 적어도 돼요.</p>
+            <input className="k-input k-input-left" name="whoNote" defaultValue={a?.whoNote ?? ""} placeholder="예: 아내, 두 딸" maxLength={120} />
+          </div>
+          <div>
+            <p className="k-qstep-q">어떤 느낌으로 할까요?</p>
+            <p className="k-mute">배경 음악을 골라 드려요.</p>
+            <div className="k-chips">
+              {MOODS.map((m) => (
+                <label key={m.k} className="k-chip">
+                  <input type="radio" name="mood" value={m.k} defaultChecked={(a?.mood ?? "calm") === m.k} /> {m.name}
+                </label>
+              ))}
+            </div>
+          </div>
+          <div>
+            <p className="k-qstep-q">꼭 넣고 싶은 장면이 있으세요?</p>
+            <p className="k-mute">없으면 비워 두고 [다음]을 누르세요.</p>
+            <textarea className="k-input" name="must" defaultValue={a?.must ?? ""} rows={2} placeholder="예: 바다에서 아이들이 뛰는 장면" maxLength={300} />
+          </div>
+          <div>
+            <p className="k-qstep-q">빼 주었으면 하는 것이 있으세요?</p>
+            <p className="k-mute">없으면 비워 두고 [다음]을 누르세요.</p>
+            <textarea className="k-input" name="avoid" defaultValue={a?.avoid ?? ""} rows={2} placeholder="예: 식당 안에서 찍은 것" maxLength={300} />
+          </div>
+          <div>
+            <p className="k-qstep-q">어떤 순서로 이을까요?</p>
+            <label className="k-checkrow">
+              <input type="radio" name="order" value="time" defaultChecked={(a?.order ?? "time") === "time"} />
+              <span>찍은 순서대로 (추천)</span>
             </label>
-          ))}
-        </div>
-        <input className="k-input k-input-left" name="whoNote" defaultValue={a?.whoNote ?? ""} placeholder="(적어도 되고 안 적어도 돼요) 예: 아내, 두 딸" maxLength={120} />
-
-        <p className="k-label">3. 어떤 느낌으로 할까요? (배경 음악)</p>
-        <div className="k-chips">
-          {MOODS.map((m) => (
-            <label key={m.k} className="k-chip">
-              <input type="radio" name="mood" value={m.k} defaultChecked={(a?.mood ?? "calm") === m.k} /> {m.name}
+            <label className="k-checkrow">
+              <input type="radio" name="order" value="customer" defaultChecked={a?.order === "customer"} />
+              <span>다른 순서로 하고 싶어요</span>
             </label>
-          ))}
-        </div>
-
-        <p className="k-label">4. 꼭 넣고 싶은 장면이 있으세요?</p>
-        <textarea className="k-input" name="must" defaultValue={a?.must ?? ""} rows={2} placeholder="예: 바다에서 아이들이 뛰는 장면" maxLength={300} />
-
-        <p className="k-label">5. 빼 주었으면 하는 것이 있으세요?</p>
-        <textarea className="k-input" name="avoid" defaultValue={a?.avoid ?? ""} rows={2} placeholder="예: 식당 안에서 찍은 것" maxLength={300} />
-
-        <p className="k-label">6. 순서</p>
-        <label className="k-checkrow">
-          <input type="radio" name="order" value="time" defaultChecked={(a?.order ?? "time") === "time"} />
-          <span>찍은 순서대로 (추천)</span>
-        </label>
-        <label className="k-checkrow">
-          <input type="radio" name="order" value="customer" defaultChecked={a?.order === "customer"} />
-          <span>다른 순서로 하고 싶어요</span>
-        </label>
-        <textarea className="k-input" name="orderNote" defaultValue={a?.orderNote ?? ""} rows={2} placeholder="다른 순서일 때만: 예: 마지막 날 불꽃놀이를 맨 처음에" maxLength={300} />
-
-        <p className="k-label">7. 크게 나오지 않았으면 하는 분이 있으세요?</p>
-        <input className="k-input k-input-left" name="faces" defaultValue={a?.faces ?? ""} placeholder="(없으면 비워 두세요) 예: 빨간 모자 쓴 남자분" maxLength={300} />
-
-        <p className="k-label">8. 마지막 화면에 넣을 이름 (적어도 되고 안 적어도 돼요)</p>
-        <input className="k-input k-input-left" name="name" defaultValue={a?.name ?? ""} placeholder="예: 김민수 가족" maxLength={60} />
-        <TzInput />
-
-        <p className="k-label">{pilot ? "길이" : "길이와 값"}</p>
-        {(() => {
-          // D7 (Tim 2026-12-13): an honest range from the same rule as the edit (hearts.ts clipsTarget): the parts
-          // picked + the part left to us (3 · 5 · 10 minutes, filled up to about 80 % with good scenes), at most 20 minutes
-          const thin = videoSec < EDIT_RULES.thinUploadSec;
-          const hi = Math.min(CLIPS_MAX_SEC, t.target);
-          const lo = Math.min(hi, Math.round(t.picked + (thin ? Math.min(30, t.base) : EDIT_RULES.fillShare * t.base)));
-          if (!hi || t.over) return null;
-          const range = Math.round(lo / 60) >= Math.round(hi / 60) || hi < 60 ? `${minutes(hi)}쯤` : `${minutes(lo)}~${minutes(hi)}쯤`;
-          const pLo = clipsPrice(lo).cents;
-          const pHi = clipsPrice(hi).cents;
-          return (
-            <p className="k-note">
-              올리신 것으로 보면 {range} 될 거예요{thin ? ". 좋은 장면이 적으면 더 짧아져요" : ""}.{" "}
-              {!pilot && (pHi <= clipsBaseCents() ? `${CLIPS_FREE_MIN}분까지는 ${dollars(clipsBaseCents())}예요.` : `그러면 ${pLo === pHi ? dollars(pHi) : `${dollars(pLo)}~${dollars(pHi)}`}예요.`)}
-              <br />
-              <span className="k-small">
-                정확한 길이{pilot ? "는" : "와 값은"} 편집본에서 보여 드려요. [이대로 좋아요]를 누르시기 전에는 정해지지 않아요.
-                {thin && " 더 올리시려면 [‹ 이전]을 눌러 주세요."}
-              </span>
-              {!pilot && (
-                <>
+            <textarea className="k-input" name="orderNote" defaultValue={a?.orderNote ?? ""} rows={2} placeholder="다른 순서일 때만: 예: 마지막 날 불꽃놀이를 맨 처음에" maxLength={300} />
+          </div>
+          <div>
+            <p className="k-qstep-q">크게 나오지 않았으면 하는 분이 있으세요?</p>
+            <p className="k-mute">없으면 비워 두고 [다음]을 누르세요.</p>
+            <input className="k-input k-input-left" name="faces" defaultValue={a?.faces ?? ""} placeholder="예: 빨간 모자 쓴 남자분" maxLength={300} />
+          </div>
+          <div>
+            <p className="k-qstep-q">마지막 화면에 넣을 이름이 있으세요?</p>
+            <p className="k-mute">적어도 되고 안 적어도 돼요.</p>
+            <input className="k-input k-input-left" name="name" defaultValue={a?.name ?? ""} placeholder="예: 김민수 가족" maxLength={60} />
+          </div>
+          <div>
+            <p className="k-qstep-q">{project.paidAt ? "다 답하셨어요" : "이제 편집을 시작할까요?"}</p>
+            {(() => {
+              // D7 (Tim 2026-12-13): an honest range from the same rule as the edit (hearts.ts clipsTarget): the parts
+              // picked + the part left to us (3 · 5 · 10 minutes, filled up to about 80 % with good scenes), at most 20 minutes
+              const thin = videoSec < EDIT_RULES.thinUploadSec;
+              const hi = Math.min(CLIPS_MAX_SEC, t.target);
+              const lo = Math.min(hi, Math.round(t.picked + (thin ? Math.min(30, t.base) : EDIT_RULES.fillShare * t.base)));
+              if (!hi || t.over) return null;
+              const range = Math.round(lo / 60) >= Math.round(hi / 60) || hi < 60 ? `${minutes(hi)}쯤` : `${minutes(lo)}~${minutes(hi)}쯤`;
+              const pLo = clipsPrice(lo).cents;
+              const pHi = clipsPrice(hi).cents;
+              return (
+                <p className="k-note">
+                  올리신 것으로 보면 {range} 될 거예요{thin ? ". 좋은 장면이 적으면 더 짧아져요" : ""}.{" "}
+                  {!pilot && (pHi <= clipsBaseCents() ? `${CLIPS_FREE_MIN}분까지는 ${dollars(clipsBaseCents())}예요.` : `그러면 ${pLo === pHi ? dollars(pHi) : `${dollars(pLo)}~${dollars(pHi)}`}예요.`)}
                   <br />
-                  <span className="k-small k-mute">
-                    {CLIPS_FREE_MIN}분까지 {dollars(clipsBaseCents())}, 1분 늘 때마다 {dollars(clipsPrice(240).cents - clipsBaseCents())}
+                  <span className="k-small">
+                    정확한 길이{pilot ? "는" : "와 값은"} 편집본에서 보여 드려요. [이대로 좋아요]를 누르시기 전에는 정해지지 않아요.
+                    {thin && " 더 올리시려면 [‹ 이전]을 눌러 주세요."}
                   </span>
-                </>
-              )}
-            </p>
-          );
-        })()}
-        {t.picked > 0 && (
-          <p className="k-note" style={t.over ? { color: "#b42318", borderColor: "#f3b3ac" } : undefined}>
-            고르신 곳이 {t.marked === files.length ? "" : `${t.marked}개 파일에 `}모두 {t.picked < 60 ? `${Math.round(t.picked)}초예요` : `약 ${minutes(Math.round(t.picked / 30) * 30)}이에요`}.{" "}
-            {/* D5 (Tim 2026-12-13): the upload screen shows each file's picked length with [고른 곳 지우기] · [빼기] */}
-            {t.over ? `${minutes(CLIPS_MAX_SEC)}까지 만들 수 있어요. [‹ 이전]을 누르시고 파일마다 [고른 곳 지우기]나 [빼기]로 줄여 주세요.` : "고르신 곳은 모두 넣어요."}
-          </p>
-        )}
+                  {!pilot && (
+                    <div>
+                      <br />
+                      <span className="k-small k-mute">
+                        {CLIPS_FREE_MIN}분까지 {dollars(clipsBaseCents())}, 1분 늘 때마다 {dollars(clipsPrice(240).cents - clipsBaseCents())}
+                      </span>
+                    </div>
+                  )}
+                </p>
+              );
+            })()}
+            {t.picked > 0 && (
+              <p className="k-note" style={t.over ? { color: "#b42318", borderColor: "#f3b3ac" } : undefined}>
+                고르신 곳이 {t.marked === files.length ? "" : `${t.marked}개 파일에 `}모두 {t.picked < 60 ? `${Math.round(t.picked)}초예요` : `약 ${minutes(Math.round(t.picked / 30) * 30)}이에요`}.{" "}
+                {/* D5 (Tim 2026-12-13): the upload screen shows each file's picked length with [고른 곳 지우기] · [빼기] */}
+                {t.over ? `${minutes(CLIPS_MAX_SEC)}까지 만들 수 있어요. [‹ 이전]을 누르시고 파일마다 [고른 곳 지우기]나 [빼기]로 줄여 주세요.` : "고르신 곳은 모두 넣어요."}
+              </p>
+            )}
 
-        <div style={{ marginTop: 20 }}>
-          <Submit disabled={t.over}>{project.paidAt ? "저장하기" : pilot ? "무료로 편집 시작하기" : `${dollars(clipsBaseCents())} 결제하고 편집 시작하기`}</Submit>
-          {t.over && <p className="k-warn k-small">고르신 곳을 줄이시면 눌러져요.</p>}
-        </div>
+            <div style={{ marginTop: 20 }}>
+              <Submit disabled={t.over}>{project.paidAt ? "저장하기" : pilot ? "무료로 편집 시작하기" : `${dollars(clipsBaseCents())} 결제하고 편집 시작하기`}</Submit>
+              {t.over && <p className="k-warn k-small">고르신 곳을 줄이시면 눌러져요.</p>}
+            </div>
+          </div>
+        </QSteps>
+        <TzInput />
       </form>,
     );
   }
@@ -579,7 +601,7 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
               </div>
               {approved?.draftKey && <video id={`ch_${i}`} className="k-video" data-from={st[i]} playsInline muted preload="metadata" src={`/api/file/editdraft/${approved.id}${q}#t=${st[i]}`} />}
               <p className="k-q">{c.voice?.text}</p>
-              {r && <audio controls preload="none" src={`/api/file/read/${r.id}${q}`} style={{ width: "100%" }} />}
+              {r && <PlayButton src={`/api/file/read/${r.id}${q}`} label="읽은 것 들어 보기" />}
               <ChapterRecorder token={token} chapter={i} mode="read" maxSec={Math.max(20, Math.round(voiceRoomSec(c) * 2))} videoId={`ch_${i}`} />
             </section>
           );
@@ -629,17 +651,21 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
       <>
         <h1>영상이 완성됐어요</h1>
         <video className="k-video" controls playsInline preload="metadata" src={`/api/file/video/${project.id}${q}`} />
-        <a className="k-btn k-primary" href={`/api/file/video/${project.id}${q}&dl=1`} download style={{ marginTop: 14 }}>
-          휴대폰에 저장하기
-        </a>
+        <div className="k-stack" style={{ marginTop: 14 }}>
+          <VideoShare src={`/api/file/video/${project.id}${q}`} name={project.topic ?? "내 영상"} />
+          <a className="k-btn k-white" href={`/api/file/video/${project.id}${q}&dl=1`} download>
+            휴대폰에 저장하기
+          </a>
+        </div>
         {project.clipsGoneAt ? (
           <p className="k-mute k-small">올리신 원본은 지웠어요. 완성된 영상은 계속 받으실 수 있어요.</p>
         ) : (
           gone && <p className="k-mute k-small">올리신 원본 영상은 {day(gone, ask?.tz || undefined)}에 지워요. 완성된 영상은 계속 받으실 수 있어요.</p>
         )}
         {until && stillBefore(until) && (
-          <>
-            <p style={{ margin: "26px 0 8px" }}>잘못된 곳은 {day(until, ask?.tz || undefined)}까지 고쳐 드려요.</p>
+          <details className="k-fold k-fixfold">
+            <summary>다르게 나온 곳이 있나요?</summary>
+            <p>잘못된 곳은 {day(until, ask?.tz || undefined)}까지 고쳐 드려요.</p>
             <WordsSheet
               token={token}
               pid={project.id}
@@ -648,7 +674,7 @@ export async function V9Clips({ token, found }: { token: string; found: Found })
               hint="예: 3분쯤 나오는 글자가 틀렸어요"
               act={clipsDifferent.bind(null, token)}
             />
-          </>
+          </details>
         )}
       </>,
     );

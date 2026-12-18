@@ -6,11 +6,11 @@ import { Icon } from "./Icons";
  * Tim 2026-12-11: "내 영상" — the list of the customer's videos (/my) was hard to find. A logged-in customer sees
  * [내 영상] next to [홈] at the top of every screen. Read inside a Suspense (it reads the login cookie).
  */
-export async function MyVideosLink() {
+export async function MyVideosLink({ className = "k-home" }: { className?: string }) {
   const a = await currentAccountOnce();
   if (!a) return null;
   return (
-    <Link className="k-home" href="/my">
+    <Link className={className} href="/my">
       <Icon name="film" /> 내 영상
     </Link>
   );

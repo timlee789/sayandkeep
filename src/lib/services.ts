@@ -51,7 +51,7 @@ export const SERVICES: Service[] = [
       id: "story",
       name: "이야기 그림 영상",
       line: "내 이야기를 그림으로",
-      makeup: "내 이야기 + 그림 + 자막",
+      makeup: "이야기를 그림으로 그려 영상으로 만들어요", // 시니어 UI 3단계 (검토 U10): one sentence, no "+" sums
       brings: [{ icon: "mic", label: "내 이야기" }], // Tim 2026-12-13: no "사진 1장 (없어도 돼요)" on the first page
       gets: [{ icon: "brush", label: "장면 그림" }, { icon: "pen", label: "자막" }],
       narrator: true,
@@ -65,7 +65,7 @@ export const SERVICES: Service[] = [
       id: "talk",
       name: "내가 말하는 영상",
       line: "내가 직접 이야기해요",
-      makeup: "내 이야기 + 말하는 내 사진 + (올린 사진들) + 배경",
+      makeup: "내 사진 한 장으로, 영상 속 내가 이야기해요",
       brings: [{ icon: "mic", label: "내 이야기" }, { icon: "person", label: "얼굴 정면 사진 1장" }, { icon: "photo", label: "넣고 싶은 사진들" }],
       gets: [{ icon: "person", label: "말하는 나" }, { icon: "photo", label: "사진 장면" }, { icon: "brush", label: "분위기 배경" }],
       narrator: false,
@@ -79,7 +79,7 @@ export const SERVICES: Service[] = [
       id: "clips",
       name: "영상·사진 편집",
       line: "찍어 둔 것을 한 편으로",
-      makeup: "좋은 장면만 고른 영상 + (사진들) + 배경 음악",
+      makeup: "찍어 둔 영상과 사진을 한 편으로 이어요",
       brings: [{ icon: "film", label: "찍어 둔 영상" }, { icon: "photo", label: "사진" }],
       gets: [{ icon: "scissors", label: "좋은 장면만" }, { icon: "play", label: "배경 음악" }],
       narrator: true,

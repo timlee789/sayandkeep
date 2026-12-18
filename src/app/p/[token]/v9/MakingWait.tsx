@@ -94,10 +94,10 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
           </div>
         )}
       </Waiting>
-      <ul className="k-lines">
-        {!drawing && textLine}
-        {pictures && !checking ? (
-          <>
+      {/* 시니어 UI 2단계 (검토 장면 그림 기다림): one line — when; the rest behind [자세히] */}
+      {pictures && !checking ? (
+        <>
+          <ul className="k-lines">
             <li>
               <Icon name="clock" />
               {late ? (
@@ -112,39 +112,46 @@ export async function MakingWait({ token, found, who, exit }: { token: string; f
                 </span>
               )}
             </li>
-            <li>
-              <Icon name="check" />
-              받으시면 {PICTURE_HOURS_WORD} 안에 봐 주세요
-            </li>
-            {drawing && textLine}
-            <li>
-              <Icon name="redo" />
-              {fixRuleFor(Boolean(account?.pilotFree))}
-            </li>
-          </>
-        ) : (
-          <>
-            {autoFixing && (
+          </ul>
+          <details className="k-fold">
+            <summary>자세히</summary>
+            <ul className="k-lines">
+              {!drawing && textLine}
               <li>
-                <Icon name="clock" />
-                <span>
-                  고친 영상이 나오기까지 <b>보통 10~20분</b>쯤 걸려요
-                </span>
+                <Icon name="check" />
+                받으시면 {PICTURE_HOURS_WORD} 안에 봐 주세요
               </li>
-            )}
-            {notPicture && (
+              {drawing && textLine}
               <li>
-                <Icon name="pen" />
-                <span>{notPictureText()}</span>
+                <Icon name="redo" />
+                {fixRuleFor(Boolean(account?.pilotFree))}
               </li>
-            )}
+            </ul>
+          </details>
+        </>
+      ) : (
+        <ul className="k-lines">
+          {!drawing && textLine}
+          {autoFixing && (
             <li>
-              <Icon name="film" />
-              완성되면 휴대폰에 저장하실 수 있어요
+              <Icon name="clock" />
+              <span>
+                고친 영상이 나오기까지 <b>보통 10~20분</b>쯤 걸려요
+              </span>
             </li>
-          </>
-        )}
-      </ul>
+          )}
+          {notPicture && (
+            <li>
+              <Icon name="pen" />
+              <span>{notPictureText()}</span>
+            </li>
+          )}
+          <li>
+            <Icon name="film" />
+            완성되면 휴대폰에 저장하실 수 있어요
+          </li>
+        </ul>
+      )}
     </Shell>
   );
 }

@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { Icon } from "@/components/v9/Icons";
 import type { resolveToken } from "@/lib/access";
 import { ConfirmButton, SheetButton, Submit } from "@/components/v9/Client";
+import { PlayButton } from "@/components/v9/Senior";
 import { Recorder } from "@/components/v9/Recorder";
 import { RECORD_MAX_SEC, RECORD_NOTICE_SEC, storySeconds } from "@/lib/story";
 import { doneTelling, dropLastStory, pickNarrator, pickTeller, writeStory } from "../v9actions";
@@ -39,6 +40,41 @@ export async function TellingStage({ token, found, frame }: { token: string; fou
   const perTake = Math.min(600, left);
   const maxMin = Math.round((one ? ONE_STEP_MAX_SEC : RECORD_MAX_SEC) / 60); // A8 (Tim 2026-12-13): the real limit (10 min, not 30)
   const nearEnd = one ? left > 0 && left <= 120 : used >= RECORD_NOTICE_SEC;
+  // 시니어 UI 2단계 (Tim 2026-12-18, 검토 U6): the way to the next step is pinned to the bottom of the screen (it was under
+  // everything, out of sight after the recordings); while a pick is missing it shows, greyed, what to pick first
+  const next =
+    n > 0 && one ? (
+      mode === "text" && !narrator ? (
+        <Blocked why="위에서 읽어 드릴 성우 목소리를 고르시면 다음 단계로 갈 수 있어요." />
+      ) : project.videoKind !== "talking" && !project.tellerGender ? (
+        <Blocked why="위에서 이야기 주인공이 남자인지 여자인지 고르시면 다음 단계로 갈 수 있어요." />
+      ) : (
+        <ConfirmButton
+          className="k-btn k-next"
+          label={DONE_TELLING}
+          title="이대로 영상에 쓸까요?"
+          body={mode === "voice" ? "녹음하신 목소리를 그대로 영상에 넣어요. 그 뒤에는 이야기를 바꿀 수 없어요." : `쓰신 글을 성우(${narrator?.gender === "m" ? "남자" : "여자"} 목소리)가 읽어요. 그 뒤에는 글을 바꿀 수 없어요.`}
+          yes="네, 이대로 할게요"
+          no="더 할게요"
+          action={doneTelling.bind(null, token)}
+        />
+      )
+    ) : n > 0 &&
+      (voices > 0 ? (
+        <ConfirmButton
+          className="k-btn k-next"
+          label={DONE_TELLING}
+          title="글로 만들어 보여 드릴까요?"
+          body="말씀을 글로 옮기고, 잘 안 들린 곳은 먼저 여쭤 볼게요."
+          yes="네, 부탁해요"
+          no="더 할게요"
+          action={doneTelling.bind(null, token)}
+        />
+      ) : (
+        <form action={doneTelling.bind(null, token)}>
+          <Submit className="k-btn k-next">{DONE_TELLING}</Submit>
+        </form>
+      ));
   return frame(
     <>
       {/* Tim 2026-12-06: no guide text here — the step name says it; only a topic chosen earlier is shown */}
@@ -90,7 +126,7 @@ export async function TellingStage({ token, found, frame }: { token: string; fou
                   {t.kind === "voice" ? (
                     <>
                       <span className="k-mute k-small">말씀{t.durationSec ? ` · ${t.durationSec >= 60 ? `${Math.floor(t.durationSec / 60)}분 ` : ""}${t.durationSec % 60 ? `${t.durationSec % 60}초` : ""}` : ""}</span>
-                      <audio controls preload="none" src={`/api/file/voice/${t.id}?t=${encodeURIComponent(token)}`} aria-label={`${i + 1}번째 말씀 듣기`} />
+                      <PlayButton src={`/api/file/voice/${t.id}?t=${encodeURIComponent(token)}`} label={`${i + 1}번째 말씀 듣기`} />
                       {t.text && <p className="k-sofar-text">{t.text}</p>}
                     </>
                   ) : (
@@ -144,7 +180,7 @@ export async function TellingStage({ token, found, frame }: { token: string; fou
               const on = narrator?.key === v.key;
               return (
                 <div key={g} className={`k-narr-opt${on ? " on" : ""}`}>
-                  <audio controls preload="none" src={voiceFile(v)} aria-label={`${g === "m" ? "남자" : "여자"} 목소리 들어 보기`} />
+                  <PlayButton src={voiceFile(v)} label="들어 보기" />
                   <form action={pickNarrator.bind(null, token, g)}>
                     <Submit className={`k-btn ${on ? "k-primary" : "k-white"}`}>
                       {on && <Icon name="check" />} {g === "m" ? "남자 목소리" : "여자 목소리"}
@@ -173,40 +209,20 @@ export async function TellingStage({ token, found, frame }: { token: string; fou
           <p className="k-mute k-small" style={{ margin: 0 }}>그림 속 주인공을 맞춰 그려요.</p>
         </section>
       )}
-      {/* Tim 2026-12-06: the next step sits right under [글로 대본작성] (not at the bottom), in its own shape and colour */}
-      {n > 0 && one ? (
-        mode === "text" && !narrator ? (
-          <p className="k-mute k-small" style={{ textAlign: "center" }}>성우 목소리를 고르시면 다음 단계로 갈 수 있어요.</p>
-        ) : project.videoKind !== "talking" && !project.tellerGender ? (
-          <p className="k-mute k-small" style={{ textAlign: "center" }}>이야기 주인공이 남자인지 여자인지 고르시면 다음 단계로 갈 수 있어요.</p>
-        ) : (
-          <ConfirmButton
-            className="k-btn k-next"
-            label={DONE_TELLING}
-            title="이대로 영상에 쓸까요?"
-            body={mode === "voice" ? "녹음하신 목소리를 그대로 영상에 넣어요. 그 뒤에는 이야기를 바꿀 수 없어요." : `쓰신 글을 성우(${narrator?.gender === "m" ? "남자" : "여자"} 목소리)가 읽어요. 그 뒤에는 글을 바꿀 수 없어요.`}
-            yes="네, 이대로 할게요"
-            no="더 할게요"
-            action={doneTelling.bind(null, token)}
-          />
-        )
-      ) : n > 0 &&
-        (voices > 0 ? (
-          <ConfirmButton
-            className="k-btn k-next"
-            label={DONE_TELLING}
-            title="글로 만들어 보여 드릴까요?"
-            body="말씀을 글로 옮기고, 잘 안 들린 곳은 먼저 여쭤 볼게요."
-            yes="네, 부탁해요"
-            no="더 할게요"
-            action={doneTelling.bind(null, token)}
-          />
-        ) : (
-          <form action={doneTelling.bind(null, token)}>
-            <Submit className="k-btn k-next">{DONE_TELLING}</Submit>
-          </form>
-        ))}
     </>,
+    next || undefined,
+  );
+}
+
+/** Not yet: the button, greyed, and what is missing. */
+function Blocked({ why }: { why: string }) {
+  return (
+    <>
+      <p className="k-foot-why">{why}</p>
+      <button type="button" className="k-btn k-next" disabled>
+        {DONE_TELLING}
+      </button>
+    </>
   );
 }
 

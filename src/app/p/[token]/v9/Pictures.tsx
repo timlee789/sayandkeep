@@ -1,4 +1,5 @@
 import { Icon } from "@/components/v9/Icons";
+import { VideoShare } from "@/components/v9/Senior";
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { isAdmin, type resolveToken } from "@/lib/access";
@@ -330,34 +331,28 @@ export async function DeliveredStage({ token, found, who, exit }: { token: strin
         <h1>영상이 완성됐어요</h1>
       </div>
       <video className="k-video-big" src={`/api/file/video/${project.id}?t=${t}`} poster={pictured ? `/api/file/thumb/${project.id}-0?t=${t}` : undefined} controls playsInline preload="metadata" />
-      <a className="k-btn k-primary" href={`/api/file/video/${project.id}?t=${t}&dl=1`} download style={{ marginTop: 16 }}>
-        <Icon name="download" /> 휴대폰에 저장하기
-      </a>
+      {/* 시니어 UI 2단계 (검토 완성 화면): what people most want first — send it to the family; then save it; "다르게 나온 곳" in a fold below */}
+      <div className="k-stack" style={{ marginTop: 16 }}>
+        <VideoShare src={`/api/file/video/${project.id}?t=${t}`} name={found.project.topic ?? "내 영상"} />
+        <a className="k-btn k-white" href={`/api/file/video/${project.id}?t=${t}&dl=1`} download>
+          <Icon name="download" /> 휴대폰에 저장하기
+        </a>
+      </div>
       <p className="k-mute" style={{ textAlign: "center", margin: "8px 0 0" }}>
         {date(keepUntil)}까지 저장하실 수 있어요.
       </p>
+      <Link className="k-btn k-white" href="/my" style={{ marginTop: 14 }}>
+        내 영상으로
+      </Link>
 
       {stillBefore(differentUntil) && (
-        <div className="k-pickd" style={{ marginTop: 22, borderTop: "1px solid #ebe3d4" }}>
-          <span className="k-opt-ic">
-            <Icon name="redo" />
-          </span>
-          <span className="k-opt-t">
-            <b>{unseen ? "고치고 싶은 장면이 있나요?" : "다르게 나온 곳이 있나요?"}</b>
-            <span>
-              {unseen ? `${date(differentUntil)}까지 ${UNSEEN_FREE_SCENES}장면 무료로 고쳐 드려요` : `${date(differentUntil)}까지 말씀하시면 고쳐 드려요`}
-            </span>
-          </span>
-        </div>
-      )}
-      {stillBefore(differentUntil) && (
-        <>
-          <details className="k-fold">
-            <summary>무엇을 고쳐 드리나요?</summary>
+        <details className="k-fold k-fixfold">
+          <summary>{unseen ? "고치고 싶은 장면이 있나요?" : "다르게 나온 곳이 있나요?"}</summary>
+          <p>
             {unseen
               ? `장면 그림을 미리 못 보시고 영상이 만들어졌어요. 그래서 마음에 안 드는 장면 ${UNSEEN_FREE_SCENES}개까지는 ${date(differentUntil)}까지 말씀해 주시면 무료로 고쳐 드려요.`
               : `확인하신 그림·이야기와 다른 곳(다른 그림이 들어감, 글과 다르게 읽음, 이름을 잘못 읽음, 자막 틀림, 움직이는 장면에서 얼굴이 이상함)은 ${date(differentUntil)}까지 말씀해 주시면 고쳐 드려요.`}
-          </details>
+          </p>
           <WordsSheet
             token={token}
             pid={project.id}
@@ -366,11 +361,8 @@ export async function DeliveredStage({ token, found, who, exit }: { token: strin
             hint={unseen ? "예: 장면 5 그림에서 집을 기와집으로 바꿔 주세요" : "예: 장면 5에서 제 이름을 잘못 읽어요"}
             act={reportDifferent.bind(null, token)}
           />
-        </>
+        </details>
       )}
-      <Link className="k-btn k-white" href="/my" style={{ marginTop: 18 }}>
-        내 영상으로
-      </Link>
     </Shell>
   );
 }
