@@ -1246,3 +1246,15 @@ html.sk-big .k[data-k] .pk-row .k-btn.pk-go { width: 100%; }
   .k .k-front .k-svcs > h2.k-svcs-h { margin: -22px -24px 20px; padding: 16px 24px; }
 }
 .k .k-svcs > h2.k-svcs-h { text-wrap: balance; }
+
+/* [도움] → 사용법 영상 (Tim 2026-12-21): six rows, then the upright video as tall as the sheet allows */
+.k .k-btn.k-guide-go { background: var(--teal-l); border: 2px solid var(--teal); color: var(--teal-d); gap: 8px; }
+.k .k-guides { list-style: none; margin: 0 0 14px; padding: 0 16px; background: #fff; border: 1px solid #e7e1d6; border-radius: 20px; }
+.k .k-guides li + li { border-top: 1px solid #eee8de; }
+.k .k-guides button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 68px; padding: 10px 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.k .k-guides button:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; border-radius: 12px; }
+.k .k-guide-ic { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--teal); color: #fff; }
+.k .k-guide-t { display: flex; flex-direction: column; min-width: 0; }
+.k .k-guide-t b { font-size: calc(var(--fs) * .92); font-weight: 800; line-height: 1.35; word-break: keep-all; }
+.k .k-guide-t small { color: var(--mute); font-size: calc(var(--fs) * .8); }
+.k .k-guide-v { display: block; flex: none; align-self: center; width: auto; max-width: 100%; height: auto; max-height: 62dvh; aspect-ratio: 3 / 4; margin: 0 auto 12px; border-radius: 16px; background: #f7f4ec; }

@@ -5,6 +5,8 @@ import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
+import { Guides } from "./Guides";
+import { Icon } from "./Icons";
 
 /**
  * A3 (Tim 2026-12-13): the message to show for a failed server action. In production Next replaces a thrown
@@ -38,6 +40,7 @@ export function Sheet({ open, onClose, center, children }: { open: boolean; onCl
 export function HelpButton({ phone, email = "", later, more }: { phone: string; email?: string; later?: boolean; more?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [big, setBig] = useState(false);
+  const [guides, setGuides] = useState(false);
   // The class on <html> is set before the first paint by the script in the root layout;
   // the sheet reads it each time it opens.
   const toggle = () => {
@@ -48,34 +51,42 @@ export function HelpButton({ phone, email = "", later, more }: { phone: string; 
   };
   return (
     <>
-      <button type="button" className="k-help" onClick={() => { setBig(document.documentElement.classList.contains("sk-big")); setOpen(true); }}>
+      <button type="button" className="k-help" onClick={() => { setBig(document.documentElement.classList.contains("sk-big")); setGuides(false); setOpen(true); }}>
         도움
       </button>
       <Sheet open={open} onClose={() => setOpen(false)}>
-        <h3>무엇을 도와드릴까요?</h3>
-        {phone ? (
+        {guides ? <Guides onBack={() => setGuides(false)} /> : (
           <>
-            <a className="k-btn k-white" href={`tel:${phone}`}>📞 담당자에게 전화하기</a>
-            <a className="k-btn k-white" href={`sms:${phone}`}>💬 문자 보내기</a>
+            <h3>무엇을 도와드릴까요?</h3>
+            {/* Tim 2026-12-21: the six how-to videos first — most questions here are "how do I…" */}
+            <button type="button" className="k-btn k-guide-go" onClick={() => setGuides(true)}>
+              <Icon name="play" /> 사용법 영상 보기
+            </button>
+            {phone ? (
+              <>
+                <a className="k-btn k-white" href={`tel:${phone}`}>📞 담당자에게 전화하기</a>
+                <a className="k-btn k-white" href={`sms:${phone}`}>💬 문자 보내기</a>
+              </>
+            ) : null}
+            {/* Tim 2026-12-12: the pilot has an email only */}
+            {email && (
+              <a className="k-btn k-white" href={`mailto:${email}`}>
+                ✉️ 이메일 보내기 <span className="k-mute k-small">{email}</span>
+              </a>
+            )}
+            {!phone && !email && <p className="k-mute">담당자 연락처를 준비하고 있어요.</p>}
+            {more}
+            {later && (
+              <a className="k-btn k-white" href="/later">
+                ⏸ 그만하고 나중에 할게요
+              </a>
+            )}
+            <button type="button" className="k-btn k-white" onClick={toggle}>
+              🔠 글씨 {big ? "보통으로" : "크게"}
+            </button>
           </>
-        ) : null}
-        {/* Tim 2026-12-12: the pilot has an email only */}
-        {email && (
-          <a className="k-btn k-white" href={`mailto:${email}`}>
-            ✉️ 이메일 보내기 <span className="k-mute k-small">{email}</span>
-          </a>
         )}
-        {!phone && !email && <p className="k-mute">담당자 연락처를 준비하고 있어요.</p>}
-        {more}
-        {later && (
-          <a className="k-btn k-white" href="/later">
-            ⏸ 그만하고 나중에 할게요
-          </a>
-        )}
-        <button type="button" className="k-btn k-white" onClick={toggle}>
-          🔠 글씨 {big ? "보통으로" : "크게"}
-        </button>
-        <button type="button" className="k-btn k-primary" onClick={() => setOpen(false)}>
+        <button type="button" className={`k-btn ${guides ? "k-white" : "k-primary"}`} onClick={() => setOpen(false)}>
           닫기
         </button>
       </Sheet>
