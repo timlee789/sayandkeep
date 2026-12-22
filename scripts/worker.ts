@@ -6,12 +6,12 @@ import { warmUpPc } from "../src/lib/sceneFix";
 import { exportPackage } from "../src/lib/collect";
 import { usesBlob } from "../src/lib/storage";
 import { writeBeat } from "../src/lib/workerBeat";
-import { deletePhotoCopies, photoCopiesWanted } from "../src/lib/photoGone";
+import { photoTick } from "../src/lib/photoGone";
 import { eraseTick } from "../src/lib/erase";
 import { autoApproveTick } from "../src/lib/autoApprove";
 import { picturesTick } from "../src/lib/pictures";
 import { draftsTick } from "../src/lib/drafts";
-import { relayTick, timAlertTick } from "../src/lib/timAlert";
+import { photoAlerts, relayTick, timAlertTick } from "../src/lib/timAlert";
 import { cutVoice, voicesToCut } from "../src/lib/ownVoice";
 import { prepareAgain, stalePreparations } from "../src/lib/makeV4";
 import { claimScenario, generateScenario, staleScenarios } from "../src/lib/scenario";
@@ -35,7 +35,7 @@ import { rhythm, type Mode } from "../src/lib/rhythm";
  *   - 7-step stories still "scenario_generating" after 20 min (the same cut) → the scenes again, at most twice, then Tim
  *   - "pc_warm_wanted" events (customer tapped 고칠 곳)      → wake the PC early
  *   - "export_wanted" events (admin: 제작 꾸러미 내보내기)   → write the package to Work
- *   - "photo_copies_wanted" (v4 photo deleted on Vercel)    → delete its copies on Work and the PC
+ *   - finished videos, 7 days after the handover (DEC-062) → photoTick (about every 10 minutes): the customer's photos, and their copies on this Mac, Work, its backup and the PC
  *   - stories the customer erased ([지우기])               → what the site could not finish, then the copies on this Mac, Work, its backup and the PC
  *   - v4 videos the customer has not answered for 7 days   → approved (once a minute)
  *   - v4 pictures not answered for 24 hours → approved; fixes not looked at → "고친 그림" text (once a minute)
@@ -139,19 +139,7 @@ async function tick(): Promise<boolean> {
   // 2d. DEC-050 ③ 영상 편집
   await clipsTick(log);
 
-  // 3. The customer's photo was deleted on Vercel: its copies on the Work drive and the PC go too.
-  for (const projectId of await photoCopiesWanted()) {
-    if (seen.has(`photo:${projectId}`)) continue;
-    seen.add(`photo:${projectId}`);
-    await deletePhotoCopies(projectId)
-      .then((g) => log(`사진 사본 지움 ${projectId} (Work ${g.length}개, PC 일 보냄)`))
-      .catch((e) => {
-        seen.delete(`photo:${projectId}`);
-        log(`사진 사본 지우기 오류 ${projectId}: ${e instanceof Error ? e.message : e}`);
-      });
-  }
-
-  // 3b. The customer erased a story: finish what the site could not, then its copies on this Mac, Work, its backup and the PC.
+  // 3. The customer erased a story: finish what the site could not, then its copies on this Mac, Work, its backup and the PC.
   // (once a minute: it looks through every erased story for words that came back)
   if (Date.now() - erasedAt >= 60_000) {
     erasedAt = Date.now();
@@ -276,6 +264,12 @@ async function main() {
           if (expired.length) did(`쓰던 이야기 30일 지나 정리: ${expired.join(", ")}`);
         })
         .catch((e) => log(`쓰던 이야기 정리 오류: ${e instanceof Error ? e.message : e}`));
+    if (beat % 300 === 0)
+      // DEC-062: the customers' photos, 7 days after the video. Not in tick(): each look is a call to Neon
+      await photoTick(log)
+        .then(() => photoAlerts())
+        .then((shown) => shown.length && log(`Tim 알림: ${shown.join(", ")}`))
+        .catch((e) => log(`손님 사진 지우기 오류: ${e instanceof Error ? e.message : e}`));
     if (beat % 5 === 0)
       // Tim 2026-12-11: v4 성우 내레이션, the first recording by the Typecast API (before the alert to Tim)
       await autoNarrationTick()

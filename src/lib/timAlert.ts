@@ -7,6 +7,7 @@ import { pushOnce, pushPhone } from "./notify";
 import { relayAlive } from "./relay";
 import { ACTIVE } from "./aiGen";
 import { eraseLate } from "./erase";
+import { photosLate } from "./photoGone";
 
 /**
  * Tim 2026-12-04: "AI가 문자 보낼 시점에 나한테 이메일 혹은 warning sign 같은 걸 보내 주어야 합니다."
@@ -90,6 +91,22 @@ export async function brokenAlerts(notify: (title: string, body: string) => unkn
       }
     }
   }
+  return shown;
+}
+
+/**
+ * The photos of a finished video, a day after they should have been gone (the worker goes on trying). Apart from
+ * timAlertTick: the worker asks this only about every 10 minutes, after photoTick. notify and only: for tests.
+ */
+export async function photoAlerts(notify: (title: string, body: string) => unknown = notifyMac, only?: string[]): Promise<string[]> {
+  const shown: string[] = [];
+  const late = (await photosLate()).filter((id) => !only || only.includes(id));
+  if (!late.length) return shown;
+  for (const p of await db.project.findMany({ where: { id: { in: late } }, select: { id: true, code: true } }))
+    if (await once(p.id, "tim_alert_photos")) {
+      await notify(`⚠️ 사진 지우기가 늦어요 · ${p.code}`, "지울 날이 하루 넘게 지났는데 아직 남은 사진이 있어요. 저장소와 Work 드라이브, 백업 드라이브를 확인해 주세요.");
+      shown.push(`photos:${p.code}`);
+    }
   return shown;
 }
 

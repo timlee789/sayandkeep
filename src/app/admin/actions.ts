@@ -585,7 +585,7 @@ export async function rewriteCharacter(projectId: string) {
   refresh();
 }
 
-/** Tim: delete the A5 photo now (it is also deleted on its own when the customer approves the video). */
+/** Tim: delete the A5 photo now (every photo is deleted on its own PHOTO_KEEP_DAYS after the handover). */
 export async function deleteLookPhotoNow(projectId: string, formData: FormData) {
   await requireAdmin();
   if (formData.get("sure") !== "on") return;
@@ -687,7 +687,7 @@ export async function uploadSceneAssetAdmin(projectId: string, sceneId: string, 
 export async function rejectAsset(projectId: string, assetId: string) {
   await requireAdmin();
   const a = await db.sceneAsset.findFirst({ where: { id: assetId, scene: { scenario: { projectId } } } });
-  if (!a) return;
+  if (!a || a.status === "gone") return; // gone: a deleted customer photo (photoGone.ts)
   await db.sceneAsset.update({ where: { id: a.id }, data: { status: "rejected" } });
   await db.event.create({ data: { projectId, type: "asset_rejected_by_tim", detail: { sceneId: a.sceneId } } });
   await maybeReady(projectId);
@@ -728,7 +728,8 @@ export async function renderVideo(projectId: string) {
   await requireAdmin();
   const p = await db.project.findUniqueOrThrow({ where: { id: projectId } });
   if (p.stage < 8 || p.status === "video_rendering") return;
-  await db.project.update({ where: { id: projectId }, data: { status: "video_rendering" } });
+  const { claimRemake } = await import("@/lib/photoGone");
+  if (!(await claimRemake(projectId))) return refresh(); // the board says why: the good video must not be replaced by one without the customer's photos
   await db.event.create({ data: { projectId, type: "video_render_by_tim" } });
   after(() => renderAutoVideo(projectId));
   refresh();

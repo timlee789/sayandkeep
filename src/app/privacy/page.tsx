@@ -6,6 +6,7 @@ import { helpEmail } from "@/lib/customer";
 import { KEEP_FILES_DAYS } from "@/lib/texts";
 import { CLIP_KEEP_DAYS } from "@/lib/clips/common";
 import { DRAFT_DAYS } from "@/lib/drafts";
+import { PHOTO_KEEP_DAYS } from "@/lib/hours";
 
 /**
  * Tim 2026-12-12: 개인정보 안내 — what we take, what for, who else sees it, how long we keep it, how to have it removed.
@@ -13,7 +14,7 @@ import { DRAFT_DAYS } from "@/lib/drafts";
  * Keep it true to the code: the numbers come from the same constants the site uses.
  * NOTE for Tim: this is a plain-words notice for the pilot, not a lawyer's text. Have it checked before paid service.
  */
-const UPDATED = "2026년 12월 17일";
+const UPDATED = "2026년 12월 22일";
 
 function sections(email: string): [string, string[]][] {
   const ask = email ? `${email}로 이메일을 보내 주세요` : "화면 위의 [도움]으로 알려 주세요";
@@ -53,7 +54,7 @@ function sections(email: string): [string, string[]][] {
       "보관 기간",
       [
         `완성된 영상: ${KEEP_FILES_DAYS >= 365 ? "1년" : `${KEEP_FILES_DAYS}일`} 동안 [내 영상]에서 받으실 수 있어요.`,
-        "주인공·배경 사진: 완성 영상을 확인하시면 지워요.",
+        `보내 주신 사진(얼굴·배경·영상에 넣은 사진): 완성 영상을 받으신 뒤 ${PHOTO_KEEP_DAYS}일이 지나면 저희 컴퓨터와 백업에 있는 사본까지 지워요. 완성된 영상에 들어간 장면은 영상에 그대로 남아요.`,
         `영상·사진 편집에 올리신 원본: 영상을 받으신 뒤 ${CLIP_KEEP_DAYS}일이 지나면 지워요.`,
         `쓰다 만 이야기: ${DRAFT_DAYS}일 동안 손대지 않으시면 치워 둬요.`,
         "녹음과 이야기 글: 이야기를 지우시면 사이트에서 바로 지우고, 저희 컴퓨터와 백업에 있는 사본도 이어서 지워요. 간직한 이야기로 만들어 결제하신 영상은 그대로 남고, [내 영상]에서 따로 지우실 수 있어요. 지운 것은 되살릴 수 없어요.",
