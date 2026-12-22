@@ -34,12 +34,12 @@ test("one ring for a burst of writes; one that did not get through is tried agai
   let ok = false;
   let n = 0;
   const ring = makeRinger(async () => (n++, ok));
-  await ring({ now: 0 });
+  assert.equal(await ring({ now: 0 }), false);
   assert.equal(n, 1);
   ok = true;
   await ring({ now: 1 });
   assert.equal(n, 2, "the first one failed");
-  await ring({ now: 2 });
+  assert.equal(await ring({ now: 2 }), true, "one is out already");
   await ring({ now: RING_GAP_MS });
   assert.equal(n, 2);
   await ring({ now: RING_GAP_MS + 2 });
@@ -51,7 +51,7 @@ test("one ring for a burst of writes; one that did not get through is tried agai
 });
 
 test("a ring never throws", async () => {
-  await makeRinger(async () => { throw new Error("down"); })({ now: 0 });
+  assert.equal(await makeRinger(async () => { throw new Error("down"); })({ now: 0 }), false);
 });
 
 test("listening: hears a ring, says when the line is gone, and asks for what it missed", async () => {

@@ -62,7 +62,9 @@ export async function checkMacAlive() {
     if (!ntfyTopic() || !process.env.VERCEL) return;
     const b = await beats();
     if (!b.beat || !beatIsOld(b.beat)) return;
-    await Promise.all([ringBell({ waiting: true }), askedForBeat(b)]);
+    // a Mac that is off for hours must not use up the day's messages: after 2 minutes ring no more often than a write does
+    const unanswered = b.asked && b.asked > b.beat ? Date.now() - b.asked.getTime() : 0;
+    if (await ringBell({ waiting: unanswered < 2 * 60_000 })) await askedForBeat(b); // a ring that did not go out is no question
     if (macHealth(b.beat, b.asked) !== "down") return;
     await pushOnce(
       `mac-down:${b.beat.toISOString()}`,

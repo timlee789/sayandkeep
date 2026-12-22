@@ -194,6 +194,7 @@ async function tick(): Promise<boolean> {
 
 async function main() {
   log(`일꾼 시작 (DB: ${dbWhere()}, 파일: ${usesBlob() ? "Vercel Blob" : "Mac 디스크"}${workerEnvFound ? "" : ", .env.worker 없음 → 개발 DB"})`);
+  if (!bellTopic()) log("NTFY_TOPIC이 없어 초인종을 못 들음: 쉬지 않고 30초마다 확인");
   const when = rhythm(Date.now());
   const watch = dbWatch((title, message) => pushPhone(title, message, { urgent: true }));
   let wake = () => {};
@@ -229,7 +230,7 @@ async function main() {
     }
     const mode = when.mode(Date.now(), bell.listening());
     if (mode !== was) {
-      log({ awake: "일어남", rest: "할 일 없음, 초인종 기다림", sweep: "한 시간 둘러보기", slow: "초인종에 연결 안 됨, 30초마다 확인" }[mode]);
+      log({ awake: "일어남", rest: "할 일 없음, 초인종 기다림", sweep: "둘러보기", slow: "초인종에 연결 안 됨, 30초마다 확인" }[mode]);
       beat = 0; // everything below is looked at once after a rest
       was = mode;
     }
@@ -245,6 +246,7 @@ async function main() {
       const m = e instanceof Error ? e.message : String(e);
       log(`오류: ${m}`);
       if (await watch.failed(m)) log("Tim 알림: db-down");
+      when.busy(Date.now()); // nothing was seen: no rest before a look gets through
       await nap(++failures < 5 ? 2000 : 30_000); // a hiccup: at once again; longer: not every 2 seconds
       continue;
     }

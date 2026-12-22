@@ -203,6 +203,8 @@ export async function relayTick(alive: () => Promise<boolean> = relayAlive, now 
   }
   relayDownSince ??= now;
   if (relayTold || now - relayDownSince <= 5 * 60_000) return false;
-  relayTold = true;
-  return pushOnce(`relay-down:${new Date(relayDownSince).toISOString().slice(0, 16)}`, "⚠️ PC 중계가 멈췄어요", "5분째 중계 신호가 없어요. Mac의 중계(com.tim.claude_relay)와 5090 PC를 확인해 주세요.", { urgent: true });
+  const key = `relay-down:${new Date(relayDownSince).toISOString().slice(0, 16)}`;
+  const sent = await pushOnce(key, "⚠️ PC 중계가 멈췄어요", "5분째 중계 신호가 없어요. Mac의 중계(com.tim.claude_relay)와 5090 PC를 확인해 주세요.", { urgent: true });
+  relayTold = sent || !!(await db.notice.findUnique({ where: { key } })); // the DB was away: again in a minute
+  return sent;
 }

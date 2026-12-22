@@ -18,26 +18,33 @@ const WRITES = /^(create|update|upsert|delete)/;
 /** Which writes ring: all but the two tables that carry no work, so a new kind of work cannot forget to ring. */
 export const ringsBell = (model: string | undefined, operation: string) => !!model && WRITES.test(operation) && !SILENT.has(model);
 
-async function post() {
-  const r = await fetch(`${NTFY}/${bellTopic()}`, { method: "POST", body: "1", signal: AbortSignal.timeout(5000) });
-  return r.ok;
+async function post(): Promise<boolean> {
+  for (let i = 0; i < 2; i++) {
+    const r = await fetch(`${NTFY}/${bellTopic()}`, { method: "POST", body: "1", signal: AbortSignal.timeout(5000) }).catch((e: unknown) => ({ ok: false, status: String(e) }));
+    if (r.ok) return true;
+    console.error(`bell: ntfy did not take the ring (${r.status})`); // the topic is a secret: never in the log
+    if (i === 0) await new Promise((w) => setTimeout(w, 1000));
+  }
+  return false;
 }
 
-/** waiting: somebody waits and the worker did not answer yet. Never throws. */
+/** waiting: somebody waits and the worker did not answer yet. True: this ring, or one just before it, is out. Never throws. */
 export function makeRinger(send: () => Promise<boolean>) {
   let last = -Infinity;
   return async ({ now = Date.now(), waiting = false }: { now?: number; waiting?: boolean } = {}) => {
-    if (now - last <= (waiting ? WAITING_GAP_MS : RING_GAP_MS)) return;
+    if (now - last <= (waiting ? WAITING_GAP_MS : RING_GAP_MS)) return true;
     const before = last;
     last = now;
-    if (!(await send().catch(() => false)) && last === now) last = before; // the next write tries again
+    const sent = await send().catch(() => false);
+    if (!sent && last === now) last = before; // the next write tries again
+    return sent;
   };
 }
 const ringer = makeRinger(post);
 
 /** From the site only: on the Mac the worker is the one who listens. */
 export async function ringBell(o: { waiting?: boolean } = {}) {
-  if (onVercel() && bellTopic()) await ringer(o);
+  return onVercel() && !!bellTopic() && (await ringer(o));
 }
 
 type Options = { server?: string; retryMs?: number; silentMs?: number };
