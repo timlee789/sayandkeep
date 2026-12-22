@@ -1,4 +1,7 @@
 import { db } from "./db";
+import { ringBell } from "./bell";
+import { beatIsOld, macHealth } from "./macHealth";
+import { askedForBeat, beats } from "./workerBeat";
 
 /**
  * Tim 2026-12-12: alerts on Tim's phone with ntfy (free app, no account). Tim subscribes to the topic in
@@ -49,22 +52,22 @@ export async function pushOnce(key: string, title: string, message: string, opts
   return sent;
 }
 
-export const MAC_DOWN_MIN = 10;
-
 /**
- * Called on Vercel when a page is opened (admin board, a customer's story): the Mac worker writes a beat
- * every ~10 s; none for MAC_DOWN_MIN minutes → one alert for this outage. Nobody opening a page → no check,
- * but then nobody is waiting either. Never throws.
+ * Called on Vercel when a page is opened (admin board, a customer's story) and once a day (cron): when the worker's
+ * last beat is old it is resting or stopped (lib/macHealth), so ring for it. This also rings again for a customer whose
+ * page is waiting. No answer for MAC_DOWN_MIN minutes, or no hourly look → one alert for this outage. Never throws.
  */
 export async function checkMacAlive() {
   try {
     if (!ntfyTopic() || !process.env.VERCEL) return;
-    const b = await db.workerBeat.findUnique({ where: { id: "mac" } });
-    if (!b || Date.now() - b.at.getTime() < MAC_DOWN_MIN * 60_000) return;
+    const b = await beats();
+    if (!b.beat || !beatIsOld(b.beat)) return;
+    await Promise.all([ringBell({ waiting: true }), askedForBeat(b)]);
+    if (macHealth(b.beat, b.asked) !== "down") return;
     await pushOnce(
-      `mac-down:${b.at.toISOString()}`,
+      `mac-down:${b.beat.toISOString()}`,
       "⚠️ Mac 일꾼이 멈췄어요",
-      `${Math.round((Date.now() - b.at.getTime()) / 60_000)}분째 소식이 없어요. Mac이 꺼졌거나 잠들었을 수 있어요. 손님 영상이 만들어지지 않아요.`,
+      `${Math.round((Date.now() - b.beat.getTime()) / 60_000)}분째 소식이 없어요. Mac이 꺼졌거나 잠들었을 수 있어요. 손님 영상이 만들어지지 않아요.`,
       { urgent: true },
     );
   } catch {

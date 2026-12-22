@@ -11,18 +11,23 @@ import { eraseTick } from "../src/lib/erase";
 import { autoApproveTick } from "../src/lib/autoApprove";
 import { picturesTick } from "../src/lib/pictures";
 import { draftsTick } from "../src/lib/drafts";
-import { timAlertTick } from "../src/lib/timAlert";
+import { relayTick, timAlertTick } from "../src/lib/timAlert";
 import { cutVoice, voicesToCut } from "../src/lib/ownVoice";
 import { prepareAgain, stalePreparations } from "../src/lib/makeV4";
 import { claimScenario, generateScenario, staleScenarios } from "../src/lib/scenario";
-import { clipsTick } from "../src/lib/clips/tick";
+import { clipsBusy, clipsTick } from "../src/lib/clips/tick";
 import { autoNarrationTick } from "../src/lib/narrationAuto";
 import { opsTick } from "../src/lib/ops/tick";
+import { bellTopic, listenBell } from "../src/lib/bell";
+import { dbWatch } from "../src/lib/dbDown";
+import { pushPhone } from "../src/lib/notify";
+import { rhythm, type Mode } from "../src/lib/rhythm";
 
 /**
  * Mac worker (사이트 올리기 계획 v1, 방법 A). The site runs on Vercel; this runs on the Mac
- * next to the Work drive, the relay to the RTX 5090, and ffmpeg. It looks at the DB every
- * 2 seconds and does what Vercel cannot:
+ * next to the Work drive, the relay to the RTX 5090, and ffmpeg. It rests until the site rings
+ * (lib/bell), then looks at the DB every 2 seconds until the work is done, and once an hour by itself (lib/rhythm).
+ * It does what Vercel cannot:
  *   - AI picture / video / fix jobs (AiJob rows)            → runAiJobs (relay)
  *   - projects waiting in "video_rendering"                 → renderAutoVideo (ffmpeg)
  *   - projects waiting in "voice_cutting" (DEC-042 D2)      → cutVoice: the customer's recordings cut per scene (ffmpeg)
@@ -53,7 +58,13 @@ const seen = new Set<string>();
 const since = new Date(Date.now() - 30 * 60 * 1000); // notes left while the worker was off (30 min)
 const log = (m: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${m}`);
 
-async function tick() {
+/** Work that is going on somewhere: the site may be cut off in the middle, and then the worker takes over (2c). A story
+ *  that has not moved for 3 hours does not keep the DB awake; the hourly look still sees it. */
+const GOING = ["scene_preparing", "scenario_generating", "video_rendering", "voice_cutting", "clips_looking", "edit_making", "final_making"];
+const GOING_MS = 3 * 60 * 60 * 1000;
+
+/** One look at everything. True while there is work, so that the worker does not rest. */
+async function tick(): Promise<boolean> {
   // 1. AI jobs: runAiJobs keeps one loop per project and returns at once if one is running.
   const jobs = await db.aiJob.findMany({ where: { step: { in: ACTIVE } }, distinct: ["projectId"], select: { projectId: true } });
   for (const { projectId } of jobs) {
@@ -175,55 +186,106 @@ async function tick() {
       log(`꾸러미 오류 ${n.project.code}: ${e instanceof Error ? e.message : e}`);
     }
   }
+
+  const running = [cutting, preparing].some((m) => [...m.values()].includes(0));
+  if (jobs.length || rendering.size || writing.size || running || clipsBusy()) return true;
+  return (await db.project.count({ where: { status: { in: GOING }, erasedAt: null, canceledAt: null, updatedAt: { gt: new Date(Date.now() - GOING_MS) } } })) > 0;
 }
 
 async function main() {
   log(`일꾼 시작 (DB: ${dbWhere()}, 파일: ${usesBlob() ? "Vercel Blob" : "Mac 디스크"}${workerEnvFound ? "" : ", .env.worker 없음 → 개발 DB"})`);
+  const when = rhythm(Date.now());
+  const watch = dbWatch((title, message) => pushPhone(title, message, { urgent: true }));
+  let wake = () => {};
+  const nap = (ms: number) =>
+    new Promise<void>((r) => {
+      const t = setTimeout(r, ms);
+      wake = () => (clearTimeout(t), r());
+    });
+  const bell = listenBell(bellTopic(), () => {
+    when.ring(Date.now());
+    wake();
+  });
+  const did = (m: string) => {
+    when.busy(Date.now()); // what was done now may be followed by more
+    log(m);
+  };
+  let was: Mode = "awake";
   let beat = 0;
+  let beatAt = 0;
+  let minuteAt = 0;
+  let failures = 0;
   for (;;) {
-    try {
-      await tick();
-    } catch (e) {
-      log(`오류: ${e instanceof Error ? e.message : e}`); // DB or network hiccup: try again next tick
+    // every minute, resting or not: nothing here asks the DB unless there is something to say
+    if (Date.now() - minuteAt >= 60_000) {
+      minuteAt = Date.now();
+      log("살아 있음");
+      await opsTick(new Date())
+        .then((d) => d.length && log(`운영실: ${d.join(", ")}`))
+        .catch((e) => log(`운영실 오류: ${e instanceof Error ? e.message : e}`));
+      await relayTick()
+        .then((sent) => sent && log("Tim 알림: relay-down"))
+        .catch((e) => log(`Tim 알림 오류: ${e instanceof Error ? e.message : e}`));
     }
-    if (beat % 5 === 0) await writeBeat().catch(() => {}); // Vercel admin reads this (it cannot see the relay file)
+    const mode = when.mode(Date.now(), bell.listening());
+    if (mode !== was) {
+      log({ awake: "일어남", rest: "할 일 없음, 초인종 기다림", sweep: "한 시간 둘러보기", slow: "초인종에 연결 안 됨, 30초마다 확인" }[mode]);
+      beat = 0; // everything below is looked at once after a rest
+      was = mode;
+    }
+    if (mode === "rest") {
+      await nap(Math.max(1000, minuteAt + 60_000 - Date.now()));
+      continue;
+    }
+    try {
+      if (await tick()) when.busy(Date.now());
+      failures = 0;
+      watch.ok();
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e);
+      log(`오류: ${m}`);
+      if (await watch.failed(m)) log("Tim 알림: db-down");
+      await nap(++failures < 5 ? 2000 : 30_000); // a hiccup: at once again; longer: not every 2 seconds
+      continue;
+    }
+    if (Date.now() - beatAt >= 10_000) {
+      beatAt = Date.now();
+      await writeBeat().catch(() => {}); // Vercel admin reads this (it cannot see the relay file)
+    }
     if (beat % 30 === 0)
       await autoApproveTick()
         .then(({ approved, remind }) => {
-          if (approved.length) log(`7일 지나 자동 승인: ${approved.join(", ")}`);
+          if (approved.length) did(`7일 지나 자동 승인: ${approved.join(", ")}`);
           if (remind.length) log(`자동 승인 3일 전 문자 차례: ${remind.join(", ")}`);
         })
         .catch((e) => log(`자동 승인 오류: ${e instanceof Error ? e.message : e}`));
     if (beat % 30 === 0)
       await picturesTick()
         .then(({ approved, texted, reminded }) => {
-          if (approved.length) log(`그림 확인 시간 지나 그대로 진행: ${approved.join(", ")}`);
-          if (texted.length) log(`고친 그림 문자 차례: ${texted.join(", ")}`);
+          if (approved.length) did(`그림 확인 시간 지나 그대로 진행: ${approved.join(", ")}`);
+          if (texted.length) did(`고친 그림 문자 차례: ${texted.join(", ")}`);
           if (reminded.length) log(`그림 아직 안 보심 · 다시 알림 문자 차례: ${reminded.join(", ")}`);
         })
         .catch((e) => log(`그림 확인 오류: ${e instanceof Error ? e.message : e}`));
-    if (beat % 30 === 0)
-      await opsTick(new Date())
-        .then((did) => did.length && log(`운영실: ${did.join(", ")}`))
-        .catch((e) => log(`운영실 오류: ${e instanceof Error ? e.message : e}`));
     if (beat % 300 === 0)
       await draftsTick()
         .then(({ reminded, expired }) => {
-          if (reminded.length) log(`쓰던 이야기 23일 · 알림 문자 차례: ${reminded.join(", ")}`);
-          if (expired.length) log(`쓰던 이야기 30일 지나 정리: ${expired.join(", ")}`);
+          if (reminded.length) did(`쓰던 이야기 23일 · 알림 문자 차례: ${reminded.join(", ")}`);
+          if (expired.length) did(`쓰던 이야기 30일 지나 정리: ${expired.join(", ")}`);
         })
         .catch((e) => log(`쓰던 이야기 정리 오류: ${e instanceof Error ? e.message : e}`));
     if (beat % 5 === 0)
       // Tim 2026-12-11: v4 성우 내레이션, the first recording by the Typecast API (before the alert to Tim)
       await autoNarrationTick()
-        .then((made) => made.length && log(`성우 내레이션 자동 녹음: ${made.join(", ")}`))
+        .then((made) => made.length && did(`성우 내레이션 자동 녹음: ${made.join(", ")}`))
         .catch((e) => log(`성우 내레이션 자동 녹음 오류: ${e instanceof Error ? e.message : e}`));
     if (beat % 5 === 0)
       await timAlertTick()
         .then((shown) => shown.length && log(`Tim 알림: ${shown.join(", ")}`))
         .catch((e) => log(`Tim 알림 오류: ${e instanceof Error ? e.message : e}`));
-    if (++beat % 30 === 0) log("살아 있음");
-    await new Promise((r) => setTimeout(r, 2000));
+    beat++;
+    when.looked(Date.now());
+    if (mode !== "sweep") await nap(mode === "slow" ? 30_000 : 2000);
   }
 }
 

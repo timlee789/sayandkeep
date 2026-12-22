@@ -12,11 +12,14 @@ import { opsDaily } from "./numbers";
  * AI 운영실 (design 4, DEC-058), on the Mac worker, once a minute:
  *   1. from 06:30 the numbers of the day go to the Work drive, once a day (a Mac that comes on late still writes them)
  *   2. a Claude scheduled task writes the morning report from them into the vault; when it is finished, Tim's phone says so
+ * It runs while the worker rests too, so it asks the DB only when there is something to do (told: already announced).
  * Nothing here writes to the report or to a customer.
  */
 const NUMBERS_AT = "06:30";
 const PROJECT = "10_Projects/5_SayAndKeep";
 const REPORTS = "60_Vault/YouTubeStudioBiz/06_운영/보고";
+
+const told = new Set<string>(); // drive + day
 
 const exists = (file: string) =>
   access(file).then(
@@ -30,9 +33,9 @@ export async function opsTick(now: Date, o: { root?: string; make?: typeof opsDa
   if (!o.root && !isRemoteDb(process.env.DATABASE_URL)) return [];
   const root = o.root ?? WORK();
   const date = nyDate(now);
-  const told = await tellReport(root, date);
+  const news = await tellReport(root, date);
   const wrote = nyClock(now) >= NUMBERS_AT && (await writeNumbers(root, date, () => (o.make ?? opsDaily)(now)));
-  return [...(told ? [told] : []), ...(wrote ? [`오늘의 숫자 ${date}`] : [])];
+  return [...(news ? [news] : []), ...(wrote ? [`오늘의 숫자 ${date}`] : [])];
 }
 
 async function writeNumbers(root: string, date: string, make: () => Promise<unknown>) {
@@ -54,9 +57,14 @@ async function writeNumbers(root: string, date: string, make: () => Promise<unkn
 
 async function tellReport(root: string, date: string) {
   const key = REPORT_NOTICE + date;
+  if (told.has(root + date)) return null;
   const text = await readFile(path.join(root, REPORTS, `${date}.md`), "utf8").catch(() => "");
   const todo = reportTodo(text, date);
-  if (todo === null || (await db.notice.findUnique({ where: { key } }))) return null;
+  if (todo === null) return null;
+  if (await db.notice.findUnique({ where: { key } })) {
+    told.add(root + date);
+    return null;
+  }
   const sent = await pushOnce(key, "아침 보고", todo ? `할 일 ${todo}개` : "오늘은 할 일이 없어요", { again: true });
   return sent ? `아침 보고 알림 (할 일 ${todo}개)` : "아침 보고 알림을 보내지 못함 — 1분 뒤 다시";
 }

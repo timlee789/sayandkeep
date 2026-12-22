@@ -5,7 +5,7 @@ import { AreaTodos, Later } from "@/components/admin/Todos";
 import { adminTodos, siteRows, type SiteRow } from "@/lib/adminTodo";
 import { checkMacAlive } from "@/lib/notify";
 
-/** 사이트: is the Mac working (lib/workerBeat: the worker writes to the DB every ~10 s). */
+/** 사이트: is the Mac working (lib/workerBeat: the worker writes to the DB while it is awake). */
 export default function SitePage() {
   return (
     <Suspense fallback={<p className="p-10 text-center text-stone-500">여는 중…</p>}>

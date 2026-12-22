@@ -15,7 +15,7 @@ import { renderPlan } from "./render";
 import { chapterVoices, typecastAll, voicesMissing, writeVoiceScript } from "./voice";
 
 /**
- * DEC-050 ③ 영상 편집 — the Mac worker's part (scripts/worker.ts calls clipsTick every 2 s):
+ * DEC-050 ③ 영상 편집 — the Mac worker's part (scripts/worker.ts calls clipsTick every 2 s while it is awake):
  *   clips_looking  → look at every file (4절) → edit_making
  *   edit_making    → the first plan, or the customer's one-line request (6절), then the 720p draft → edit_review
  *   edit_review    → 48 h after the edit_ready text without an answer: approved → final_making (DEC-052: music only)
@@ -27,6 +27,8 @@ import { chapterVoices, typecastAll, voicesMissing, writeVoiceScript } from "./v
  * One job per story at a time; a failed step marks the story clips_failed (Tim looks) and is not retried in a loop.
  */
 const busy = new Set<string>();
+/** Is a file, a plan or a video being worked on right now? The worker does not rest then (lib/rhythm). */
+export const clipsBusy = () => busy.size > 0;
 const msg = (e: unknown) => (e instanceof Error ? e.message.slice(0, 300) : String(e));
 
 async function fail(projectId: string, step: string, e: unknown, log: (m: string) => void) {

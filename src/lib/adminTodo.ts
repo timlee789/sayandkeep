@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { adminBoard, agoText, type BoardRow } from "./adminBoard";
-import { MAC_DOWN_MIN } from "./notify";
+import { beatIsOld, MAC_DOWN_MIN } from "./macHealth";
 import { dueTexts } from "./texts";
 import { macState, type MacState } from "./workerBeat";
 
@@ -19,14 +19,12 @@ export type Area = (typeof AREAS)[number]["key"];
 
 export type MacTodo = { key: "worker" | "relay"; text: string; ago: string };
 
-const quietOnly = (mac: MacState, now: Date) => !!mac.seenAt && now.getTime() - mac.seenAt.getTime() < MAC_DOWN_MIN * 60_000;
-
 /** What Tim has to look after on the Mac. The worker: the same patience as the alert on his
  *  phone (lib/notify). The relay: one look only, nothing keeps since when, so its words ask him to look again. */
 export function macTodos(mac: MacState, now = new Date()): MacTodo[] {
   if (mac.worker === null) return []; // this code runs on the Mac itself (development)
   if (!mac.worker) {
-    if (quietOnly(mac, now)) return [];
+    if (mac.quiet) return [];
     return [{ key: "worker", text: "Mac 일꾼이 멈췄어요. 손님 영상이 만들어지지 않아요", ago: mac.seenAt ? agoText(mac.seenAt, now.getTime()) : "" }];
   }
   return mac.relay ? [] : [{ key: "relay", text: "Mac의 그림 전달 프로그램에서 소식이 없어요. 2분 뒤 새로 고쳐도 그대로면 확인해 주세요", ago: "" }];
@@ -42,9 +40,9 @@ export function siteRows(mac: MacState, now = new Date()): SiteRow[] {
     mac.worker === null
       ? { state: "unknown", text: "확인 안 됨. 이 화면이 Mac에서 열려 있어요" }
       : mac.worker
-        ? { state: "ok", text: "일하고 있어요" }
-        : quietOnly(mac, now)
-          ? { state: "unknown", text: `확인 안 됨. ${ago} 소식이 없어요. ${MAC_DOWN_MIN}분이 되면 할 일에 나와요` }
+        ? { state: "ok", text: beatIsOld(mac.seenAt, now) ? "할 일이 없어 쉬고 있어요. 일이 생기면 바로 시작해요" : "일하고 있어요" }
+        : mac.quiet
+          ? { state: "unknown", text: `확인 안 됨. 불렀는데 아직 대답이 없어요. ${MAC_DOWN_MIN}분이 되면 할 일에 나와요` }
           : { state: "down", text: mac.seenAt ? `멈췄어요 (${ago})` : "소식을 받은 적이 없어요" };
   const line: Omit<SiteRow, "name"> = mac.relay
     ? { state: "ok", text: "켜져 있어요" }

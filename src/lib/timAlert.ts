@@ -186,15 +186,23 @@ export async function timAlertTick() {
       shown.push(`stuck:${code}`);
     }
   }
-  // 8. the relay to the PC stopped for 5 minutes
-  if (await relayAlive()) relayDownSince = null;
-  else {
-    relayDownSince ??= Date.now();
-    if (Date.now() - relayDownSince > 5 * 60_000 && (await pushOnce(`relay-down:${new Date(relayDownSince).toISOString().slice(0, 16)}`, "⚠️ PC 중계가 멈췄어요", "5분째 중계 신호가 없어요. Mac의 중계(com.tim.claude_relay)와 5090 PC를 확인해 주세요.", { urgent: true })))
-      shown.push("relay-down");
-  }
   return shown;
 }
 
 const STUCK_MIN = 30;
 let relayDownSince: number | null = null;
+let relayTold = false;
+
+/** The relay to the PC stopped for 5 minutes. It reads a file on the Mac, so it goes on while the worker rests: the DB is
+ *  asked only for the one alert. */
+export async function relayTick(alive: () => Promise<boolean> = relayAlive, now = Date.now()) {
+  if (await alive()) {
+    relayDownSince = null;
+    relayTold = false;
+    return false;
+  }
+  relayDownSince ??= now;
+  if (relayTold || now - relayDownSince <= 5 * 60_000) return false;
+  relayTold = true;
+  return pushOnce(`relay-down:${new Date(relayDownSince).toISOString().slice(0, 16)}`, "⚠️ PC 중계가 멈췄어요", "5분째 중계 신호가 없어요. Mac의 중계(com.tim.claude_relay)와 5090 PC를 확인해 주세요.", { urgent: true });
+}
