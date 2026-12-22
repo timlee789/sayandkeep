@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { Opening } from "@/components/v9/Shell";
-import { PICTURE_HOURS_WORD } from "@/lib/hours";
+import { PHOTO_KEEP_DAYS, PICTURE_HOURS_WORD } from "@/lib/hours";
 import { EDIT_FIX_CENTS, EDIT_HOURS, FREE_EDIT_FIXES } from "@/lib/clips/common";
 import { FIX_RULE } from "@/lib/extras";
 import { redirect } from "next/navigation";
@@ -146,7 +146,7 @@ async function PayInner({ searchParams }: PageProps<"/pay">) {
               <>
                 영상은 사진이 아니라 그림으로 만들어요. 영상 속 인물은 그림이며, 실제 얼굴과 다를 수 있어요.
                 <br />
-                사진 한 장은 그림 속 주인공 모습을 정하는 데만 쓰고, 영상을 받으신 뒤 지워요.
+                사진 한 장은 그림 속 주인공 모습을 정하는 데만 쓰고, 영상을 받으시고 {PHOTO_KEEP_DAYS}일 뒤에 지워요.
               </>
             )}
             <br />

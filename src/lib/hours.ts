@@ -11,3 +11,9 @@ export const REMIND_HOURS = 24;
 export const UNSEEN_FREE_SCENES = 3;
 /** How the customer reads it: "이틀(48시간)", or "36시간" when PICTURE_HOURS is set to something else. */
 export const PICTURE_HOURS_WORD = PICTURE_HOURS === 48 ? "이틀(48시간)" : `${PICTURE_HOURS}시간`;
+
+/**
+ * DEC-062 (Tim 2026-12-22): the customer's photos are deleted this many days after the video was handed over
+ * (Project.deliveredAt). The pages that promise it read this number too. The clips' originals have their own: CLIP_KEEP_DAYS.
+ */
+export const PHOTO_KEEP_DAYS = 7;

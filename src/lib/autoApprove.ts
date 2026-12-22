@@ -24,7 +24,7 @@ export const autoApproveAt = (sent: Date) => new Date(sent.getTime() + AUTO_APPR
 export const koDate = (d: Date) => d.toLocaleDateString("ko-KR", { timeZone: "America/New_York", month: "long", day: "numeric" });
 
 /**
- * The same as the customer pressing [좋아요] (v9actions likeVideo): handed over, then the photo goes.
+ * The same as the customer pressing [좋아요] (v9actions likeVideo): handed over; the photos go 7 days later (photoGone.ts).
  * Only if the project is still waiting, so a customer's own answer at the same moment wins.
  */
 export async function approveVideoFor(projectId: string, by: "customer" | "auto") {
@@ -34,9 +34,7 @@ export async function approveVideoFor(projectId: string, by: "customer" | "auto"
   const { settleExtras } = await import("./extras");
   await settleExtras(projectId); // DEC-043: extras once, also when the video is approved by the clock
   const { finishVideo } = await import("./youtube");
-  const { deleteCustomerPhotos } = await import("./photoGone");
   await finishVideo(projectId);
-  await deleteCustomerPhotos(projectId, "video_approved");
   return true;
 }
 

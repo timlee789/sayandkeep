@@ -173,14 +173,11 @@ export async function finishVideo(projectId: string) {
         await stopIfErased(projectId, [poster]);
         await db.youtubePack.create({ data: { projectId, titles: [], description: "", thumbs: [poster] } });
       }
-      await db.project.update({ where: { id: projectId, erasedAt: null }, data: { status: "delivered" } });
+      await db.project.update({ where: { id: projectId, erasedAt: null }, data: { status: "delivered", deliveredAt: new Date() } }); // together: an old date would make its photos due at once
       await logEvent(projectId, "video_finished");
       const { addText } = await import("./texts");
       await addText(projectId, "video_ready");
-      // The photo was only for drawing the main character; the pictures are final now.
-      // Tim 2026-12-05: the ② background photos too.
-      const { deleteCustomerPhotos } = await import("./photoGone");
-      await deleteCustomerPhotos(projectId, "video_approved");
+      // DEC-062: the customer's photos go PHOTO_KEEP_DAYS after this text (photoGone.ts, the Mac worker)
       return;
     }
     await makeYoutubePack(projectId);

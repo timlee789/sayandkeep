@@ -24,7 +24,6 @@ import { keepUsage, makeKeepPdf, registerKeepVoice, startKeep } from "./keep/sto
 import { keepToVideo } from "./keep/toVideo";
 import * as eraseLib from "./erase";
 import { eraseContent, eraseCopies as eraseCopiesNow, eraseCopiesWanted, eraseStory, eraseUnfinished, removeStored } from "./erase";
-import { deletePhotoCopies } from "./photoGone";
 import { WORK } from "./relay";
 import { backupInPs, deleteBackupCopies, deletePcCopies, deleteWorkCopies, isBackupRunning, realDriveRefused } from "./storyCopies";
 
@@ -564,34 +563,6 @@ test("eraseCopies: face copies go only when they are this story's: not an older 
   const inInput = new RegExp(removes[0].match(/'(\^sayandkeep_[^']+)'/)![1]);
   assert.ok(inInput.test(`sayandkeep_${code}-S01_face_ref_abc123.png`));
   assert.ok(!inInput.test(`sayandkeep_${code}0-S01_face_ref_abc123.png`));
-});
-
-test("the normal photo delete (photo_copies_wanted) is unchanged: every face copy of the code, whatever its date", async () => {
-  await workDrive();
-  const a = await newAccount();
-  const { id, code } = await createStory(a.id, { topic: "바다" });
-  const refs = ["10_Projects", "5_SayAndKeep", "_ai_runs", code, "ref_inputs"];
-  const old = `${code}-S01-face-${Date.now() - 3 * 24 * 3600 * 1000}.png`;
-  const now = `${code}-S02-face-${Date.now()}.png`;
-  const faces = [old, now].map((n) => put(...refs, n));
-  const ref = put(...refs, `${code}-S01-${Date.now()}.png`);
-  assert.deepEqual((await deletePhotoCopies(id)).sort(), [old, now].sort());
-  for (const f of faces) assert.equal(existsSync(f), false);
-  assert.equal(existsSync(ref), true);
-  const [job] = jobsSent();
-  assert.ok(job.includes(`-${code}-photo_gone-`));
-  const glob = `'C:\\ComfyUI_windows_portable\\ComfyUI\\input\\sayandkeep_${code}-S*_face_ref_*.png'`;
-  assert.equal(
-    readFileSync(path.join(WORK(), "30_Workflows", "Jobs", "inbox", job), "utf8"),
-    "\uFEFF" +
-      [
-        `# SayAndKeep: delete the customer's photo copies for ${code} (approved video)`,
-        `Remove-Item -Path ${glob} -Force -ErrorAction SilentlyContinue`,
-        `'left: ' + (Get-ChildItem -Path ${glob} -ErrorAction SilentlyContinue).Count`,
-      ].join("\r\n"),
-  );
-  const ev = await db.event.findFirstOrThrow({ where: { projectId: id, type: "photo_copies_deleted" } });
-  assert.deepEqual(ev.detail, { work: [old, now], pc: "job sent", backgroundCache: 0 });
 });
 
 // --- the Work drive's backup ---

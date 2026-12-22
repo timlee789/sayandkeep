@@ -401,9 +401,6 @@ export async function likeVideo(token: string) {
   await settleExtras(project.id); // DEC-043: the extras, once — a text first, the card when Tim sends it
   const { finishVideo } = await import("@/lib/youtube");
   after(() => finishVideo(project.id));
-  // A5 promise: the photo is deleted once the customer has the video.
-  const { deleteCustomerPhotos } = await import("@/lib/photoGone");
-  after(() => deleteCustomerPhotos(project.id, "video_approved"));
   refresh();
 }
 

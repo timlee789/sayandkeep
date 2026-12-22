@@ -1,5 +1,6 @@
 import { collectProgress, exportRoot } from "@/lib/collect";
 import { PICTURE_HOURS } from "@/lib/hours";
+import { remakeBlocked } from "@/lib/photoGone";
 import { CHOICE_LABEL, type Choice } from "@/lib/scenePlan";
 import { askNarrationAdmin, canTestVoice, exportProjectPackage, fillTestNarration, makeSceneWithComfy, rejectAsset, renderVideo, resumeAiJobs, sendVideoToCustomer, setAiProvider, setEditMode, setSceneDuration, uploadNarrationsAdmin, uploadSceneAssetAdmin } from "@/app/admin/actions";
 import { voiceOf } from "@/lib/voices";
@@ -28,6 +29,7 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
     db.aiJob.findMany({ where: { projectId }, orderBy: { createdAt: "desc" } }),
     macState(),
   ]);
+  const photosGone = await remakeBlocked(projectId);
   const relayOn = mac.relay;
   // Tim 2026-12-11: v4 성우 — the first recording is automatic on the worker; after it, Tim's approval
   const narrEvents = await db.event.findMany({ where: { projectId, type: { in: ["narration_auto", "narration_auto_failed", "narration_wanted", "narration_remade_by_tim"] } }, orderBy: { createdAt: "desc" } });
@@ -168,9 +170,10 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
               <video src={`/api/file/video/${projectId}`} controls className="w-full max-w-2xl rounded-lg bg-black" />
             )}
             {project.videoComment && <p className="text-sm text-amber-900">고객 의견: “{project.videoComment}”</p>}
+            {photosGone && <p className="text-sm text-stone-600">영상에 쓴 손님 사진을 지워서 이 영상은 다시 편집할 수 없어요. 완성된 영상은 그대로 있어요.</p>}
             <div className="flex flex-wrap gap-2">
               <form action={renderVideo.bind(null, projectId)}>
-                <button disabled={project.status === "video_rendering"} className="rounded-lg bg-white px-3 py-1.5 text-sm font-semibold ring-1 ring-stone-300 disabled:opacity-40">
+                <button disabled={project.status === "video_rendering" || photosGone} className="rounded-lg bg-white px-3 py-1.5 text-sm font-semibold ring-1 ring-stone-300 disabled:opacity-40">
                   {project.autoVideoPath ? "지금 자료로 다시 편집" : narrMissing.length ? "지금 자료로 편집하기 (빠진 내레이션은 소리 없이)" : "지금 자료로 편집하기"}
                 </button>
               </form>
@@ -205,7 +208,9 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
               <ul className="mt-2 grid gap-2 sm:grid-cols-3">
                 {s.assets.map((a) => (
                   <li key={a.id} className="rounded-lg bg-stone-50 p-2 text-xs ring-1 ring-stone-200">
-                    {a.mime.startsWith("image/") ? (
+                    {a.status === "gone" ? (
+                      <p className="mb-1 rounded bg-white p-3 text-stone-500">손님 사진 — 지움</p>
+                    ) : a.mime.startsWith("image/") ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={`/api/file/asset/${a.id}`} alt="" className="mb-1 rounded" />
                     ) : a.mime.startsWith("video/") ? (
@@ -217,7 +222,7 @@ export default async function AssetBoard({ projectId }: { projectId: string }) {
                     {a.tool ? ` · ${a.tool}` : ""} · {a.status}
                     {a.match !== null && ` · 대본과 ${Math.round(a.match * 100)}%`}
                     {a.transcript && <span className="block text-stone-500">들린 말: {a.transcript}</span>}
-                    {a.status !== "rejected" && (
+                    {a.status !== "rejected" && a.status !== "gone" && (
                       <form action={rejectAsset.bind(null, projectId, a.id)}>
                         <button className="mt-1 underline">쓰지 않기</button>
                       </form>

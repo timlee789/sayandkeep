@@ -215,6 +215,20 @@ export async function isBackupRunning(): Promise<boolean> {
 export async function deleteBackupCopies(story: ErasedStory, running: () => Promise<boolean> = isBackupRunning) {
   await refuseRealDrives("WORK_BACKUP_ROOT");
   if (!SAFE.test(story.code)) throw new Error("odd project code");
+  const total = { runs: 0, requests: 0, left: 0, roots: 0 };
+  await eachBackup(running, async (base) => {
+    const { runs, requests, left } = await deleteFrom(base, story, true);
+    total.runs += runs;
+    total.requests += requests;
+    total.left += left;
+    total.roots++;
+  });
+  return total;
+}
+
+/** Run `clean` on the backup's mirror, then on every dated history folder; the checks are deleteBackupCopies'. */
+async function eachBackup(running: () => Promise<boolean>, clean: (base: string) => Promise<void>) {
+  await refuseRealDrives("WORK_BACKUP_ROOT");
   const root = BACKUP_ROOT();
   const history = path.join(root, "Work_Backup_History");
   const checkReady = async () => {
@@ -223,21 +237,12 @@ export async function deleteBackupCopies(story: ErasedStory, running: () => Prom
     if (await running()) throw new Error("the Work backup is running");
   };
   await checkReady();
-  const total = { runs: 0, requests: 0, left: 0, roots: 0 };
-  const clean = async (base: string) => {
-    const { runs, requests, left } = await deleteFrom(base, story, true);
-    total.runs += runs;
-    total.requests += requests;
-    total.left += left;
-    total.roots++;
-  };
   await clean(path.join(root, "Work_Backup"));
   for (const e of await listDir(history)) {
     if (e.isDirectory() && /^\d{4}-\d{2}-\d{2}$/.test(e.name)) await clean(path.join(history, e.name)); // a link is no directory here
   }
   // again: the drive may have gone (it then looks empty), or a backup started and moved files behind us
   await checkReady();
-  return total;
 }
 
 /** The PC: a job that runs when it is on (as photoGone.ts). Only files directly in the two folders. */
@@ -259,6 +264,109 @@ export async function deletePcCopies(story: ErasedStory) {
       `Mine '${COMFY_INPUT_WIN}' '^sayandkeep_${code}-S\\d+[._]' | Remove-Item -Force -ErrorAction SilentlyContinue`,
       `Mine '${out}' '^${code}-S\\d+_' | Remove-Item -Force -ErrorAction SilentlyContinue`,
       `'left: ' + (@(Mine '${COMFY_INPUT_WIN}' '^sayandkeep_${code}-S\\d+[._]').Count + @(Mine '${out}' '^${code}-S\\d+_').Count)`,
+    ].join("\r\n"),
+  );
+}
+
+// --- the customer's photos only (photoGone.ts): the story itself stays ---
+
+type PhotoStory = { code: string; createdAt: Date; until: Date };
+const IMAGE = "(?:jpe?g|png|heic|webp)";
+
+/** This Mac's cached copies of the story's pictures (downloaded again when needed). */
+export async function deleteCachedPhotos(projectId: string) {
+  if (!SAFE.test(projectId)) throw new Error("odd project id");
+  const dir = path.join(process.env.FILE_CACHE_DIR || path.join(os.tmpdir(), "sayandkeep-files"), projectId);
+  for (const e of await listDir(dir)) if (new RegExp(`\\.${IMAGE}$`).test(e.name)) await rm(path.join(dir, e.name), { force: true });
+}
+
+/**
+ * The photos given to the PC, on the Work drive and in its backup (which keeps what was deleted on Work):
+ *   _ai_runs/<CODE>/ref_inputs — the customer's photos as sent (aiGen.ts writeRef, writeFacePhoto);
+ *   all: talk_inputs/*.png (the person card, or the photo itself), the card's own runs, and the photos in the export
+ *   packages (collect.ts: S01_customer_1.jpg, and S01_shot.jpg where the scene had a background photo).
+ * Exact name shapes, and only files from this story's time: an older story may have had the same code.
+ */
+export async function deletePhotoFiles(
+  story: PhotoStory,
+  what: { all: boolean; cardRuns: string[]; packages: { dir: string; shots: number[] }[] },
+  running: () => Promise<boolean> = isBackupRunning,
+) {
+  await refuseRealDrives("WORK_ROOT", "WORK_BACKUP_ROOT");
+  const { code } = story;
+  if (!SAFE.test(code)) throw new Error("odd project code");
+  const home = ["10_Projects", "5_SayAndKeep"];
+  await access(path.join(WORK(), ...home)).catch(() => {
+    throw new Error("the Work drive is not here");
+  });
+  const since = story.createdAt.getTime() - SLACK_MS;
+  const packages = what.packages.flatMap(({ dir, shots }) => {
+    const name = path.basename(dir);
+    return SAFE.test(name) && path.resolve(dir) === path.join(WORK(), ...home, name) ? [{ name, shots }] : [];
+  });
+  const ownRun = new RegExp(`^sayandkeep-(\\d{8})-\\d{6}-${code}-S\\d+-[a-z0-9_]+-[a-z0-9]{0,4}$`);
+
+  const clean = async (base: string): Promise<number> => {
+    let n = 0;
+    const drop = async (folder: string[], mine: (name: string) => boolean) => {
+      if (!(await realDir(base, ...folder))) return;
+      for (const e of await listDir(path.join(base, ...folder))) {
+        const companion = e.name.startsWith("._"); // macOS writes these beside a file on the backup drive
+        if (!mine(companion ? e.name.slice(2) : e.name)) continue;
+        await rm(path.join(base, ...folder, e.name), { recursive: true, force: true });
+        if (!companion) n++;
+      }
+    };
+    const timed = (re: RegExp) => (name: string) => {
+      const at = Number(name.match(re)?.[1] ?? 0);
+      return at >= since && at <= story.until.getTime();
+    };
+    const root = [...home, "_ai_runs"];
+    // the name as it is on the disk (the drive may not tell C1 from c1)
+    if ((await realDir(base, ...root)) && (await listDir(path.join(base, ...root))).some((e) => e.name === code && e.isDirectory())) {
+      await drop([...root, code, "ref_inputs"], timed(new RegExp(`^${code}-S\\d+-(?:face-)?(\\d{13})\\.png$`)));
+      if (what.all) await drop([...root, code, "talk_inputs"], timed(new RegExp(`^${code}-S\\d+-p\\d+-(\\d{13})\\.png$`)));
+      for (const run of what.cardRuns) {
+        const day = run.match(ownRun)?.[1];
+        if (day) await drop([...root, code, `${day}_${run}`], (name) => name === "files");
+      }
+    }
+    for (const run of what.cardRuns) if (ownRun.test(run)) await drop(["30_Workflows", "Relay", "out"], (name) => name === `${run}_files`);
+    for (const p of packages) {
+      const shot = new RegExp(`^S(\\d+)_shot\\.${IMAGE}$`);
+      const sent = new RegExp(`^S\\d+_customer_\\d+\\.${IMAGE}$`);
+      await drop([...home, p.name, "02_Source"], (name) => sent.test(name) || p.shots.includes(Number(name.match(shot)?.[1] ?? -1)));
+    }
+    return n;
+  };
+
+  const work = await clean(WORK());
+  let backup = 0;
+  await eachBackup(running, async (base) => {
+    backup += await clean(base);
+  });
+  return { work, backup };
+}
+
+/** The PC: the photos in ComfyUI's input folder and (all) the card in its output, by a job that runs when it is on. */
+export async function deletePcPhotos(story: PhotoStory, { all, card }: { all: boolean; card: boolean }) {
+  await refuseRealDrives("WORK_ROOT");
+  const { code } = story;
+  if (!SAFE.test(code)) throw new Error("odd project code");
+  const since = new Date(story.createdAt.getTime() - SLACK_MS).toISOString();
+  // aiGen.ts refInput and faceInputs; all: also talkInputs' picture and the first frame of a clip made from a photo
+  const input = `Mine '${COMFY_INPUT_WIN}' '^sayandkeep_${code}-S\\d+${all ? "(_ref|_face_ref_[a-z0-9]+|_talk\\d+_[a-z0-9]+)?" : "(_ref|_face_ref_[a-z0-9]+)"}\\.png$'`;
+  const output = `Mine '${COMFY_OUTPUT_WIN}\\SayAndKeep\\${code}' '^${code}-S\\d+_edit_.*\\.png$'`;
+  const finds = all && card ? [input, output] : [input];
+  await sendJob(
+    requestName(`${code}-photo_gone`),
+    [
+      `# SayAndKeep: delete the customer's photo copies for ${code}`,
+      "$ErrorActionPreference = 'Stop'", // no date, no deleting
+      `$since = [DateTimeOffset]::Parse('${since}').UtcDateTime`,
+      "function Mine($dir, $re) { Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -cmatch $re -and $_.LastWriteTimeUtc -ge $since } }",
+      ...finds.map((f) => `${f} | Remove-Item -Force -ErrorAction SilentlyContinue`),
+      `'left: ' + (${finds.map((f) => `@(${f}).Count`).join(" + ")})`,
     ].join("\r\n"),
   );
 }

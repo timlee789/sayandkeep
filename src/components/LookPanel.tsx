@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { LOOKS, isLook, type CharacterMeta } from "@/lib/look";
+import { PHOTO_KEEP_DAYS } from "@/lib/hours";
 import { REMIND_AFTER_DAYS, autoApproveAt, videoSentAt } from "@/lib/autoApprove";
 import { deleteLookPhotoNow, rewriteCharacter, saveCharacter } from "@/app/admin/actions";
 
@@ -92,11 +93,11 @@ export default async function LookPanel({ projectId }: { projectId: string }) {
       </div>
       {refused && !p.lookPhotoGoneAt && (
         <p className="text-xs text-red-700">
-          사진을 못 지웠어요({when(refused.createdAt)}): {(refused.detail as { reason?: string; error?: string } | null)?.reason === "busy" ? "그림을 만드는 중이에요. 끝난 뒤 다시 눌러 주세요." : ((refused.detail as { error?: string; reason?: string } | null)?.error ?? (refused.detail as { reason?: string } | null)?.reason ?? "")}
+          사진을 못 지웠어요({when(refused.createdAt)}): {(refused.detail as { reason?: string; error?: string } | null)?.reason === "busy" ? "그림이나 영상을 만드는 중이에요. 끝난 뒤 다시 눌러 주세요." : ((refused.detail as { error?: string; reason?: string } | null)?.error ?? (refused.detail as { reason?: string } | null)?.reason ?? "")}
         </p>
       )}
       <p className="text-xs text-stone-500">
-        얼굴 고치기(Qwen Edit 빠른 모드)는 사진이 있고 장면표에서 “얼굴 크게”인 장면에만 해요. 사진은 고객이 완성 영상을 승인하면 저절로 지워요(사이트 저장소, Work의 ref_inputs 사본, PC ComfyUI input 사본). 캐릭터 카드(글)와 완성된 그림은 남아요.
+        얼굴 고치기(Qwen Edit 빠른 모드)는 사진이 있고 장면표에서 “얼굴 크게”인 장면에만 해요. 손님 사진(얼굴·배경·사진 넣기)은 완성 문자를 보낸 지 {PHOTO_KEEP_DAYS}일 뒤 Mac 일꾼이 저절로 지워요(사이트 저장소, Work·백업·PC 사본). 고치는 중이면 다시 완성된 때부터 세요. [사진 지금 지우기]는 얼굴 사진만 바로 지워요. 캐릭터 카드(글)와 완성된 그림은 남아요.
       </p>
     </section>
   );

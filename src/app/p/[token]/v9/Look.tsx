@@ -7,6 +7,7 @@ import { backToPhoto, backToStyle, lookWords, pickLook } from "../v9actions";
 import { PhotoUpload, WordsSheet } from "./Parts";
 import { LookConfirm } from "./LookConfirm";
 import { serviceTag } from "@/lib/services";
+import { PHOTO_KEEP_DAYS } from "@/lib/hours";
 
 type Found = NonNullable<Awaited<ReturnType<typeof resolveToken>>>;
 
@@ -75,7 +76,7 @@ export async function LookStage({ token, found, who, exit, sp }: { token: string
           <PhotoUpload token={token} look />
         </div>
         <p className="k-mute k-small" style={{ marginTop: 12 }}>
-          사진은 이 영상을 만드는 데만 쓰고, 영상을 받으신 뒤 지워요. 다른 곳에 쓰거나 보여 드리지 않아요. 선글라스나 모자로 얼굴이 가려진 사진, 여러 사람이 나온 사진은 잘 안 돼요.
+          사진은 이 영상을 만드는 데만 쓰고, 영상을 받으시고 {PHOTO_KEEP_DAYS}일 뒤에 지워요. 다른 곳에 쓰거나 보여 드리지 않아요. 선글라스나 모자로 얼굴이 가려진 사진, 여러 사람이 나온 사진은 잘 안 돼요.
         </p>
       </>,
     );
@@ -94,7 +95,7 @@ export async function LookStage({ token, found, who, exit, sp }: { token: string
         <div style={{ marginTop: 14 }}>
           <PhotoUpload token={token} look />
         </div>
-        <p className="k-mute k-small" style={{ marginTop: 12 }}>사진은 그림 속 주인공을 그리는 데만 쓰고, 영상을 받으신 뒤 지워요. 다른 곳에 쓰거나 보여 드리지 않아요.</p>
+        <p className="k-mute k-small" style={{ marginTop: 12 }}>사진은 그림 속 주인공을 그리는 데만 쓰고, 영상을 받으시고 {PHOTO_KEEP_DAYS}일 뒤에 지워요. 다른 곳에 쓰거나 보여 드리지 않아요.</p>
         <div className="k-sum" style={{ marginTop: 18 }}>
           <p style={{ margin: 0, fontWeight: 700 }}>사진이 없으신가요?</p>
           <p className="k-mute k-small" style={{ margin: "4px 0 10px" }}>
